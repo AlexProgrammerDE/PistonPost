@@ -26,17 +26,17 @@ export const serverFunctionErrorMiddleware = createMiddleware({ type: "function"
   .client(async ({ next }) => {
     try {
       return await next()
-    } catch (cause) {
-      const error = toServerFunctionClientError(cause)
-      throw error ?? cause
+    } catch (error_) {
+      const error = toServerFunctionClientError(error_)
+      throw error ?? error_
     }
   })
   .server(async ({ next, serverFnMeta }) => {
     try {
       return await next()
-    } catch (cause) {
-      if (cause instanceof Response || isRedirect(cause) || isNotFound(cause)) throw cause
-      const failure = normalizeServerFunctionFailure(cause)
+    } catch (error_) {
+      if (error_ instanceof Response || isRedirect(error_) || isNotFound(error_)) throw error_
+      const failure = normalizeServerFunctionFailure(error_)
       const error = publicServerFunctionError(failure)
       setResponseStatus(serverFunctionErrorStatus(error))
       if (error.code === "RATE_LIMITED") {

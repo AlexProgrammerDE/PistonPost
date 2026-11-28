@@ -167,7 +167,7 @@ export function ImagePostEditor({
           if (disabled || preparing || !over || active.id === over.id) return
           const from = images.findIndex(({ clientId }) => clientId === active.id)
           const to = images.findIndex(({ clientId }) => clientId === over.id)
-          if (from >= 0 && to >= 0) onChange(arrayMove(images, from, to))
+          if (from !== -1 && to !== -1) onChange(arrayMove(images, from, to))
         }}
       >
         <SortableContext

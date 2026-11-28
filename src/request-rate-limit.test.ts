@@ -128,7 +128,7 @@ describe("request rate limits", () => {
     expect(user.keys).toHaveLength(4)
     expect(user.keys[0]).toStartWith("request:feed:")
     expect(new Set(user.keys).size).toBe(1)
-    expect(user.keys.join()).not.toContain("session-token")
+    expect(user.keys.join(",")).not.toContain("session-token")
   })
 
   test("keeps forged session cookies on the address budget", async () => {

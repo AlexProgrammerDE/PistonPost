@@ -1,3 +1,5 @@
+import process from "node:process"
+
 function required(name: string) {
   const value = process.env[name]
   if (!value) throw new Error(`${name} is required.`)
@@ -37,4 +39,3 @@ await serviceWorker.body?.cancel()
 results.push({ path: "/push-sw.js", status: serviceWorker.status })
 
 process.stdout.write(`${JSON.stringify({ origin: baseUrl.origin, results }, null, 2)}\n`)
-import process from "node:process"

@@ -13,8 +13,8 @@ export async function shareNatively(data: ShareData) {
 }
 
 export async function prepareSharedImage(src: string, signal: AbortSignal) {
-  const url = new URL(src, window.location.origin)
-  if (url.origin !== window.location.origin || !url.pathname.startsWith("/media/image/")) {
+  const url = new URL(src, globalThis.location.origin)
+  if (url.origin !== globalThis.location.origin || !url.pathname.startsWith("/media/image/")) {
     throw new Error("This image cannot be shared as a file.")
   }
   const response = await fetch(url, { signal, cache: "no-store" })

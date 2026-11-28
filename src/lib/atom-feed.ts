@@ -11,10 +11,9 @@ function absoluteXmlUrl(origin: string, path: string) {
 }
 
 function feedUpdatedAt(records: readonly PublicAtomFeedRecord[]) {
-  return records.reduce(
-    (latest, record) => (record.updatedAt > latest ? record.updatedAt : latest),
-    EMPTY_FEED_UPDATED_AT,
-  )
+  let latest = EMPTY_FEED_UPDATED_AT
+  for (const record of records) if (record.updatedAt > latest) latest = record.updatedAt
+  return latest
 }
 
 function feedSummary(record: PublicAtomFeedRecord) {

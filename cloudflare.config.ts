@@ -3,6 +3,7 @@ import { loadEnv } from "vite"
 
 import { readProductionDeployInput } from "./scripts/production-config.ts"
 import * as entrypoint from "./src/server.ts" with { type: "cf-worker" }
+
 export default defineConfig((ctx) => {
   switch (ctx.mode) {
     case "preview": {

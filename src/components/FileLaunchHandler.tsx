@@ -10,7 +10,7 @@ type FileLaunchQueue = {
   setConsumer: (consumer: (params: { files: FileSystemFileHandle[] }) => void) => void
 }
 
-function supportsFileLaunches(value: Window): value is Window & { launchQueue: FileLaunchQueue } {
+function supportsFileLaunches(value: object): value is { launchQueue: FileLaunchQueue } {
   return (
     "launchQueue" in value &&
     typeof value.launchQueue === "object" &&
@@ -39,10 +39,11 @@ export function FileLaunchHandler() {
   })
 
   useEffect(() => {
-    if (!supportsFileLaunches(window)) return undefined
-    window.launchQueue.setConsumer((params) => void receive(params.files))
+    const scope = globalThis
+    if (!supportsFileLaunches(scope)) return undefined
+    scope.launchQueue.setConsumer((params) => void receive(params.files))
     return () => {
-      if (supportsFileLaunches(window)) window.launchQueue.setConsumer(() => undefined)
+      scope.launchQueue.setConsumer(() => undefined)
     }
   }, [])
   return null

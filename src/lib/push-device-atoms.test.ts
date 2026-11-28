@@ -39,7 +39,7 @@ describe("push device atoms", () => {
   beforeEach(() => {
     supportsPushNotifications.mockReturnValue(true)
     getOwnedPushSubscription.mockResolvedValue(null)
-    toastInfo.mockImplementation(() => "")
+    toastInfo.mockReturnValue("")
     requestPermission = () => Promise.resolve("default")
     globalThis.document = Object.assign(new EventTarget(), {
       visibilityState: "visible",

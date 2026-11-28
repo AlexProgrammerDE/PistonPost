@@ -4,7 +4,7 @@ const MOBILE_BREAKPOINT = 768
 const MOBILE_QUERY = `(max-width: ${MOBILE_BREAKPOINT - 1}px)`
 
 function subscribe(onChange: () => void) {
-  const mediaQuery = window.matchMedia(MOBILE_QUERY)
+  const mediaQuery = globalThis.matchMedia(MOBILE_QUERY)
   mediaQuery.addEventListener("change", onChange)
   return () => {
     mediaQuery.removeEventListener("change", onChange)
@@ -12,7 +12,7 @@ function subscribe(onChange: () => void) {
 }
 
 function getSnapshot() {
-  return window.matchMedia(MOBILE_QUERY).matches
+  return globalThis.matchMedia(MOBILE_QUERY).matches
 }
 
 function getServerSnapshot() {

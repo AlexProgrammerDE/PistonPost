@@ -2,7 +2,7 @@ import { StartClient } from "@tanstack/react-start/client"
 import { StrictMode } from "react"
 import { hydrateRoot } from "react-dom/client"
 
-window.addEventListener("vite:preloadError", (event) => {
+globalThis.addEventListener("vite:preloadError", (event) => {
   // Offline, let the import fail. The router then shows its error view with Try again, which works
   // after reconnecting. Preventing the default here would resolve the import to undefined, and a
   // reload would replace the page with the offline fallback.
@@ -16,7 +16,7 @@ window.addEventListener("vite:preloadError", (event) => {
   if (Date.now() - lastReload > 10_000) {
     event.preventDefault()
     sessionStorage.setItem(key, String(Date.now()))
-    window.location.reload()
+    globalThis.location.reload()
   }
 })
 

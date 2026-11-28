@@ -8,10 +8,10 @@ import { pushSubscriptionInputSchema, type PushSubscriptionInput } from "@/push/
 export function supportsPushNotifications() {
   return (
     typeof window !== "undefined" &&
-    window.isSecureContext &&
+    globalThis.isSecureContext &&
     "serviceWorker" in navigator &&
-    "PushManager" in window &&
-    "Notification" in window
+    "PushManager" in globalThis &&
+    "Notification" in globalThis
   )
 }
 

@@ -96,9 +96,9 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
               yield* bindingOperation("media-cleanup.stream", async () => {
                 try {
                   await env.STREAM.video(streamUid).delete()
-                } catch (cause) {
+                } catch (error) {
                   // A replay after Stream accepted the delete finds the video already gone.
-                  if (!missingProviderObject(cause)) throw cause
+                  if (!missingProviderObject(error)) throw error
                 }
               })
             const deletedAt = yield* DateTime.nowAsDate

@@ -19,7 +19,7 @@ export function PwaProvider({ children }: PropsWithChildren) {
   const [installation, setInstallation] = useState<InstallState>({ installed: false, prompt: null })
 
   useEffect(() => {
-    const display = window.matchMedia("(display-mode: standalone)")
+    const display = globalThis.matchMedia("(display-mode: standalone)")
     const update = () => {
       setInstallation((state) => ({
         ...state,
@@ -36,17 +36,17 @@ export function PwaProvider({ children }: PropsWithChildren) {
     }
     update()
     display.addEventListener("change", update)
-    window.addEventListener("beforeinstallprompt", beforeInstall)
-    window.addEventListener("appinstalled", installed)
+    globalThis.addEventListener("beforeinstallprompt", beforeInstall)
+    globalThis.addEventListener("appinstalled", installed)
     return () => {
       display.removeEventListener("change", update)
-      window.removeEventListener("beforeinstallprompt", beforeInstall)
-      window.removeEventListener("appinstalled", installed)
+      globalThis.removeEventListener("beforeinstallprompt", beforeInstall)
+      globalThis.removeEventListener("appinstalled", installed)
     }
   }, [])
 
   useEffect(() => {
-    if (!window.isSecureContext || !("serviceWorker" in navigator)) return undefined
+    if (!globalThis.isSecureContext || !("serviceWorker" in navigator)) return undefined
     const seen = () => {
       if (document.visibilityState !== "visible") return
       if ("clearAppBadge" in navigator) void navigator.clearAppBadge().catch(() => undefined)

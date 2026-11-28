@@ -48,7 +48,7 @@ function discardWorker(worker: Worker, error: Error) {
 function getImagePreparationWorker() {
   if (imagePreparationWorker) return imagePreparationWorker
 
-  const worker = new Worker(new URL("./image-preparation.worker.ts", import.meta.url), {
+  const worker = new Worker(new URL("image-preparation.worker.ts", import.meta.url), {
     type: "module",
     name: "pistonpost-image-preparation",
   })
@@ -91,11 +91,9 @@ function runPreparation(
 }
 
 function enqueuePreparation<T>(task: () => Promise<T>) {
-  const result = preparationQueue.then(task, task)
-  preparationQueue = result.then(
-    () => undefined,
-    () => undefined,
-  )
+  // The queue never rejects, so each task starts after the previous one settles.
+  const result = preparationQueue.then(task)
+  preparationQueue = result.then(() => undefined).catch(() => undefined)
   return result
 }
 

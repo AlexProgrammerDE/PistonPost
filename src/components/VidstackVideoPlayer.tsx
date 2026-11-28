@@ -28,7 +28,7 @@ function canUseNativeHLSAirPlay() {
   return (
     canPlayHLSNatively() &&
     typeof window !== "undefined" &&
-    "WebKitPlaybackTargetAvailabilityEvent" in window
+    "WebKitPlaybackTargetAvailabilityEvent" in globalThis
   )
 }
 
@@ -47,13 +47,17 @@ export function VidstackVideoPlayer({
   const format = useNativeHLS ? "hls" : "dash"
   const manifestPath = `/media/video/${mediaId}/manifest?format=${format}`
   const manifestUrl =
-    typeof window === "undefined" ? manifestPath : new URL(manifestPath, window.location.href).href
+    typeof window === "undefined"
+      ? manifestPath
+      : new URL(manifestPath, globalThis.location.href).href
   const posterPath = `/media/video/${mediaId}/thumbnail?v=${VIDEO_THUMBNAIL_CACHE_VERSION.toString()}`
   const poster =
-    typeof window === "undefined" ? posterPath : new URL(posterPath, window.location.href).href
+    typeof window === "undefined" ? posterPath : new URL(posterPath, globalThis.location.href).href
   const downloadPath = `/media/video/${mediaId}/download`
   const downloadUrl =
-    typeof window === "undefined" ? downloadPath : new URL(downloadPath, window.location.href).href
+    typeof window === "undefined"
+      ? downloadPath
+      : new URL(downloadPath, globalThis.location.href).href
   const durationSeconds =
     duration !== null && Number.isFinite(duration) && duration > 0 ? duration / 1000 : undefined
   const previewThumbnails = createVideoPreviewThumbnails({

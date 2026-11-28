@@ -48,7 +48,7 @@ export function PostShareActions({
   }
 
   function shareLinks() {
-    return createPostShareLinks(postId, imageCount, window.location.origin)
+    return createPostShareLinks(postId, imageCount, globalThis.location.origin)
   }
 
   return (
@@ -92,7 +92,9 @@ export function PostShareActions({
 
 async function sharePost(postId: string) {
   try {
-    await shareNatively({ url: createPostShareLinks(postId, 0, window.location.origin).postUrl })
+    await shareNatively({
+      url: createPostShareLinks(postId, 0, globalThis.location.origin).postUrl,
+    })
   } catch {
     toast.error("The post could not be shared. Copy the link instead.")
   }
@@ -168,16 +170,16 @@ function CopyPostLinkButton({
   useEffect(() => {
     if (copyConfirmationVersion === 0) return undefined
 
-    const timeout = window.setTimeout(() => {
+    const timeout = globalThis.setTimeout(() => {
       setCopyConfirmationVersion(0)
     }, COPY_CONFIRMATION_DURATION_MS)
     return () => {
-      window.clearTimeout(timeout)
+      globalThis.clearTimeout(timeout)
     }
   }, [copyConfirmationVersion])
 
   async function copyPostLink() {
-    const postUrl = createPostShareLinks(postId, 0, window.location.origin).postUrl
+    const postUrl = createPostShareLinks(postId, 0, globalThis.location.origin).postUrl
     if (await copyToClipboard(postUrl)) {
       setCopyConfirmationVersion((version) => version + 1)
     }

@@ -385,7 +385,7 @@ describe("Discord post previews", () => {
       [0, 0],
       [-1, 0],
       [149, 69],
-      [NaN, 0],
+      [Number.NaN, 0],
       [1.9, 1],
     ]) {
       const head = createPostSeoHead(galleryPost, selected)

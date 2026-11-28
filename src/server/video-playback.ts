@@ -6,9 +6,9 @@ type PlaybackDetails = Pick<
 >
 
 type VideoPlaybackClient = {
-  details(): Promise<PlaybackDetails>
-  update(params: Pick<StreamUpdateVideoParams, "allowedOrigins">): Promise<PlaybackDetails>
-  generateToken(): Promise<string>
+  details: () => Promise<PlaybackDetails>
+  update: (params: Pick<StreamUpdateVideoParams, "allowedOrigins">) => Promise<PlaybackDetails>
+  generateToken: () => Promise<string>
 }
 
 export type VideoPlaybackFormat = "dash" | "hls"
@@ -88,8 +88,8 @@ type ThumbnailDetails = Pick<
 >
 
 type VideoThumbnailClient = {
-  details(): Promise<ThumbnailDetails>
-  generateToken(): Promise<string>
+  details: () => Promise<ThumbnailDetails>
+  generateToken: () => Promise<string>
 }
 
 /** Resolves the Stream thumbnail source, signed when the video requires signed URLs. */

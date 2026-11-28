@@ -110,7 +110,7 @@ describe("video playback URLs", () => {
 
   test("maps token failures to a typed playback error", async () => {
     const client = videoClient({ requireSignedURLs: true })
-    client.generateToken.mockImplementation(() => Promise.reject(new Error("no signing key")))
+    client.generateToken.mockRejectedValue(new Error("no signing key"))
     const result = await Effect.runPromise(Effect.result(resolveVideoPlaybackUrl(client)))
 
     expect(Result.isFailure(result)).toBeTrue()
@@ -166,14 +166,14 @@ describe("video thumbnail sources", () => {
 
   test("maps a provider details failure to a typed error", async () => {
     const client = thumbnailClient()
-    client.details.mockImplementation(() => Promise.reject(new Error("provider unavailable")))
+    client.details.mockRejectedValue(new Error("provider unavailable"))
 
     expect(await thumbnailFailure(client)).toBe("details")
   })
 
   test("maps a token failure to a typed error", async () => {
     const client = thumbnailClient({ requireSignedURLs: true })
-    client.generateToken.mockImplementation(() => Promise.reject(new Error("no signing key")))
+    client.generateToken.mockRejectedValue(new Error("no signing key"))
 
     expect(await thumbnailFailure(client)).toBe("sign")
   })

@@ -95,7 +95,7 @@ function rehypeScopeFootnoteLabel(options: { readonly prefix: string }) {
 
 let xScriptPromise: Promise<void> | null = null
 
-type XWindow = Window & {
+type XWindow = typeof globalThis & {
   readonly twttr?: {
     readonly widgets?: {
       readonly load: (element?: HTMLElement) => unknown
@@ -130,7 +130,7 @@ function EmbedProviderIcon({ embed }: { readonly embed: MarkdownEmbed }) {
 }
 
 function xWidgets() {
-  return (window as XWindow).twttr?.widgets
+  return (globalThis as XWindow).twttr?.widgets
 }
 
 function loadXScript() {

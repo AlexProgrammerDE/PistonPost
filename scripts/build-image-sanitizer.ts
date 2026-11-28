@@ -33,7 +33,7 @@ const build = Bun.spawn(
 )
 
 const exitCode = await build.exited
-if (exitCode !== 0) process.exit(exitCode)
+if (exitCode !== 0) throw new Error(`wasm-pack exited with code ${exitCode.toString()}`)
 
 await Promise.all(
   generatedFiles.map(async (filename) => {

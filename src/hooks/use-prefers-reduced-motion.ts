@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react"
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)"
 
 function subscribe(onStoreChange: () => void) {
-  const mediaQuery = window.matchMedia(REDUCED_MOTION_QUERY)
+  const mediaQuery = globalThis.matchMedia(REDUCED_MOTION_QUERY)
   mediaQuery.addEventListener("change", onStoreChange)
   return () => {
     mediaQuery.removeEventListener("change", onStoreChange)
@@ -11,7 +11,7 @@ function subscribe(onStoreChange: () => void) {
 }
 
 function getSnapshot() {
-  return window.matchMedia(REDUCED_MOTION_QUERY).matches
+  return globalThis.matchMedia(REDUCED_MOTION_QUERY).matches
 }
 
 function getServerSnapshot() {

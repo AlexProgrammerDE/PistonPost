@@ -14,10 +14,7 @@ import {
 } from "./server-function-failure"
 
 async function rejectedValue(promise: Promise<unknown>) {
-  return promise.then(
-    () => null,
-    (cause: unknown) => cause,
-  )
+  return promise.then(() => null).catch((error: unknown) => error)
 }
 
 describe("server function failure mapping", () => {

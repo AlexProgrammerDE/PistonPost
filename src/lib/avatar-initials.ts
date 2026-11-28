@@ -27,8 +27,8 @@ export function avatarInitials(name: string) {
 
   const first = initials[0]
   if (first === undefined) {
-    for (const { segment } of graphemeSegmenter.segment(name.trim())) return segment
-    return ""
+    const [firstGrapheme] = graphemeSegmenter.segment(name.trim())
+    return firstGrapheme?.segment ?? ""
   }
   const last = initials.length > 1 ? initials.at(-1) : undefined
   const pair =

@@ -46,7 +46,7 @@ export function mediaUploadReducer(items: UploadItem[], action: UploadAction): U
     case "reorder": {
       const from = items.findIndex((item) => item.clientId === action.activeId)
       const to = items.findIndex((item) => item.clientId === action.overId)
-      if (from < 0 || to < 0 || from === to) return items
+      if (from === -1 || to === -1 || from === to) return items
       const reordered = [...items]
       const [moved] = reordered.splice(from, 1)
       if (!moved) return items

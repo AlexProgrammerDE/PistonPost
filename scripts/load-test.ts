@@ -1,3 +1,5 @@
+import process from "node:process"
+
 type Options = {
   baseUrl: string
   requests: number
@@ -123,4 +125,3 @@ process.stdout.write(
 )
 
 if (reports.some((report) => report.failures > 0)) process.exitCode = 1
-import process from "node:process"

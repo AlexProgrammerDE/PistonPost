@@ -641,7 +641,9 @@ function ImageBrowser({
       (thumbnailStrip.clientWidth - selectedThumbnail.clientWidth) / 2
     thumbnailStrip.scrollTo({
       left: Math.max(0, centeredPosition),
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      behavior: globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
     })
   }, [selectedIndex])
 

@@ -62,7 +62,7 @@ function postHogConsentKey(token: string) {
 function forgetPostHogConsent(token: string) {
   const key = postHogConsentKey(token)
   try {
-    window.localStorage.removeItem(key)
+    globalThis.localStorage.removeItem(key)
   } catch {
     /* Storage can be blocked. PostHog then has no stored opt-in either. */
   }
@@ -184,7 +184,7 @@ async function initializePostHog() {
       save_referrer: false,
       mask_all_element_attributes: true,
       mask_all_text: true,
-      before_send: (capture) => sanitizePostHogCapture(capture, window.location),
+      before_send: (capture) => sanitizePostHogCapture(capture, globalThis.location),
     },
     cookieAcceptsAnalytics(document.cookie),
   )

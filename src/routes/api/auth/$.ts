@@ -72,10 +72,8 @@ function readJsonBody(request: Request): Promise<unknown> {
   return request
     .clone()
     .json()
-    .then(
-      (body: unknown) => body,
-      () => undefined,
-    )
+    .then((body: unknown) => body)
+    .catch(() => undefined)
 }
 
 const findSessionOwner = Effect.fn("Auth.findSessionOwner")(function* (

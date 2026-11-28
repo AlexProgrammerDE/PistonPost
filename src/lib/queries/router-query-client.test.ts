@@ -9,10 +9,7 @@ function createClient() {
 }
 
 function rejection(promise: Promise<unknown>) {
-  return promise.then(
-    () => null,
-    (error: unknown) => error,
-  )
+  return promise.then(() => null).catch((error: unknown) => error)
 }
 
 function failingQuery() {

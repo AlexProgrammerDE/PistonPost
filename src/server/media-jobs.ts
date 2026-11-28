@@ -52,9 +52,9 @@ export const syncPostVideoAccess = Effect.fn("Media.syncPostVideoAccess")(functi
       bindingOperation("video-access.update", async () => {
         try {
           await updateVideoAccess(streamUid, requireSignedURLs)
-        } catch (cause) {
+        } catch (error) {
           // A video that Stream already removed cannot be played either way.
-          if (!missingProviderObject(cause)) throw cause
+          if (!missingProviderObject(error)) throw error
         }
       }),
     { concurrency: 4 },
