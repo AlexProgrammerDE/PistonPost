@@ -3,10 +3,9 @@ import { describe, expect, test } from "bun:test"
 import { waitForVideoProcessing } from "./video-processing"
 
 function rejection(promise: Promise<unknown>) {
-  return promise.then(
-    () => null,
-    (error: unknown) => (error instanceof Error ? error.message : "Unknown error"),
-  )
+  return promise
+    .then(() => null)
+    .catch((error: unknown) => (error instanceof Error ? error.message : "Unknown error"))
 }
 
 describe("waitForVideoProcessing", () => {

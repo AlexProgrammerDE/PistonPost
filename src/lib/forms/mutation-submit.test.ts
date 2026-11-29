@@ -60,10 +60,10 @@ describe("submitMutation", () => {
     })
     form.mount()
 
-    const failure = await form.handleSubmit().then(
-      () => undefined,
-      (error: unknown) => error,
-    )
+    const failure = await form
+      .handleSubmit()
+      .then(() => undefined)
+      .catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(Error)
     expect(errors).toHaveLength(1)
   })

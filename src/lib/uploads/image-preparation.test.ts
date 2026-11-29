@@ -67,10 +67,9 @@ function pngFile(name: string) {
 }
 
 async function settle<T>(promise: Promise<T>) {
-  return promise.then(
-    (value) => ({ ok: true as const, value }),
-    (error: unknown) => ({ ok: false as const, error }),
-  )
+  return promise
+    .then((value) => ({ ok: true as const, value }))
+    .catch((error: unknown) => ({ ok: false as const, error }))
 }
 
 describe("prepareImageForUpload", () => {

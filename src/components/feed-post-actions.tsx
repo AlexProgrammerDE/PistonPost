@@ -105,16 +105,16 @@ export function FeedPostActionsProvider({
     // Start from every batch this viewer has loaded, then apply the current batches. A changed
     // batch key then only waits on posts that no earlier batch included.
     const heartStates = cachedFeedHeartStates(queryClient, viewerId)
-    batches.forEach((batch, index) => {
+    for (const [index, batch] of batches.entries()) {
       const state = states[index]
-      if (!state) return
+      if (!state) continue
       if (state.data) {
         const heartPostIds = new Set(state.data.heartPostIds)
         for (const postId of batch) heartStates.set(postId, heartPostIds.has(postId))
       } else if (state.isError) {
         for (const postId of batch) if (!heartStates.has(postId)) heartStates.set(postId, false)
       }
-    })
+    }
     return { viewerId, heartStates, sessionPending }
   }, [batches, queryClient, sessionPending, states, viewerId])
 

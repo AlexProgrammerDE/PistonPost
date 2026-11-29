@@ -3,13 +3,13 @@ import { afterAll, afterEach, describe, expect, it, mock, spyOn } from "bun:test
 import { prepareSharedImage, shareNatively } from "./native-share"
 
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator")
-const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
+const originalLocation = Object.getOwnPropertyDescriptor(globalThis, "location")
 const share = mock((_data: ShareData) => Promise.resolve())
 const canShare = mock((_data: ShareData) => true)
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { share, canShare } })
-Object.defineProperty(globalThis, "window", {
+Object.defineProperty(globalThis, "location", {
   configurable: true,
-  value: { location: { origin: "https://pistonpost.test" } },
+  value: { origin: "https://pistonpost.test" },
 })
 afterEach(() => {
   mock.restore()
@@ -19,8 +19,8 @@ afterEach(() => {
 afterAll(() => {
   if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator)
   else Reflect.deleteProperty(globalThis, "navigator")
-  if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow)
-  else Reflect.deleteProperty(globalThis, "window")
+  if (originalLocation) Object.defineProperty(globalThis, "location", originalLocation)
+  else Reflect.deleteProperty(globalThis, "location")
 })
 
 describe("native sharing", () => {

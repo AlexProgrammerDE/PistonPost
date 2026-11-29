@@ -35,7 +35,7 @@ export function CookieConsentProvider({ children }: { readonly children: ReactNo
           name: COOKIE_CONSENT_COOKIE_NAME,
           path: "/",
           sameSite: "Lax",
-          secure: window.location.protocol === "https:",
+          secure: globalThis.location.protocol === "https:",
           expiresAfterDays: (acceptType) => (acceptType === "all" ? 365 : 180),
           useLocalStorage: false,
         },

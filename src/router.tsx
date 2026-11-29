@@ -28,9 +28,8 @@ export function getRouter() {
     defaultViewTransition: {
       types: (locationChangeInfo) => {
         if (
-          // oxlint-disable-next-line typescript/prefer-optional-chain -- `window?.` throws on the server, where `window` is not declared.
-          typeof window !== "undefined" &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          "matchMedia" in globalThis &&
+          globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches
         ) {
           return false
         }

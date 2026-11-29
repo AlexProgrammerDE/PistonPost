@@ -14,14 +14,15 @@ export type TumblrEmbedResult =
 export const tumblrEmbedAtom = Atom.family((url: string) =>
   Atom.make(
     // A failed lookup falls back to a plain link.
-    Effect.promise((): Promise<TumblrEmbedResult> =>
-      getTumblrEmbed({ data: { url } }).then(
-        (result) =>
-          result.status === "ready"
-            ? { status: "ready", href: result.href }
-            : { status: "unavailable" },
-        () => ({ status: "unavailable" }),
-      ),
-    ),
+    Effect.promise(async (): Promise<TumblrEmbedResult> => {
+      try {
+        const result = await getTumblrEmbed({ data: { url } })
+        return result.status === "ready"
+          ? { status: "ready", href: result.href }
+          : { status: "unavailable" }
+      } catch {
+        return { status: "unavailable" }
+      }
+    }),
   ).pipe(Atom.withServerValueInitial),
 )

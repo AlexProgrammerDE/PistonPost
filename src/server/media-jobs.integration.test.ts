@@ -52,14 +52,15 @@ function setup(status: "published" | "moderated" | "deleted" | "draft") {
   return { db, mediaId }
 }
 
-function sync(db: ReturnType<typeof setup>["db"]) {
+async function sync(db: ReturnType<typeof setup>["db"]) {
   const updates: [string, boolean][] = []
-  return Effect.runPromise(
+  const reason = await Effect.runPromise(
     syncPostVideoAccess(db, "post", (uid, required) => {
       updates.push([uid, required])
       return Promise.resolve()
     }),
-  ).then((reason) => ({ reason, updates }))
+  )
+  return { reason, updates }
 }
 
 describe("post video access", () => {

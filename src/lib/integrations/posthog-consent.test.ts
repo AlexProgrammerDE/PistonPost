@@ -72,7 +72,7 @@ async function runPostHog(cookie: string, storage: Record<string, string>) {
       ...process.env,
       VITE_PUBLIC_POSTHOG_KEY: "",
       TEST_COOKIE: cookie,
-      TEST_MODULE: new URL("./posthog-client.ts", import.meta.url).pathname,
+      TEST_MODULE: new URL("posthog-client.ts", import.meta.url).pathname,
       TEST_STORAGE: JSON.stringify(Object.entries(storage)),
     },
     stdout: "pipe",

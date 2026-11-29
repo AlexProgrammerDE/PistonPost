@@ -123,13 +123,13 @@ export function activateSharedViewTransition<TElement extends Element>(
   if (!canActivateTransition(event)) return
 
   activeSharedViewTransition = {
-    sourcePathname: normalizedPathname(window.location.pathname),
+    sourcePathname: normalizedPathname(globalThis.location.pathname),
     target,
   }
 
-  document.querySelectorAll(`[${ACTIVE_TRANSITION_ATTRIBUTE}]`).forEach((element) => {
+  for (const element of document.querySelectorAll(`[${ACTIVE_TRANSITION_ATTRIBUTE}]`)) {
     element.removeAttribute(ACTIVE_TRANSITION_ATTRIBUTE)
-  })
+  }
   const activeElement = sourceElement ?? event.currentTarget
   activeElement.setAttribute(ACTIVE_TRANSITION_ATTRIBUTE, target.kind)
 }
@@ -169,7 +169,7 @@ export function activeSharedViewTransitionKind(
   return sharedViewTransitionKind(
     activeSharedViewTransition,
     target,
-    typeof window === "undefined" ? undefined : window.location.pathname,
+    typeof window === "undefined" ? undefined : globalThis.location.pathname,
   )
 }
 
@@ -235,7 +235,7 @@ function settingsViewIndex(pathname: string) {
   if (!normalized.startsWith(prefix)) return null
   const view = normalized.slice(prefix.length)
   const index = settingsViews.findIndex((candidate) => candidate.value === view)
-  return index < 0 ? null : index
+  return index === -1 ? null : index
 }
 
 function settingsTransitionType(fromPathname: string, toPathname: string) {

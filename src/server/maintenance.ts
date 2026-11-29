@@ -360,15 +360,11 @@ export const reconcileStreamAssets = Effect.fn("Maintenance.reconcileStreamAsset
     { concurrency: 4 },
   )
   // One failing video must not stop the others. Report all failures after the batch.
-  const failure = outcomes.reduce<Cause.Cause<unknown> | undefined>(
-    (cause, outcome) =>
-      Exit.isFailure(outcome)
-        ? cause
-          ? Cause.combine(cause, outcome.cause)
-          : outcome.cause
-        : cause,
-    undefined,
-  )
+  let failure: Cause.Cause<unknown> | undefined
+  for (const outcome of outcomes) {
+    if (Exit.isFailure(outcome))
+      failure = failure ? Cause.combine(failure, outcome.cause) : outcome.cause
+  }
   if (failure) return yield* Effect.failCause(failure)
   return undefined
 })

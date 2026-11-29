@@ -46,7 +46,7 @@ export function UserGeneratedLinkProvider({ children }: { readonly children: Rea
     }
 
     const url = new URL(destination)
-    if (url.protocol === "mailto:") window.location.assign(url.toString())
+    if (url.protocol === "mailto:") globalThis.location.assign(url.toString())
     else window.open(url.toString(), "_blank", "noopener,noreferrer")
     setPendingLink(null)
   }

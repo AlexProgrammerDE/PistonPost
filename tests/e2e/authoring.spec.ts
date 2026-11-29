@@ -46,7 +46,7 @@ async function verificationCodeSince(startedAt: number) {
   ).flatMap((group) => group.filter((message) => message !== null))
 
   for (const message of messages.toSorted((left, right) => right.modifiedAt - left.modifiedAt)) {
-    const match = message.content.match(/\b\d{6}\b/u)
+    const match = /\b\d{6}\b/u.exec(message.content)
     if (match) return match[0]
   }
   return null

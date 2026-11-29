@@ -93,10 +93,10 @@ describe("social card fallback fonts", () => {
     spyOn(globalThis, "fetch").mockResolvedValue(new Response("missing", { status: 404 }))
     const cyrillic = fonts.find((font) => font.name === "Noto Sans Cyrillic")
     if (!cyrillic) throw new Error("The Cyrillic fallback is missing.")
-    const failure = await cyrillic.data().then(
-      () => null,
-      (error: unknown) => error,
-    )
+    const failure = await cyrillic
+      .data()
+      .then(() => null)
+      .catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(Error)
     expect(String(failure)).toContain("status 404")
   })

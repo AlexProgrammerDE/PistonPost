@@ -21,10 +21,10 @@ describe("byteStream", () => {
   it("errors the stream when a chunk is not bytes", async () => {
     const body = byteStream(streamOf([new Uint8Array([1]), "text"]))
 
-    const failure = await new Response(body).bytes().then(
-      () => null,
-      (error: unknown) => error,
-    )
+    const failure = await new Response(body)
+      .bytes()
+      .then(() => null)
+      .catch((error: unknown) => error)
 
     expect(failure).toBeInstanceOf(TypeError)
     expect(failure).toHaveProperty("message", "Stream chunk is not a byte array.")
