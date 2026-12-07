@@ -30,7 +30,8 @@ describe("router query client", () => {
 
     expect(
       await rejection(
-        client.query({ staleTime: "static", queryKey: ["loader"], queryFn: query.queryFn }),
+        // oxlint-disable-next-line typescript/no-deprecated -- Loader reads currently rely on ensureQueryData retry semantics.
+        client.ensureQueryData({ queryKey: ["loader"], queryFn: query.queryFn }),
       ),
     ).toEqual(new Error("unavailable"))
     expect(query.calls()).toBe(1)
@@ -42,12 +43,8 @@ describe("router query client", () => {
 
     expect(
       await rejection(
-        client.query({
-          staleTime: "static",
-          queryKey: ["loader"],
-          queryFn: query.queryFn,
-          retry: 1,
-        }),
+        // oxlint-disable-next-line typescript/no-deprecated -- Check the retry override on the loader API itself.
+        client.ensureQueryData({ queryKey: ["loader"], queryFn: query.queryFn, retry: 1 }),
       ),
     ).toEqual(new Error("unavailable"))
     expect(query.calls()).toBe(2)
