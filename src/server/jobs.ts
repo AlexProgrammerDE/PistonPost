@@ -11,9 +11,8 @@ export const mediaCleanupJobSchema = Schema.Struct({
 export const cacheInvalidationJobSchema = Schema.Struct({
   type: Schema.Literal("cache.invalidate"),
   idempotencyKey: Schema.String.check(Schema.isMinLength(1)),
-  tags: Schema.mutable(
-    Schema.Array(Schema.String.check(Schema.makeFilter((value) => isCacheTag(value)))),
-  )
+  tags: Schema.String.check(Schema.makeFilter((value) => isCacheTag(value)))
+    .pipe(Schema.Array, Schema.mutable)
     .check(Schema.isMinLength(1))
     .check(Schema.isMaxLength(100)),
 })

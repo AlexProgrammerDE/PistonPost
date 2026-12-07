@@ -44,7 +44,7 @@ const readSecret = Effect.fn("Auth.readSecret")(function* (
 function reportBackgroundFailure(event: string) {
   return Effect.catchCause((cause) =>
     Effect.sync(() => {
-      const error = Option.getOrUndefined(Cause.findErrorOption(cause))
+      const error = cause.pipe(Cause.findErrorOption, Option.getOrUndefined)
       logError(event, { error: error instanceof Error ? error.name : "UnknownError" })
     }),
   )

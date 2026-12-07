@@ -114,17 +114,13 @@ function sign({
   fetch: (input: URL | RequestInfo, init?: RequestInit) => Promise<Response>
   accountId?: string | null
 }) {
-  return Effect.runPromise(
-    Effect.result(
-      signVideoDownloadUrl({
-        downloadUrl,
-        streamUid: "video-one",
-        details: () => Promise.resolve({ requireSignedURLs }),
-        credentials: Effect.succeed({ accountId, apiToken: "api-token" }),
-        fetch,
-      }),
-    ),
-  )
+  return signVideoDownloadUrl({
+    downloadUrl,
+    streamUid: "video-one",
+    details: () => Promise.resolve({ requireSignedURLs }),
+    credentials: Effect.succeed({ accountId, apiToken: "api-token" }),
+    fetch,
+  }).pipe(Effect.result, Effect.runPromise)
 }
 
 describe("signed video downloads", () => {

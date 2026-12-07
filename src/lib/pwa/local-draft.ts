@@ -8,9 +8,9 @@ export const draftValuesSchema = Schema.Struct({
   type: Schema.Literals(["text", "images", "video"]),
   title: Schema.String.check(Schema.isMaxLength(100)),
   textContent: Schema.String.check(Schema.isMaxLength(10_000)),
-  tags: Schema.mutable(Schema.Array(Schema.String.check(Schema.isMaxLength(100)))).check(
-    Schema.isMaxLength(5),
-  ),
+  tags: Schema.String.check(Schema.isMaxLength(100))
+    .pipe(Schema.Array, Schema.mutable)
+    .check(Schema.isMaxLength(5)),
   visibility: Schema.Literals(["public", "unlisted"]),
 })
 export type DraftValues = (typeof draftValuesSchema)["Type"]

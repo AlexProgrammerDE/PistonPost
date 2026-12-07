@@ -32,9 +32,9 @@ const feedInput = Schema.Struct({
 })
 
 const postViewInput = Schema.Struct({
-  postIds: Schema.mutable(
-    Schema.Array(Schema.Trim.check(Schema.isMinLength(1)).check(Schema.isMaxLength(64))),
-  )
+  postIds: Schema.Trim.check(Schema.isMinLength(1))
+    .check(Schema.isMaxLength(64))
+    .pipe(Schema.Array, Schema.mutable)
     .check(Schema.isMinLength(1))
     .check(Schema.isMaxLength(30)),
   surface: Schema.Literals(POST_VIEW_SURFACES),

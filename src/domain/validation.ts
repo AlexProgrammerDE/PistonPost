@@ -24,7 +24,8 @@ export const tagSchema = Schema.Trim.check(Schema.isMinLength(1))
 
 const basePostDraftSchema = Schema.Struct({
   title: Schema.Trim.check(Schema.isMinLength(1)).check(Schema.isMaxLength(100)),
-  tags: Schema.mutable(Schema.Array(tagSchema))
+  tags: tagSchema
+    .pipe(Schema.Array, Schema.mutable)
     .check(Schema.isMinLength(1))
     .check(Schema.isMaxLength(5)),
   visibility: Schema.Literals(["public", "unlisted"]),
@@ -40,9 +41,9 @@ export const postDraftInputSchema = Schema.Union([
   basePostDraftSchema.pipe(
     Schema.fieldsAssign({
       type: Schema.Literal("images"),
-      mediaIds: Schema.mutable(Schema.Array(Schema.String.check(Schema.isMinLength(1)))).check(
-        Schema.isMaxLength(MAX_IMAGES_PER_POST),
-      ),
+      mediaIds: Schema.String.check(Schema.isMinLength(1))
+        .pipe(Schema.Array, Schema.mutable)
+        .check(Schema.isMaxLength(MAX_IMAGES_PER_POST)),
     }),
   ),
   basePostDraftSchema.pipe(

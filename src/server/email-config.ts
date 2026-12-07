@@ -2,9 +2,9 @@ import { Schema, Effect } from "effect"
 
 const unsubscribeKeyringSchema = Schema.Struct({
   current: Schema.String.check(Schema.isMinLength(32)).check(Schema.isMaxLength(4096)),
-  previous: Schema.mutable(
-    Schema.Array(Schema.String.check(Schema.isMinLength(32)).check(Schema.isMaxLength(4096))),
-  )
+  previous: Schema.String.check(Schema.isMinLength(32))
+    .check(Schema.isMaxLength(4096))
+    .pipe(Schema.Array, Schema.mutable)
     .check(Schema.isMaxLength(2))
     .pipe(Schema.withDecodingDefaultType(Effect.sync(() => []))),
 })

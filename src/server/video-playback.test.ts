@@ -83,26 +83,20 @@ describe("video playback URLs", () => {
   })
 
   test("rejects playback URLs outside Cloudflare delivery", async () => {
-    const result = await Effect.runPromise(
-      Effect.result(
-        resolveVideoPlaybackUrl(videoClient({ dashPlaybackUrl: "https://example.com/video.mpd" })),
-      ),
-    )
+    const result = await resolveVideoPlaybackUrl(
+      videoClient({ dashPlaybackUrl: "https://example.com/video.mpd" }),
+    ).pipe(Effect.result, Effect.runPromise)
 
     expect(Result.isFailure(result)).toBeTrue()
     if (Result.isFailure(result)) expect(result.failure.operation).toBe("validate")
   })
 
   test("maps provider failures to a typed playback error", async () => {
-    const result = await Effect.runPromise(
-      Effect.result(
-        resolveVideoPlaybackUrl({
-          details: () => Promise.reject(new Error("provider unavailable")),
-          update: () => Promise.reject(new Error("unexpected update")),
-          generateToken: () => Promise.reject(new Error("unexpected token")),
-        }),
-      ),
-    )
+    const result = await resolveVideoPlaybackUrl({
+      details: () => Promise.reject(new Error("provider unavailable")),
+      update: () => Promise.reject(new Error("unexpected update")),
+      generateToken: () => Promise.reject(new Error("unexpected token")),
+    }).pipe(Effect.result, Effect.runPromise)
 
     expect(Result.isFailure(result)).toBeTrue()
     if (Result.isFailure(result)) expect(result.failure.operation).toBe("details")
@@ -111,7 +105,7 @@ describe("video playback URLs", () => {
   test("maps token failures to a typed playback error", async () => {
     const client = videoClient({ requireSignedURLs: true })
     client.generateToken.mockRejectedValue(new Error("no signing key"))
-    const result = await Effect.runPromise(Effect.result(resolveVideoPlaybackUrl(client)))
+    const result = await resolveVideoPlaybackUrl(client).pipe(Effect.result, Effect.runPromise)
 
     expect(Result.isFailure(result)).toBeTrue()
     if (Result.isFailure(result)) expect(result.failure.operation).toBe("sign")
@@ -137,9 +131,9 @@ function thumbnailClient({
 }
 
 function thumbnailFailure(client: ReturnType<typeof thumbnailClient>) {
-  return Effect.runPromise(Effect.result(resolveVideoThumbnailSource(client))).then((result) =>
-    Result.isFailure(result) ? result.failure.operation : null,
-  )
+  return resolveVideoThumbnailSource(client)
+    .pipe(Effect.result, Effect.runPromise)
+    .then((result) => (Result.isFailure(result) ? result.failure.operation : null))
 }
 
 describe("video thumbnail sources", () => {

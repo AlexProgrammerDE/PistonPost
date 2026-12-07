@@ -25,18 +25,16 @@ async function providerErrorIsRetryable(code: string) {
   const transport = createCloudflareEmailTransport({
     send: () => Promise.reject(Object.assign(new Error("Provider error"), { code })),
   })
-  const result = await Effect.runPromise(
-    Effect.result(
-      transport.send({
-        subject: "Subject",
-        html: "<p>Body</p>",
-        text: "Body",
-        to: "recipient@example.com",
-        from: "auth@example.com",
-        idempotencyKey: `provider:${code}`,
-      }),
-    ),
-  )
+  const result = await transport
+    .send({
+      subject: "Subject",
+      html: "<p>Body</p>",
+      text: "Body",
+      to: "recipient@example.com",
+      from: "auth@example.com",
+      idempotencyKey: `provider:${code}`,
+    })
+    .pipe(Effect.result, Effect.runPromise)
   return Result.isFailure(result) ? result.failure.retryable : undefined
 }
 
@@ -304,16 +302,14 @@ describe("transactional email", () => {
       }),
     )
 
-    const result = await Effect.runPromise(
-      Effect.result(
-        transport.send({
-          ...rendered,
-          to: "recipient@example.com",
-          from: "auth@example.com",
-          idempotencyKey: "suppressed:test",
-        }),
-      ),
-    )
+    const result = await transport
+      .send({
+        ...rendered,
+        to: "recipient@example.com",
+        from: "auth@example.com",
+        idempotencyKey: "suppressed:test",
+      })
+      .pipe(Effect.result, Effect.runPromise)
 
     expect(Result.isFailure(result)).toBeTrue()
     if (Result.isFailure(result)) {
@@ -436,7 +432,10 @@ describe("transactional email", () => {
       signUnsubscribeToken("user-one", "comment-email", secret, Number.NaN),
     )
 
-    const result = await Effect.runPromise(Effect.result(verifyUnsubscribeToken(token, secret)))
+    const result = await verifyUnsubscribeToken(token, secret).pipe(
+      Effect.result,
+      Effect.runPromise,
+    )
 
     expect(Result.isFailure(result)).toBeTrue()
     if (Result.isFailure(result)) {

@@ -11,8 +11,8 @@ describe("media state", () => {
   })
 
   test("does not resurrect deleted or failed media", () => {
-    const deleted = Effect.runSync(Effect.result(transitionMediaStatus("deleted", "ready")))
-    const failed = Effect.runSync(Effect.result(transitionMediaStatus("failed", "processing")))
+    const deleted = transitionMediaStatus("deleted", "ready").pipe(Effect.result, Effect.runSync)
+    const failed = transitionMediaStatus("failed", "processing").pipe(Effect.result, Effect.runSync)
     expect(Result.isFailure(deleted)).toBe(true)
     expect(Result.isFailure(failed)).toBe(true)
   })

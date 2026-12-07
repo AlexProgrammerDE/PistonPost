@@ -32,14 +32,14 @@ describe("scheduled maintenance lifetime", () => {
       settled = true
       return exit
     })
-    await Effect.runPromise(Deferred.await(started))
+    await started.pipe(Deferred.await, Effect.runPromise)
     expect(settled).toBe(false)
-    await Effect.runPromise(Deferred.succeed(finish, undefined))
+    await finish.pipe(Deferred.succeed(undefined), Effect.runPromise)
     const exit = await result
     expect(cleaned).toBe(true)
     expect(Exit.isFailure(exit)).toBe(true)
     if (!Exit.isFailure(exit)) return
-    const error = Option.getOrThrow(Cause.findErrorOption(exit.cause))
+    const error = exit.cause.pipe(Cause.findErrorOption, Option.getOrThrow)
     expect(error).toBeInstanceOf(MaintenanceError)
     expect(error.failures.map(({ task }) => task)).toEqual(["failed", "defect"])
     expect(Cause.hasFails(error.failures[0]?.cause ?? Cause.empty)).toBe(true)
@@ -71,7 +71,7 @@ describe("scheduled maintenance lifetime", () => {
             () =>
               new Promise<void>((resolve) => {
                 finish = resolve
-                Effect.runSync(Deferred.succeed(started, undefined))
+                started.pipe(Deferred.succeed(undefined), Effect.runSync)
               }),
           ),
         },
@@ -81,7 +81,7 @@ describe("scheduled maintenance lifetime", () => {
       settled = true
       return exit
     })
-    await Effect.runPromise(Deferred.await(started))
+    await started.pipe(Deferred.await, Effect.runPromise)
     controller.abort()
     await Effect.runPromise(Effect.yieldNow)
     expect(readerStopped).toBe(true)

@@ -235,7 +235,9 @@ export const createImageUploadIntents = createServerFn({ method: "POST" })
       Schema.Struct({
         postId: Schema.String.check(Schema.isMinLength(1)).check(Schema.isMaxLength(64)),
         editing: Schema.optional(Schema.Boolean),
-        files: Schema.mutable(Schema.Array(imageIntentInput.mapFields(Struct.omit(["postId"]))))
+        files: imageIntentInput
+          .mapFields(Struct.omit(["postId"]))
+          .pipe(Schema.Array, Schema.mutable)
           .check(Schema.isMinLength(1))
           .check(Schema.isMaxLength(MAX_IMAGE_UPLOAD_INTENT_BATCH_SIZE)),
       }),
@@ -407,8 +409,8 @@ export const createVideoUploadIntent = createServerFn({ method: "POST" })
 
         const assetId = yield* randomUuid
         const now = yield* DateTime.now
-        const expiresAt = DateTime.toDateUtc(DateTime.addDuration(now, "1 hour"))
-        const scheduledDeletion = DateTime.toDateUtc(DateTime.addDuration(now, "31 days"))
+        const expiresAt = now.pipe(DateTime.addDuration("1 hour"), DateTime.toDateUtc)
+        const scheduledDeletion = now.pipe(DateTime.addDuration("31 days"), DateTime.toDateUtc)
         const [accountId, apiToken] = yield* Effect.all(
           [
             readOptionalSecret(context.env.STREAM_ACCOUNT_ID),
@@ -504,7 +506,8 @@ export const getOwnedMediaStatus = createServerFn({ method: "GET" })
   .validator(
     serverFunctionValidator(
       Schema.Struct({
-        ids: Schema.mutable(Schema.Array(Schema.String.check(Schema.isUUID())))
+        ids: Schema.String.check(Schema.isUUID())
+          .pipe(Schema.Array, Schema.mutable)
           .check(Schema.isMinLength(1))
           .check(Schema.isMaxLength(MAX_IMAGES_PER_POST)),
       }),
@@ -726,19 +729,17 @@ const updatePostInput = Schema.Struct({
   textContent: Schema.NullOr(
     Schema.Trim.check(Schema.isMinLength(1)).check(Schema.isMaxLength(MAX_POST_MARKDOWN_LENGTH)),
   ),
-  tags: Schema.mutable(Schema.Array(tagSchema))
+  tags: tagSchema
+    .pipe(Schema.Array, Schema.mutable)
     .check(Schema.isMinLength(1))
     .check(Schema.isMaxLength(5)),
   visibility: Schema.Literals(["public", "unlisted"]),
   images: Schema.optional(
-    Schema.mutable(
-      Schema.Array(
-        Schema.Struct({
-          id: Schema.String.check(Schema.isMinLength(1)).check(Schema.isMaxLength(64)),
-          altText: Schema.Trim.check(Schema.isMaxLength(300)),
-        }),
-      ),
-    )
+    Schema.Struct({
+      id: Schema.String.check(Schema.isMinLength(1)).check(Schema.isMaxLength(64)),
+      altText: Schema.Trim.check(Schema.isMaxLength(300)),
+    })
+      .pipe(Schema.Array, Schema.mutable)
       .check(Schema.isMinLength(1))
       .check(Schema.isMaxLength(MAX_IMAGES_PER_POST))
       .check(

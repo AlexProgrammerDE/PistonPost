@@ -11,7 +11,7 @@ export const serverFunctionErrorSchema = Schema.Union([
   Schema.Struct({
     code: Schema.Literal("INVALID_INPUT"),
     message: messageSchema,
-    issues: Schema.mutable(Schema.Array(validationIssueSchema)).check(Schema.isMaxLength(20)),
+    issues: validationIssueSchema.pipe(Schema.Array, Schema.mutable).check(Schema.isMaxLength(20)),
   }),
   Schema.Struct({ code: Schema.Literal("UNAUTHENTICATED"), message: messageSchema }),
   Schema.Struct({ code: Schema.Literal("FORBIDDEN"), message: messageSchema }),

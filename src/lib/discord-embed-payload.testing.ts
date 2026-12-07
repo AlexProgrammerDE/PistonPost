@@ -7,21 +7,16 @@ const discordComponentSchema = Schema.StructWithRest(
   Schema.Struct({
     type: Schema.Finite,
     content: Schema.optional(Schema.String),
-    items: Schema.optional(
-      Schema.Array(
-        Schema.StructWithRest(
-          Schema.Struct({
-            media: Schema.StructWithRest(Schema.Struct({ url: Schema.String }), rest),
-          }),
-          rest,
-        ),
-      ),
-    ),
-    components: Schema.optional(
-      Schema.Array(
-        Schema.StructWithRest(Schema.Struct({ url: Schema.optional(Schema.String) }), rest),
-      ),
-    ),
+    items: Schema.StructWithRest(
+      Schema.Struct({
+        media: Schema.StructWithRest(Schema.Struct({ url: Schema.String }), rest),
+      }),
+      rest,
+    ).pipe(Schema.Array, Schema.optional),
+    components: Schema.StructWithRest(
+      Schema.Struct({ url: Schema.optional(Schema.String) }),
+      rest,
+    ).pipe(Schema.Array, Schema.optional),
   }),
   rest,
 )

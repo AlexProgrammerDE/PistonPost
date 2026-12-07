@@ -45,7 +45,7 @@ export function withOutboxClaim<A, E, R>(
       return yield* restore(use(claim)).pipe(
         Effect.onExit((exit) => {
           if (Exit.isSuccess(exit)) return Effect.void
-          const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+          const error = exit.cause.pipe(Cause.findErrorOption, Option.getOrUndefined)
           return outbox.release(
             job.idempotencyKey,
             claim.attempt,

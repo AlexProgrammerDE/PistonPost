@@ -130,7 +130,7 @@ const textSchema = Schema.Trim.check(
 ).check(
   Schema.isMaxLength(MAX_POST_MARKDOWN_LENGTH, { message: "Use 10,000 characters or fewer." }),
 )
-const tagsSchema = Schema.mutable(Schema.Array(Schema.String))
+const tagsSchema = Schema.String.pipe(Schema.Array, Schema.mutable)
   .check(Schema.isMinLength(1, { message: "Add at least one tag." }))
   .check(Schema.isMaxLength(5, { message: "Use at most five tags." }))
 const imageMimeSchema = Schema.Literals(IMAGE_UPLOAD_MIME_TYPES)

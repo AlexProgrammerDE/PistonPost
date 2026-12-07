@@ -37,7 +37,7 @@ describe("outbox job lifetime", () => {
       ).pipe(Effect.provide(layer)),
       { signal: controller.signal },
     )
-    await Effect.runPromise(Deferred.await(started))
+    await started.pipe(Deferred.await, Effect.runPromise)
     controller.abort()
     const exit = await result
     expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true)
@@ -68,12 +68,12 @@ describe("outbox job lifetime", () => {
       settled = true
       return exit
     })
-    await Effect.runPromise(Deferred.await(submitted))
+    await submitted.pipe(Deferred.await, Effect.runPromise)
     controller.abort()
     await Effect.runPromise(Effect.yieldNow)
     expect(settled).toBe(false)
     expect(db.select().from(schema.outbox).get()?.leaseExpiresAt).not.toBeNull()
-    await Effect.runPromise(Deferred.succeed(finish, undefined))
+    await finish.pipe(Deferred.succeed(undefined), Effect.runPromise)
     await result
     expect(db.select().from(schema.outbox).get()).toMatchObject({
       processedAt: expect.any(Date),

@@ -183,9 +183,9 @@ export const getFeedHeartStates = createServerFn({ method: "GET" })
   .validator(
     serverFunctionValidator(
       Schema.Struct({
-        postIds: Schema.mutable(
-          Schema.Array(Schema.String.check(Schema.isMinLength(1)).check(Schema.isMaxLength(64))),
-        )
+        postIds: Schema.String.check(Schema.isMinLength(1))
+          .check(Schema.isMaxLength(64))
+          .pipe(Schema.Array, Schema.mutable)
           .check(Schema.isMinLength(1))
           .check(Schema.isMaxLength(FEED_HEART_BATCH_SIZE)),
       }),

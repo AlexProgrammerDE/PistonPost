@@ -50,16 +50,12 @@ export async function handleOneClickUnsubscribe(request: Request, context: AppRe
 
   try {
     const keyring = await readUnsubscribeKeyring(context.env.EMAIL_UNSUBSCRIBE_SECRET)
-    const result = await Effect.runPromise(
-      Effect.result(
-        applyUnsubscribeToken(
-          createD1Database(context.env.DB),
-          parsed.token,
-          keyring.verificationKeys,
-          "one-click",
-        ),
-      ),
-    )
+    const result = await applyUnsubscribeToken(
+      createD1Database(context.env.DB),
+      parsed.token,
+      keyring.verificationKeys,
+      "one-click",
+    ).pipe(Effect.result, Effect.runPromise)
     if (Result.isSuccess(result)) return unsubscribeResponse(204)
     if (result.failure instanceof UnsubscribeTokenError) return unsubscribeResponse(400)
     logError("email.unsubscribe.failed")

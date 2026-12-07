@@ -103,7 +103,7 @@ export function accountDeletionStoreLayer(
                 // One JSON parameter keeps large accounts within D1's bound-parameter limit.
                 inArray(
                   schema.mediaAssets.id,
-                  sql`(select value from json_each(${Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)))(ids)}))`,
+                  sql`(select value from json_each(${Schema.encodeSync(Schema.String.pipe(Schema.Array, Schema.fromJsonString))(ids)}))`,
                 ),
               ),
           ),

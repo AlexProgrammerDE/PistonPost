@@ -19,11 +19,15 @@ async function rejectedValue(promise: Promise<unknown>) {
 
 describe("server function failure mapping", () => {
   test("maps expected Effect failures to the public wire contract", async () => {
-    const cursorFailure = await rejectedValue(
-      Effect.fail(InvalidCursorError.make({ reason: "bad encoding" })).pipe(runServerEffect),
+    const cursorFailure = await InvalidCursorError.make({ reason: "bad encoding" }).pipe(
+      Effect.fail,
+      runServerEffect,
+      rejectedValue,
     )
-    const missingFailure = await rejectedValue(
-      Effect.fail(NotFoundError.make({ entity: "post", id: "post-1" })).pipe(runServerEffect),
+    const missingFailure = await NotFoundError.make({ entity: "post", id: "post-1" }).pipe(
+      Effect.fail,
+      runServerEffect,
+      rejectedValue,
     )
 
     expect(cursorFailure).toMatchObject({
@@ -38,7 +42,7 @@ describe("server function failure mapping", () => {
 
   test("keeps repository failures private", async () => {
     const cause = RepositoryError.make({ operation: "read secret row", message: "SQL text" })
-    const failure = await rejectedValue(Effect.fail(cause).pipe(runServerEffect))
+    const failure = await cause.pipe(Effect.fail, runServerEffect, rejectedValue)
 
     expect(failure).toMatchObject({
       error: {
@@ -81,7 +85,7 @@ describe("server function failure mapping", () => {
 
 test("preserves composed application failures and hides operational causes", async () => {
   const expected = conflictFailure("The draft changed in another session.")
-  expect(await rejectedValue(Effect.fail(expected).pipe(runServerEffect))).toBe(expected)
+  expect(await expected.pipe(Effect.fail, runServerEffect, rejectedValue)).toBe(expected)
   const privateFailure = await rejectedValue(
     bindingOperation("save-draft", () => Promise.reject(new Error("private database detail"))).pipe(
       runServerEffect,

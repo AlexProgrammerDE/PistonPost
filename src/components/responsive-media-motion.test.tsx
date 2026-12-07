@@ -16,7 +16,7 @@ const pictureChildren = Schema.decodeUnknownSync(
         Schema.Struct({
           props: Schema.Struct({
             src: Schema.String,
-            sources: Schema.optional(Schema.Array(Schema.Struct({ src: Schema.String }))),
+            sources: Schema.Struct({ src: Schema.String }).pipe(Schema.Array, Schema.optional),
           }),
         }),
       ]),

@@ -12,17 +12,13 @@ const migrationsFolder = new URL("../../drizzle", import.meta.url).pathname
 const journalSchema = Schema.Struct({
   version: Schema.String,
   dialect: Schema.Literal("sqlite"),
-  entries: Schema.mutable(
-    Schema.Array(
-      Schema.Struct({
-        idx: Schema.Finite,
-        version: Schema.String,
-        when: Schema.Finite,
-        tag: Schema.String,
-        breakpoints: Schema.Boolean,
-      }),
-    ),
-  ),
+  entries: Schema.Struct({
+    idx: Schema.Finite,
+    version: Schema.String,
+    when: Schema.Finite,
+    tag: Schema.String,
+    breakpoints: Schema.Boolean,
+  }).pipe(Schema.Array, Schema.mutable),
 })
 const migratedAccountSchema = Schema.Struct({
   issuer: Schema.String,
@@ -92,14 +88,17 @@ describe("Better Auth account issuer migration", () => {
         client.query("SELECT issuer, account_id FROM account WHERE id = 'account-1'").get(),
       )
       const issuerColumn = Schema.decodeUnknownSync(
-        Schema.mutable(Schema.Array(tableColumnSchema)),
+        tableColumnSchema.pipe(Schema.Array, Schema.mutable),
         { errors: "all" },
       )(client.query("PRAGMA table_info('account')").all()).find(
         (column) => column.name === "issuer",
       )
-      const issuerIndex = Schema.decodeUnknownSync(Schema.mutable(Schema.Array(tableIndexSchema)), {
-        errors: "all",
-      })(client.query("PRAGMA index_list('account')").all()).find(
+      const issuerIndex = Schema.decodeUnknownSync(
+        tableIndexSchema.pipe(Schema.Array, Schema.mutable),
+        {
+          errors: "all",
+        },
+      )(client.query("PRAGMA index_list('account')").all()).find(
         (index) => index.name === "account_issuer_accountId_uidx",
       )
 
@@ -121,7 +120,7 @@ describe("Better Auth account issuer migration", () => {
         password: "hash",
       })
       expect(
-        Schema.decodeUnknownSync(Schema.mutable(Schema.Array(tableColumnSchema)), {
+        Schema.decodeUnknownSync(tableColumnSchema.pipe(Schema.Array, Schema.mutable), {
           errors: "all",
         })(client.query("PRAGMA table_info('account')").all()),
       ).not.toContainEqual(expect.objectContaining({ name: "issuer" }))

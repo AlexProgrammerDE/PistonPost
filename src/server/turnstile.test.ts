@@ -160,7 +160,7 @@ test("cancels a pending response body when its caller is interrupted", async () 
                 },
                 { once: true },
               )
-              Effect.runSync(Deferred.succeed(bodyRead, undefined))
+              bodyRead.pipe(Deferred.succeed(undefined), Effect.runSync)
             },
           },
           { highWaterMark: 0 },
@@ -170,7 +170,7 @@ test("cancels a pending response body when its caller is interrupted", async () 
     }),
     { signal: controller.signal },
   )
-  await Effect.runPromise(Deferred.await(bodyRead))
+  await bodyRead.pipe(Deferred.await, Effect.runPromise)
   controller.abort()
   const exit = await result
   expect(aborted).toBe(true)
@@ -207,7 +207,7 @@ test("the provider deadline aborts the transport without retrying", async () => 
   const exit = await Effect.runPromise(program.pipe(Effect.provide(TestClock.layer())))
   expect(Exit.isFailure(exit)).toBe(true)
   if (Exit.isFailure(exit))
-    expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toMatchObject({
+    expect(exit.cause.pipe(Cause.findErrorOption, Option.getOrThrow)).toMatchObject({
       reason: "provider",
     })
   expect(attempts).toBe(1)

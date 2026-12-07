@@ -144,14 +144,14 @@ describe("product campaign batch workflow", () => {
     const result = Effect.runPromiseExit(deliverProductBatch(job).pipe(Effect.provide(layer)), {
       signal: controller.signal,
     })
-    await Effect.runPromise(Deferred.await(started))
+    await started.pipe(Deferred.await, Effect.runPromise)
     controller.abort()
     await Effect.runPromise(Effect.yieldNow)
     expect(
       db.select().from(schema.outbox).where(eq(schema.outbox.id, job.idempotencyKey)).get()
         ?.processedAt,
     ).toBeNull()
-    await Effect.runPromise(Deferred.succeed(finish, undefined))
+    await finish.pipe(Deferred.succeed(undefined), Effect.runPromise)
     await result
     expect(
       db.select().from(schema.outbox).where(eq(schema.outbox.id, job.idempotencyKey)).get()

@@ -29,7 +29,9 @@ describe("router query client", () => {
     const query = failingQuery()
 
     expect(
-      await rejection(client.ensureQueryData({ queryKey: ["loader"], queryFn: query.queryFn })),
+      await rejection(
+        client.query({ staleTime: "static", queryKey: ["loader"], queryFn: query.queryFn }),
+      ),
     ).toEqual(new Error("unavailable"))
     expect(query.calls()).toBe(1)
   })
@@ -40,7 +42,12 @@ describe("router query client", () => {
 
     expect(
       await rejection(
-        client.ensureQueryData({ queryKey: ["loader"], queryFn: query.queryFn, retry: 1 }),
+        client.query({
+          staleTime: "static",
+          queryKey: ["loader"],
+          queryFn: query.queryFn,
+          retry: 1,
+        }),
       ),
     ).toEqual(new Error("unavailable"))
     expect(query.calls()).toBe(2)

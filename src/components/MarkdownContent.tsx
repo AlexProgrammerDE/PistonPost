@@ -109,8 +109,7 @@ function useMarkdownContext() {
   return context
 }
 
-function MarkdownLink({ href, children, node, ...props }: ComponentProps<"a"> & ExtraProps) {
-  void node
+function MarkdownLink({ href, children, node: _node, ...props }: ComponentProps<"a"> & ExtraProps) {
   if (!href) return <span>{children}</span>
   return (
     <UserGeneratedLink {...props} href={href}>
@@ -593,8 +592,7 @@ function MarkdownImage({ src, alt }: ComponentProps<"img"> & ExtraProps) {
   )
 }
 
-function MarkdownTable({ node, ...props }: ComponentProps<"table"> & ExtraProps) {
-  void node
+function MarkdownTable({ node: _node, ...props }: ComponentProps<"table"> & ExtraProps) {
   return (
     <div className="typeset-scroll">
       <table {...props} />

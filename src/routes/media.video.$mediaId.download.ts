@@ -41,11 +41,10 @@ async function videoDownload({
   let metadata = video.providerMetadata
   let downloadUrl = readyVideoDownloadUrl(metadata)
   if (!downloadUrl) {
-    const refreshed = await Effect.runPromise(
-      Effect.result(
-        refreshVideoDownload(context.env.STREAM.video(video.streamUid).downloads, metadata),
-      ),
-    )
+    const refreshed = await refreshVideoDownload(
+      context.env.STREAM.video(video.streamUid).downloads,
+      metadata,
+    ).pipe(Effect.result, Effect.runPromise)
     if (Result.isFailure(refreshed)) return unavailableDownload()
     metadata = refreshed.success
     downloadUrl = readyVideoDownloadUrl(metadata)
