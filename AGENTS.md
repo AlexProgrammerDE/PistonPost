@@ -160,6 +160,16 @@ export function generateN(count: number) {
 }
 ```
 
+## UI lint policy
+
+`@shadcn/lint` and `eslint-plugin-better-tailwindcss` enforce these rules through Oxlint:
+
+- Prefer component variants, sizes, and composition over `className` restyles of shadcn components.
+- Do not use arbitrary variants such as `[&]:gap-0` or `[&>li]:border-b`, or the `!` important modifier. They usually fight a primitive's default and break when it changes.
+- Use theme tokens instead of raw colors or arbitrary values. Add a token to `src/styles/globals.css` when a value repeats.
+- Every lint exception needs a comment with its reason, next to the override, contract, or allow entry.
+- `scripts/ui-lint-policy.test.ts` records the size of the shadcn exception lists. The counts may only go down. When you remove an exception, lower its baseline in the same change.
+
 ## Better Auth
 
 - Use Better Auth with the Drizzle adapter and D1.
