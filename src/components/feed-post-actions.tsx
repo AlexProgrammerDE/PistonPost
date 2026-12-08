@@ -48,8 +48,7 @@ const anonymousFeedHeartState: FeedHeartState = {
 
 const FeedHeartStateContext = createContext<FeedHeartState>(anonymousFeedHeartState)
 // Icon buttons keep a 44px touch target on phones and a quieter 32px target with a pointer.
-const feedActionClassName =
-  "h-11 min-w-11 rounded-md text-muted-foreground hover:text-foreground sm:h-8 sm:min-w-8"
+const feedActionClassName = "h-11 min-w-11 rounded-md text-muted-foreground sm:h-8 sm:min-w-8"
 
 /** An icon marked as inline-start gets less padding, which only suits an icon followed by a count. */
 function feedActionIcon(count: number) {

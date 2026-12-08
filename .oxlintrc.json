@@ -95,19 +95,7 @@
           },
           {
             "pattern": "^Button$",
-            "allow": [
-              "layout",
-              "hover:text-foreground",
-              "px-1",
-              "rounded-md",
-              "sm:px-3",
-              "text-muted-foreground",
-              "yarl__button"
-            ]
-          },
-          {
-            "pattern": "^ButtonGroup$",
-            "allow": ["layout", "border-t", "pt-2"]
+            "allow": ["layout", "rounded-md", "text-muted-foreground", "yarl__button"]
           },
           {
             "pattern": "^ButtonGroupText$",
@@ -264,10 +252,7 @@
               "aria-pressed:bg-primary/10",
               "aria-pressed:text-primary",
               "dark:aria-pressed:bg-primary/15",
-              "hover:text-foreground",
-              "px-1",
               "rounded-md",
-              "sm:px-3",
               "text-muted-foreground"
             ]
           }
