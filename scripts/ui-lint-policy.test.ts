@@ -5,12 +5,15 @@ import { describe, expect, test } from "bun:test"
 const baseline = {
   overrideFiles: 3,
   contracts: 35,
-  contractAllowances: 94,
+  contractAllowances: 92,
   arbitraryValueAllowances: 0,
   unknownClassAllowances: 1,
 }
 
-const selectorVariantDeny = ["[*]:*", "*:[*]:*"]
+// Every contract must reject arbitrary variants. "[*:*" also rejects arbitrary properties,
+// which a contract may allow by denying only leading arbitrary variants with "[*]:*".
+const requiredDeny = ["*-[*:*", "*:[*]:*", "*:*!"]
+const leadingVariantDeny = ["[*:*", "[*]:*"]
 
 type RuleEntry = string | readonly [string, ...unknown[]]
 type Contract = { pattern: string; allow?: string[]; deny?: string[] }
@@ -47,7 +50,10 @@ function measureUiLintExceptions(config: LintConfig) {
     contractsAllowingSelectorVariants: contracts
       .filter((contract) => {
         const deny = contract.deny ?? restyle.deny ?? []
-        return !selectorVariantDeny.every((entry) => deny.includes(entry))
+        return (
+          !requiredDeny.every((entry) => deny.includes(entry)) ||
+          !leadingVariantDeny.some((entry) => deny.includes(entry))
+        )
       })
       .map((contract) => contract.pattern),
   }
@@ -82,10 +88,11 @@ describe("UI lint exceptions", () => {
             "error",
             {
               allow: ["layout"],
-              deny: ["[*", ...selectorVariantDeny],
+              deny: ["[*:*", ...requiredDeny],
               contracts: [
                 { pattern: "^Card$", allow: ["layout", "p-4", "spacing"] },
-                { pattern: "^Badge$", allow: ["layout"], deny: ["[*"] },
+                { pattern: "^Badge$", allow: ["layout"], deny: ["[*]:*", ...requiredDeny] },
+                { pattern: "^Chip$", allow: ["layout"], deny: ["*:*!"] },
               ],
             },
           ],
@@ -99,11 +106,11 @@ describe("UI lint exceptions", () => {
       }),
     ).toStrictEqual({
       overrideFiles: 3,
-      contracts: 2,
+      contracts: 3,
       contractAllowances: 2,
       arbitraryValueAllowances: 1,
       unknownClassAllowances: 0,
-      contractsAllowingSelectorVariants: ["^Badge$"],
+      contractsAllowingSelectorVariants: ["^Chip$"],
     })
   })
 })

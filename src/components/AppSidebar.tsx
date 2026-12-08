@@ -91,36 +91,42 @@ export function AppSidebar() {
         aria-label="Application sidebar"
         data-view-transition-chrome="sidebar"
       >
-        <SidebarHeader className="items-start px-4 py-3 group-data-[collapsible=icon]:p-2">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Link
-                  to="/"
-                  aria-label="PistonPost home"
-                  className="inline-flex w-fit items-center text-sidebar-foreground outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-                  viewTransition={isMobile ? false : undefined}
-                />
-              }
-              onClick={closeMobileSidebar}
-            >
-              <span
-                aria-hidden="true"
-                className="hidden size-8 shrink-0 items-center justify-center font-heading text-xl font-extrabold text-sidebar-primary group-data-[collapsible=icon]:flex"
+        <SidebarHeader className="p-0">
+          <div className="flex px-4 py-3 group-data-[collapsible=icon]:p-2">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Link
+                    to="/"
+                    aria-label="PistonPost home"
+                    className="inline-flex w-fit items-center text-sidebar-foreground outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                    viewTransition={isMobile ? false : undefined}
+                  />
+                }
+                onClick={closeMobileSidebar}
               >
-                p
-              </span>
-              <span
-                className="font-heading text-lg font-extrabold tracking-brand group-data-[collapsible=icon]:hidden"
-                translate="no"
+                <span
+                  aria-hidden="true"
+                  className="hidden size-8 shrink-0 items-center justify-center font-heading text-xl font-extrabold text-sidebar-primary group-data-[collapsible=icon]:flex"
+                >
+                  p
+                </span>
+                <span
+                  className="font-heading text-lg font-extrabold tracking-brand group-data-[collapsible=icon]:hidden"
+                  translate="no"
+                >
+                  piston<span className="text-sidebar-primary">post</span>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent
+                side="right"
+                align="center"
+                hidden={state !== "collapsed" || isMobile}
               >
-                piston<span className="text-sidebar-primary">post</span>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="right" align="center" hidden={state !== "collapsed" || isMobile}>
-              PistonPost home
-            </TooltipContent>
-          </Tooltip>
+                PistonPost home
+              </TooltipContent>
+            </Tooltip>
+          </div>
         </SidebarHeader>
 
         <SidebarSeparator className="mx-0 data-horizontal:w-full" />
@@ -196,28 +202,30 @@ export function AppSidebar() {
               <SidebarAccountMenu />
             </Suspense>
           </div>
-          <SidebarSeparator className="mx-0 group-data-[collapsible=icon]:hidden data-horizontal:w-full" />
-          <div className="flex flex-col gap-2 p-2 group-data-[collapsible=icon]:hidden">
-            <nav
-              aria-label="Legal"
-              className="flex flex-wrap items-center gap-x-1 px-1 text-xs text-sidebar-foreground/70"
-            >
-              {legalLinks.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  viewTransition={isMobile ? false : undefined}
-                  aria-current={pathname === item.to ? "page" : undefined}
-                  className="inline-flex items-center rounded-md px-1 underline-offset-2 outline-none hover:text-sidebar-foreground hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-[current=page]:text-sidebar-foreground aria-[current=page]:underline max-md:min-h-11 max-md:px-2 max-md:text-sm"
-                  onClick={closeMobileSidebar}
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </nav>
-            <p className="px-2 text-xs text-sidebar-foreground/70 max-md:px-3">
-              © <span suppressHydrationWarning>{currentYear}</span> PistonPost
-            </p>
+          <div className="flex flex-col group-data-[collapsible=icon]:hidden">
+            <SidebarSeparator className="mx-0 data-horizontal:w-full" />
+            <div className="flex flex-col gap-2 p-2">
+              <nav
+                aria-label="Legal"
+                className="flex flex-wrap items-center gap-x-1 px-1 text-xs text-sidebar-foreground/70"
+              >
+                {legalLinks.map((item) => (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    viewTransition={isMobile ? false : undefined}
+                    aria-current={pathname === item.to ? "page" : undefined}
+                    className="inline-flex items-center rounded-md px-1 underline-offset-2 outline-none hover:text-sidebar-foreground hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-[current=page]:text-sidebar-foreground aria-[current=page]:underline max-md:min-h-11 max-md:px-2 max-md:text-sm"
+                    onClick={closeMobileSidebar}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </nav>
+              <p className="px-2 text-xs text-sidebar-foreground/70 max-md:px-3">
+                © <span suppressHydrationWarning>{currentYear}</span> PistonPost
+              </p>
+            </div>
           </div>
         </SidebarFooter>
 

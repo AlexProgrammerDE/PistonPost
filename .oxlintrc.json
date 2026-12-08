@@ -64,10 +64,10 @@
       {
         "allow": ["layout"],
         // Contracts inherit this list unless they set their own deny. It rejects arbitrary
-        // properties and arbitrary selector variants such as [&]:gap-0 on components.
-        // The important modifier is rejected by better-tailwindcss/no-restricted-classes,
-        // because this rule strips "!" before it matches a class.
-        "deny": ["[*", "[*]:*", "*:[*]:*"],
+        // properties, arbitrary variants such as [&]:gap-0 or has-[>svg]:p-2, and a variant
+        // with the important modifier. This rule strips a bare trailing "!" before matching,
+        // so better-tailwindcss/no-restricted-classes rejects classes such as gap-0!.
+        "deny": ["[*:*", "*-[*:*", "*:[*]:*", "*:*!"],
         "contracts": [
           {
             "pattern": "^Alert$",
@@ -196,7 +196,7 @@
           },
           {
             "pattern": "^SidebarHeader$",
-            "allow": ["layout", "group-data-[collapsible=icon]:p-2", "px-4", "py-3"]
+            "allow": ["layout", "p-0"]
           },
           {
             "pattern": "^Skeleton$",
@@ -223,12 +223,12 @@
             "allow": ["layout", "bg-background", "border", "p-4"]
           },
           {
-            // Timeline is sized through its --timeline-* CSS variables. A custom utility
-            // cannot replace them, because Tailwind emits the component's own arbitrary
-            // properties later in the stylesheet.
+            // Timeline is sized through its --timeline-* CSS variables, so its deny list allows
+            // arbitrary properties. A custom utility cannot replace them, because Tailwind
+            // emits the component's own arbitrary properties later in the stylesheet.
             "pattern": "^Timeline$",
             "allow": ["layout", "gap-0"],
-            "deny": ["[*]:*", "*:[*]:*"]
+            "deny": ["[*]:*", "*-[*:*", "*:[*]:*", "*:*!"]
           },
           {
             "pattern": "^TimelineItem$",
