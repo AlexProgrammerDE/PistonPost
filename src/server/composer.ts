@@ -920,11 +920,14 @@ export const deletePost = createServerFn({ method: "POST" })
               "This post was changed in another tab or device. Reload the page to get the latest version.",
             )
           }
-          context.executionContext.waitUntil(
-            Promise.all([...cleanupJobs, invalidate].map((job) => context.env.JOBS.send(job))).then(
-              () => undefined,
-            ),
-          )
+          const jobs = [...cleanupJobs, invalidate]
+          // Queues accept at most 100 messages per sendBatch call, and a post can hold 150 images.
+          for (let start = 0; start < jobs.length; start += 100) {
+            const chunk = jobs.slice(start, start + 100)
+            context.executionContext.waitUntil(
+              context.env.JOBS.sendBatch(chunk.map((job) => ({ body: job }))),
+            )
+          }
           return { id: data.id }
         }).pipe(Effect.uninterruptible)
       }),
