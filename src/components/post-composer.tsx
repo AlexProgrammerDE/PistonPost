@@ -265,7 +265,9 @@ export function PostComposer({
       const uploads = uploadStore.uploads.get()
       setSubmitError(null)
       try {
-        const draftInput = Schema.decodeUnknownSync(postDraftInputSchema, { errors: "all" })(
+        const draftInput = await Schema.decodeUnknownPromise(postDraftInputSchema, {
+          errors: "all",
+        })(
           value.type === "text"
             ? {
                 type: "text",
@@ -313,14 +315,16 @@ export function PostComposer({
             const intents = await createImageUploadIntents({
               data: {
                 postId: draft.id,
-                files: uploadBatch.map((item) => ({
-                  filename: item.filename,
-                  mimeType: Schema.decodeUnknownSync(imageMimeSchema, { errors: "all" })(
-                    item.mimeType,
-                  ),
-                  byteSize: item.file.size,
-                  altText: item.altText,
-                })),
+                files: await Promise.all(
+                  uploadBatch.map(async (item) => ({
+                    filename: item.filename,
+                    mimeType: await Schema.decodeUnknownPromise(imageMimeSchema, {
+                      errors: "all",
+                    })(item.mimeType),
+                    byteSize: item.file.size,
+                    altText: item.altText,
+                  })),
+                ),
               },
             })
             for (const [index, item] of uploadBatch.entries()) {

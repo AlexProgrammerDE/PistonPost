@@ -481,7 +481,7 @@ export async function handleQueue(batch: MessageBatch, env: Cloudflare.Env) {
               const delaySeconds = Option.match(failure, {
                 onNone: () => 30,
                 onSome: (error) =>
-                  error instanceof QueueDeliveryError ? error.retryAfterSeconds : 30,
+                  Schema.is(QueueDeliveryError)(error) ? error.retryAfterSeconds : 30,
               })
               message.retry({ delaySeconds })
             }),

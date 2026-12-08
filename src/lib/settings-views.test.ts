@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test"
 
 import { viewPaths } from "@better-auth-ui/core"
 import { dashPlugin } from "@better-auth-ui/core/plugins/dash"
+import { Record } from "effect"
 
 import { getVisibleSettingsViews, validSettingsPathSegments } from "./settings-views"
 
@@ -12,7 +13,7 @@ describe("settings route paths", () => {
   it("accepts every Better Auth UI and product settings path", () => {
     const dashActivityPath = dashPlugin({ organization: false }).viewPaths.settings.activity
     const expectedPaths = [
-      ...Object.values({ ...viewPaths.settings }).filter(
+      ...Record.values<string, unknown>({ ...viewPaths.settings }).filter(
         (path: unknown) => typeof path === "string",
       ),
       dashActivityPath,

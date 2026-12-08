@@ -1,5 +1,6 @@
 "use client"
 
+import { Number } from "effect"
 import { Check, Copy, Link2, Share2 } from "lucide-react"
 import { type ComponentProps, type ReactElement, useEffect, useState } from "react"
 import { toast } from "sonner"
@@ -181,7 +182,7 @@ function CopyPostLinkButton({
   async function copyPostLink() {
     const postUrl = createPostShareLinks(postId, 0, globalThis.location.origin).postUrl
     if (await copyToClipboard(postUrl)) {
-      setCopyConfirmationVersion((version) => version + 1)
+      setCopyConfirmationVersion(Number.increment)
     }
   }
 

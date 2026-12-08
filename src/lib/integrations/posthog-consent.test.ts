@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { Schema } from "effect"
+import { Schema, Record as EffectRecord } from "effect"
 
 import { cookieAcceptsAnalytics } from "./posthog-client"
 
@@ -73,7 +73,7 @@ async function runPostHog(cookie: string, storage: Record<string, string>) {
       VITE_PUBLIC_POSTHOG_KEY: "",
       TEST_COOKIE: cookie,
       TEST_MODULE: new URL("posthog-client.ts", import.meta.url).pathname,
-      TEST_STORAGE: JSON.stringify(Object.entries(storage)),
+      TEST_STORAGE: JSON.stringify(EffectRecord.toEntries(storage)),
     },
     stdout: "pipe",
     stderr: "pipe",

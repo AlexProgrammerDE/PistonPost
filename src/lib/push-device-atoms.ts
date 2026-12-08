@@ -143,7 +143,7 @@ export const enablePushAtom = Atom.family((key: PushDeviceKey) =>
           : pushSubscriptionUsesKey(existing, vapidPublicKey)
             ? existing
             : await replaceOutdatedSubscription(existing, vapidPublicKey)
-        await upsertPushSubscription({ data: serializePushSubscription(subscription) })
+        await upsertPushSubscription({ data: await serializePushSubscription(subscription) })
         await recordPushOwner(userId)
       })
       setState("enabled")

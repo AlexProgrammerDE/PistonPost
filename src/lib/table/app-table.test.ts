@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { Record } from "effect"
+
 import {
   hiddenColumnIds,
   parseCursorTrail,
@@ -10,7 +12,8 @@ import {
 
 describe("shared Table v9 adapter", () => {
   test("registers only the application features used by dashboard tables", () => {
-    expect(Object.keys(pistonPostTableFeatures).toSorted()).toEqual(
+    const featureNames: readonly string[] = Record.keys(pistonPostTableFeatures)
+    expect(featureNames.toSorted()).toEqual(
       [
         "columnFilteringFeature",
         "columnResizingFeature",

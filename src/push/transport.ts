@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Schema, Number as EffectNumber } from "effect"
 import * as webPush from "web-push"
 
 import { isTrustedPushEndpoint } from "./subscription"
@@ -58,7 +58,7 @@ function retryAfterSeconds(headers: webPush.Headers) {
   if (Number.isInteger(seconds) && seconds > 0) return Math.min(seconds, 15 * 60)
   const date = Date.parse(raw)
   if (Number.isNaN(date)) return 60
-  return Math.min(15 * 60, Math.max(1, Math.ceil((date - Date.now()) / 1000)))
+  return EffectNumber.clamp(Math.ceil((date - Date.now()) / 1000), { minimum: 1, maximum: 15 * 60 })
 }
 
 export function classifyPushFailure(cause: unknown): PushTransportError {

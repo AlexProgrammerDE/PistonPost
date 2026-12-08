@@ -136,6 +136,7 @@ function loadXScript() {
   if (xWidgets()) return Promise.resolve()
   if (xScriptPromise) return xScriptPromise
 
+  // oxlint-disable-next-line effecttsgo/new-promise -- adapts the X script load and error events for its Promise-based callers.
   xScriptPromise = new Promise<void>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>("script[data-pistonpost-x]")
     const script = existing ?? document.createElement("script")

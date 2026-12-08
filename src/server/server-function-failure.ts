@@ -76,7 +76,7 @@ function schemaIssues(error: Schema.SchemaError): ServerFunctionErrorIssues {
 }
 
 export function normalizeServerFunctionFailure(cause: unknown) {
-  if (cause instanceof ServerFunctionFailure) return cause
+  if (Schema.is(ServerFunctionFailure)(cause)) return cause
   if (cause instanceof ServerFunctionClientError) return failure(cause.details, cause)
   const wireError = parseServerFunctionError(cause)
   if (wireError) return failure(wireError, cause)
@@ -89,36 +89,37 @@ export function normalizeServerFunctionFailure(cause: unknown) {
 /** Project only declared public fields before TanStack serializes a thrown failure. */
 export function publicServerFunctionError(cause: unknown) {
   const normalized = normalizeServerFunctionFailure(cause)
+  // oxlint-disable-next-line effecttsgo/schema-sync -- projects an already-normalized failure in the synchronous error path.
   return Schema.decodeSync(serverFunctionErrorSchema, { errors: "all" })(normalized.error)
 }
 
 export function mapEffectFailure(cause: unknown) {
-  if (cause instanceof ServerFunctionFailure) return cause
-  if (cause instanceof AuthorizationError) {
+  if (Schema.is(ServerFunctionFailure)(cause)) return cause
+  if (Schema.is(AuthorizationError)(cause)) {
     return cause.reason === "Authentication is required for this action."
       ? unauthenticatedFailure()
       : forbiddenFailure(cause.reason)
   }
-  if (cause instanceof NotFoundError) {
+  if (Schema.is(NotFoundError)(cause)) {
     return notFoundFailure(`The ${cause.entity} was not found.`)
   }
-  if (cause instanceof InvalidCursorError) {
+  if (Schema.is(InvalidCursorError)(cause)) {
     return invalidInputFailure("The pagination cursor is invalid.")
   }
-  if (cause instanceof ConflictError) {
+  if (Schema.is(ConflictError)(cause)) {
     return conflictFailure(
       `This ${cause.entity} was changed in another tab or device. Reload the page and try again.`,
     )
   }
-  if (cause instanceof TurnstileVerificationError) {
+  if (Schema.is(TurnstileVerificationError)(cause)) {
     return cause.reason === "rejected"
       ? invalidInputFailure(HUMAN_VERIFICATION_ERROR_MESSAGE)
       : internalFailure(cause)
   }
-  if (cause instanceof StreamDirectUploadError) {
+  if (Schema.is(StreamDirectUploadError)(cause)) {
     return internalFailure(cause, "The video upload could not be started. Try again.")
   }
-  if (cause instanceof UnsubscribeTokenError) {
+  if (Schema.is(UnsubscribeTokenError)(cause)) {
     return cause.message.startsWith("The link")
       ? invalidInputFailure(cause.message)
       : internalFailure(cause)

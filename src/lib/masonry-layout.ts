@@ -11,6 +11,8 @@
  * same row spans work at every viewport width and the server can render the final layout.
  */
 
+import { Array as EffectArray, Number as EffectNumber } from "effect"
+
 export const masonryColumnCounts = [2, 3] as const
 
 export type MasonryColumnCount = (typeof masonryColumnCounts)[number]
@@ -77,7 +79,7 @@ function placeImages(rowSpans: readonly number[], columnCount: number) {
   const tailStart = Math.max(0, rowSpans.length - (balancedTailLength[columnCount] ?? 0))
   const tailSpans = rowSpans.slice(tailStart)
   const greedyTail = columns.slice(tailStart)
-  const headHeights = Array.from({ length: columnCount }, () => 0)
+  const headHeights = EffectArray.makeBy(columnCount, () => 0)
   for (const [index, rowSpan] of rowSpans.slice(0, tailStart).entries()) {
     const column = columns[index] ?? 0
     headHeights[column] = (headHeights[column] ?? 0) + rowSpan
@@ -88,9 +90,10 @@ function placeImages(rowSpans: readonly number[], columnCount: number) {
   // row-by-row reading order.
   let best = { spread: Number.POSITIVE_INFINITY, moved: 0, tail: greedyTail }
   const tail = [...greedyTail]
-  const search = (index: number, heights: number[], moved: number) => {
+  const search = (index: number, heights: EffectArray.NonEmptyArray<number>, moved: number) => {
     if (index === tailSpans.length) {
-      const spread = Math.max(...heights) - Math.min(...heights)
+      const spread =
+        EffectArray.max(heights, EffectNumber.Order) - EffectArray.min(heights, EffectNumber.Order)
       if (spread < best.spread || (spread === best.spread && moved < best.moved)) {
         best = { spread, moved, tail: [...tail] }
       }
@@ -120,7 +123,7 @@ function rowSpansFor(images: readonly MasonryImageSize[], resolution: number, ga
 }
 
 export function createMasonryLayout(images: readonly MasonryImageSize[]): MasonryLayout {
-  const fewestColumns = Math.min(...masonryColumnCounts)
+  const fewestColumns = EffectArray.min(masonryColumnCounts, EffectNumber.Order)
   let rowsPerColumnWidth: number = resolutions.at(-1) ?? 10
   for (const resolution of resolutions) {
     const gapRows = Math.max(1, Math.round(resolution * gapFraction))

@@ -14,6 +14,7 @@ function throwIfCancelled(signal: AbortSignal) {
 }
 
 function delay(milliseconds: number, signal: AbortSignal) {
+  // oxlint-disable-next-line effecttsgo/new-promise -- an abortable delay that rejects with the upload cancellation error.
   return new Promise<void>((resolve, reject) => {
     const abort = () => {
       clearTimeout(timer)

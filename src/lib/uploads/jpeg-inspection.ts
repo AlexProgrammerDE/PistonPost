@@ -1,14 +1,21 @@
+import { Number } from "effect"
+
 export type ImageDimensions = {
   readonly width: number
   readonly height: number
 }
 
 function isStartOfFrame(marker: number) {
-  return marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc
+  return (
+    Number.between(marker, { minimum: 0xc0, maximum: 0xcf }) &&
+    marker !== 0xc4 &&
+    marker !== 0xc8 &&
+    marker !== 0xcc
+  )
 }
 
 function isStandalone(marker: number) {
-  return marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)
+  return marker === 0x01 || Number.between(marker, { minimum: 0xd0, maximum: 0xd7 })
 }
 
 function readUint16(bytes: Uint8Array, offset: number) {

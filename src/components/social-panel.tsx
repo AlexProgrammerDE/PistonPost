@@ -351,6 +351,7 @@ export function SocialPanel({
       const parentCommentId = replyingTo?.id
       const pendingId = `pending-${crypto.randomUUID()}`
       // Keep the form submitting until the comment settles so a second click cannot post it twice.
+      // oxlint-disable-next-line effecttsgo/new-promise -- waits for the React transition so the form stays submitting until the comment settles.
       await new Promise<void>((resolve) => {
         startTransition(async () => {
           addOptimisticComment({

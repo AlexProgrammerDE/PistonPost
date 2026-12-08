@@ -1,3 +1,4 @@
+import { Record } from "effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import type {
@@ -121,7 +122,7 @@ export function sanitizePostHogCapture(
   const routePath = `/__route/${route}`
   const properties: Properties = {}
 
-  for (const [name, value] of Object.entries<unknown>(capture.properties)) {
+  for (const [name, value] of Record.toEntries<string, unknown>(capture.properties)) {
     if (!sensitivePropertyName.test(name)) properties[name] = value
   }
 

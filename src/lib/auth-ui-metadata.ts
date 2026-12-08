@@ -1,4 +1,5 @@
 import { viewPaths } from "@better-auth-ui/core"
+import { Record } from "effect"
 
 import { emailOtpPlugin } from "@/lib/auth/email-otp-plugin"
 import { twoFactorPlugin } from "@/lib/auth/two-factor-plugin"
@@ -6,11 +7,13 @@ import { twoFactorPlugin } from "@/lib/auth/two-factor-plugin"
 const emailOtpViewPaths = emailOtpPlugin().viewPaths.auth
 const twoFactorViewPaths = twoFactorPlugin().viewPaths.auth
 
-// Spreading the interface gives Object.values an index signature. Plugins add optional paths.
+// Spreading the interface gives Record.values an index signature. Plugins add optional paths.
 export const validAuthPathSegments = new Set([
-  ...Object.values({ ...viewPaths.auth }).filter((path: unknown) => typeof path === "string"),
-  ...Object.values(emailOtpViewPaths),
-  ...Object.values(twoFactorViewPaths),
+  ...Record.values<string, unknown>({ ...viewPaths.auth }).filter(
+    (path: unknown) => typeof path === "string",
+  ),
+  ...Record.values(emailOtpViewPaths),
+  ...Record.values(twoFactorViewPaths),
 ])
 
 // Each label names the page title and heading, so it matches the visible view.

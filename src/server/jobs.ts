@@ -56,6 +56,7 @@ export function cacheInvalidationTagsJob(
   tags: readonly string[],
   idempotencyKey = `cache.invalidate:${scope}:${crypto.randomUUID()}`,
 ): InternalJob {
+  // oxlint-disable-next-line effecttsgo/schema-sync -- synchronous job builders validate tag limits and throw on bad input.
   return Schema.decodeSync(cacheInvalidationJobSchema, { errors: "all" })({
     type: "cache.invalidate",
     idempotencyKey,

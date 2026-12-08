@@ -134,7 +134,7 @@ export async function reconcileLocalAccount(userId: string | null) {
 }
 
 export async function stageSharedContent(input: SharedContent) {
-  const content = Schema.decodeSync(sharedContentSchema, { errors: "all" })(input)
+  const content = await Schema.decodePromise(sharedContentSchema, { errors: "all" })(input)
   return transaction(async (shares, meta) => {
     await cleanShares(shares)
     // The newest share is the one someone is acting on, so it replaces the oldest pending one.
@@ -144,6 +144,7 @@ export async function stageSharedContent(input: SharedContent) {
     const owner: unknown = await result(meta.get("account"))
     const share = {
       id: crypto.randomUUID(),
+      // oxlint-disable-next-line effecttsgo/schema-sync -- awaiting inside the IndexedDB transaction could let it commit early.
       ownerId: Schema.decodeUnknownSync(
         Schema.NullOr(Schema.String).pipe(
           Schema.catchDecoding(() => Effect.sync(() => Option.some(null))),

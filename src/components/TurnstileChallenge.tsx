@@ -31,6 +31,7 @@ function challengeError() {
 function waitForWidget(instance: { readonly current: TurnstileInstance | null }) {
   if (instance.current) return Promise.resolve(instance.current)
 
+  // oxlint-disable-next-line effecttsgo/new-promise -- polls the Turnstile ref for the widget's Promise-based execute handler.
   return new Promise<TurnstileInstance>((resolve, reject) => {
     const interval = setInterval(() => {
       if (!instance.current) return
@@ -81,6 +82,7 @@ export function TurnstileChallenge({ action, ref, siteKey }: TurnstileChallengeP
         if (testSiteKey) return TURNSTILE_TEST_TOKEN
         if (rejectPending.current) throw challengeError()
         const instance = await waitForWidget(turnstile)
+        // oxlint-disable-next-line effecttsgo/new-promise -- exposes a reject handle so the widget error callback can cancel the race.
         const failed = new Promise<never>((_, reject) => {
           rejectPending.current = reject
         })

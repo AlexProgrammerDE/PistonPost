@@ -49,12 +49,17 @@ const adminCursor = Schema.Struct({
 })
 
 function decodeAdminCursor(value: string | undefined) {
-  if (!value) return undefined
-  try {
-    return Schema.decodeUnknownSync(adminCursor, { errors: "all" })(JSON.parse(atob(value)))
-  } catch {
-    throw invalidInputFailure("The administration cursor is invalid.")
-  }
+  if (!value) return Effect.undefined
+  return Effect.try({
+    try: () => atob(value),
+    catch: () => invalidInputFailure("The administration cursor is invalid."),
+  }).pipe(
+    Effect.flatMap((json) =>
+      Schema.decodeEffect(Schema.fromJsonString(adminCursor), { errors: "all" })(json).pipe(
+        Effect.mapError(() => invalidInputFailure("The administration cursor is invalid.")),
+      ),
+    ),
+  )
 }
 
 function encodeAdminCursor(value: (typeof adminCursor)["Type"]) {
@@ -296,7 +301,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
       Effect.gen(function* () {
         const { database } = context
         const search = `%${data.query}%`
-        const cursor = decodeAdminCursor(data.cursor)
+        const cursor = yield* decodeAdminCursor(data.cursor)
         const order = data.direction === "desc" ? desc : asc
         switch (data.section) {
           case "posts": {

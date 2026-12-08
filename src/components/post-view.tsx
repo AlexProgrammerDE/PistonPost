@@ -1,4 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
+import { Number } from "effect"
 import {
   ArrowLeft,
   ArrowRight,
@@ -626,7 +627,10 @@ function ImageBrowser({
     readonly index: number
     readonly button: HTMLButtonElement | null
   } | null>(null)
-  const selectedIndex = Math.min(Math.max(selectedImageIndex, 0), post.media.length - 1)
+  const selectedIndex = Number.clamp(selectedImageIndex, {
+    minimum: 0,
+    maximum: post.media.length - 1,
+  })
   const selectedImage = post.media[selectedIndex] ?? post.media[0]
 
   useEffect(() => {

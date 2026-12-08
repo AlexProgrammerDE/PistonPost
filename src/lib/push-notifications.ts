@@ -87,9 +87,11 @@ export async function createPushSubscription(vapidPublicKey: string) {
   })
 }
 
-export function serializePushSubscription(subscription: PushSubscription): PushSubscriptionInput {
+export function serializePushSubscription(
+  subscription: PushSubscription,
+): Promise<PushSubscriptionInput> {
   const value = subscription.toJSON()
-  return Schema.decodeUnknownSync(pushSubscriptionInputSchema, { errors: "all" })({
+  return Schema.decodeUnknownPromise(pushSubscriptionInputSchema, { errors: "all" })({
     endpoint: value.endpoint,
     expirationTime: value.expirationTime ?? null,
     keys: value.keys,

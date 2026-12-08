@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
 import { eq } from "drizzle-orm"
+import { Record } from "effect"
 
 import { canViewMedia, mediaAudience } from "@/server/media-access"
 
@@ -182,7 +183,7 @@ async function publicView(database: TestDatabase) {
   ])
   return {
     feed: feed.posts.map((item) => item.id),
-    feedCommentCounts: Object.fromEntries(feed.posts.map((item) => [item.id, item.commentCount])),
+    feedCommentCounts: Record.fromEntries(feed.posts.map((item) => [item.id, item.commentCount])),
     followingFeed: followingFeed.posts.map((item) => item.id),
     tagFeed: tagFeed.posts.map((item) => item.id),
     profileFeed: profileFeed.posts.map((item) => item.id),
@@ -296,7 +297,7 @@ describe("banned author visibility", () => {
       .select({ id: user.id, role: user.role, banned: user.banned, banExpires: user.banExpires })
       .from(user)
       .all()
-    const access = Object.fromEntries(
+    const access = Record.fromEntries(
       viewers.map((viewer) => [viewer.id, canViewMedia(audience, row.ownerId, viewer)]),
     )
 

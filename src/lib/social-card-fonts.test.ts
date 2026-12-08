@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 
+import { Number } from "effect"
+
 import { socialCardFallbackFonts } from "./social-card-fonts"
 
 const fonts = socialCardFallbackFonts("Outfit", 2)
@@ -11,7 +13,7 @@ function fontsFor(text: string) {
   const names = fonts
     .filter((font) =>
       font.ranges.some(([start, end]) =>
-        codepoints.some((codepoint) => codepoint >= start && codepoint <= end),
+        codepoints.some((codepoint) => Number.between(codepoint, { minimum: start, maximum: end })),
       ),
     )
     .map((font) => font.name)
@@ -73,7 +75,7 @@ describe("social card fallback fonts", () => {
 
   test("ranks every fallback after the Outfit subsets, with Japanese before Chinese", () => {
     const ranks = fonts.map((font) => font.subsetRank)
-    expect(Math.min(...ranks)).toBe(2)
+    expect(ranks.toSorted(Number.Order).at(0)).toBe(2)
     expect(new Set(fonts.map((font) => font.subsetOf))).toEqual(new Set(["Outfit"]))
     const rankOf = (name: string) => fonts.find((font) => font.name === name)?.subsetRank ?? -1
     expect(rankOf("Noto Sans JP")).toBeLessThan(rankOf("Noto Sans SC"))

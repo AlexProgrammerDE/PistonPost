@@ -91,21 +91,23 @@ export function accountDeletionStoreLayer(
     media: (ids) =>
       ids.length === 0
         ? Effect.succeed([])
-        : bindingOperation("account-deletion.media", () =>
-            database
-              .select({
-                id: schema.mediaAssets.id,
-                r2Key: schema.mediaAssets.r2Key,
-                streamUid: schema.mediaAssets.streamUid,
-              })
-              .from(schema.mediaAssets)
-              .where(
-                // One JSON parameter keeps large accounts within D1's bound-parameter limit.
-                inArray(
-                  schema.mediaAssets.id,
-                  sql`(select value from json_each(${Schema.encodeSync(Schema.String.pipe(Schema.Array, Schema.fromJsonString))(ids)}))`,
-                ),
+        : Schema.encodeEffect(Schema.String.pipe(Schema.Array, Schema.fromJsonString))(ids).pipe(
+            Effect.orDie,
+            Effect.flatMap((idsJson) =>
+              bindingOperation("account-deletion.media", () =>
+                database
+                  .select({
+                    id: schema.mediaAssets.id,
+                    r2Key: schema.mediaAssets.r2Key,
+                    streamUid: schema.mediaAssets.streamUid,
+                  })
+                  .from(schema.mediaAssets)
+                  .where(
+                    // One JSON parameter keeps large accounts within D1's bound-parameter limit.
+                    inArray(schema.mediaAssets.id, sql`(select value from json_each(${idsJson}))`),
+                  ),
               ),
+            ),
           ),
     scheduleCachePurge: (job) =>
       bindingOperation("account-deletion.cache-purge", () => send(job)).pipe(Effect.asVoid),

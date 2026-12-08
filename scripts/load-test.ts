@@ -1,5 +1,7 @@
 import process from "node:process"
 
+import { Number as EffectNumber } from "effect"
+
 type Options = {
   baseUrl: string
   requests: number
@@ -48,7 +50,7 @@ function parseOptions(args: string[]): Options {
 }
 
 function percentile(values: number[], fraction: number) {
-  const sorted = values.toSorted((left, right) => left - right)
+  const sorted = values.toSorted(EffectNumber.Order)
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ?? 0
 }
 
@@ -93,9 +95,9 @@ async function runScenario(options: Options, scenario: Scenario) {
     scenario: scenario.name,
     requests: durations.length,
     failures,
-    requestsPerSecond: Math.round((durations.length / elapsed) * 1000 * 10) / 10,
-    p50Milliseconds: Math.round(percentile(durations, 0.5) * 10) / 10,
-    p95Milliseconds: Math.round(percentile(durations, 0.95) * 10) / 10,
+    requestsPerSecond: EffectNumber.round((durations.length / elapsed) * 1000, 1),
+    p50Milliseconds: EffectNumber.round(percentile(durations, 0.5), 1),
+    p95Milliseconds: EffectNumber.round(percentile(durations, 0.95), 1),
   }
 }
 

@@ -41,7 +41,7 @@ export function decodePublicPostCursor(value: string) {
     Effect.mapBoth({
       onSuccess: ({ id, publishedAt }) => ({ id, publishedAt: new Date(publishedAt) }),
       onFailure: (error) =>
-        error instanceof InvalidCursorError
+        Schema.is(InvalidCursorError)(error)
           ? error
           : InvalidCursorError.make({ reason: "The cursor has an invalid shape." }),
     }),

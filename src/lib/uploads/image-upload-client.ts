@@ -38,6 +38,7 @@ export function uploadImage(
   onProgress: (percentage: number) => void,
   signal?: AbortSignal,
 ) {
+  // oxlint-disable-next-line effecttsgo/new-promise -- adapts XMLHttpRequest events, which report upload progress that fetch cannot.
   return new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest()
     request.open("PUT", uploadUrl)

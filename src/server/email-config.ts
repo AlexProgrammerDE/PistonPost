@@ -18,7 +18,7 @@ export async function readUnsubscribeKeyring(binding: string | SecretsStoreSecre
     return { current: value, verificationKeys: [value] } as const
   }
 
-  const parsed = Schema.decodeSync(Schema.fromJsonString(unsubscribeKeyringSchema), {
+  const parsed = await Schema.decodePromise(Schema.fromJsonString(unsubscribeKeyringSchema), {
     errors: "all",
   })(value)
   const verificationKeys: [string, ...string[]] = [

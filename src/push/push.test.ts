@@ -39,7 +39,7 @@ describe("push delivery contracts", () => {
     })
     expect(Result.isSuccess(decoded)).toBe(true)
     if (Result.isSuccess(decoded)) {
-      expect(Object.hasOwn(decoded.success, "endpoint")).toBe(false)
+      expect("endpoint" in decoded.success).toBe(false)
     }
   })
 

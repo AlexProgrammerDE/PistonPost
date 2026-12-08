@@ -76,7 +76,7 @@ async function receiveShare(request: Request) {
     }
     const form = await new Response(new Blob(chunks), { headers: request.headers }).formData()
     const title = form.get("title") ?? ""
-    const content = Schema.decodeUnknownSync(sharedContentSchema, { errors: "all" })({
+    const content = await Schema.decodeUnknownPromise(sharedContentSchema, { errors: "all" })({
       title: typeof title === "string" ? truncateSharedTitle(title) : title,
       text: form.get("text") ?? "",
       url: form.get("url") ?? "",

@@ -13,7 +13,7 @@ export function queueFailure(operation: string, retryAfterSeconds = 30) {
 }
 
 function errorCode(error: unknown) {
-  if (error instanceof OperationError) return error.operation
+  if (Schema.is(OperationError)(error)) return error.operation
   const tag = Predicate.hasProperty(error, "_tag") ? Reflect.get(error, "_tag") : undefined
   return typeof tag === "string" ? tag : "UnknownError"
 }
@@ -40,7 +40,7 @@ export function withOutboxClaim<A, E, R>(
       const retryDelayMs = (error: unknown) =>
         Math.max(
           outboxRetryDelayMs(claim.attempt),
-          error instanceof QueueDeliveryError ? error.retryAfterSeconds * 1000 : 0,
+          Schema.is(QueueDeliveryError)(error) ? error.retryAfterSeconds * 1000 : 0,
         )
       return yield* restore(use(claim)).pipe(
         Effect.onExit((exit) => {
@@ -55,7 +55,7 @@ export function withOutboxClaim<A, E, R>(
         }),
         Effect.mapError((error) =>
           QueueDeliveryError.make({
-            operation: error instanceof QueueDeliveryError ? error.operation : errorCode(error),
+            operation: Schema.is(QueueDeliveryError)(error) ? error.operation : errorCode(error),
             retryAfterSeconds: Math.ceil(retryDelayMs(error) / 1000),
           }),
         ),

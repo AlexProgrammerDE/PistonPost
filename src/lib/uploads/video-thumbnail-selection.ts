@@ -1,3 +1,5 @@
+import { Number as EffectNumber } from "effect"
+
 import { DEFAULT_VIDEO_THUMBNAIL_TIMESTAMP_PCT } from "@/lib/video-thumbnail"
 
 import { MAX_VIDEO_DURATION_SECONDS } from "./video-upload-policy"
@@ -23,7 +25,10 @@ export type VideoThumbnailCandidate = {
 }
 
 export function scoreVideoThumbnailFrame({ data, width, height }: VideoThumbnailFrame) {
-  const pixelCount = Math.min(Math.max(0, width * height), Math.floor(data.length / 4))
+  const pixelCount = EffectNumber.clamp(width * height, {
+    minimum: 0,
+    maximum: Math.floor(data.length / 4),
+  })
   if (pixelCount === 0 || width <= 0 || height <= 0) return 0
 
   const previousRow = new Float64Array(width)
@@ -116,6 +121,7 @@ function waitForVideoEvent(
   eventName: "loadedmetadata" | "seeked",
   timeoutMs: number,
 ) {
+  // oxlint-disable-next-line effecttsgo/new-promise -- adapts video element events with a timeout.
   return new Promise<void>((resolve, reject) => {
     const cleanup = () => {
       clearTimeout(timeout)

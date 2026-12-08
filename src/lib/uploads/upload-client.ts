@@ -23,6 +23,7 @@ export function uploadVideo(
   signal?: AbortSignal,
 ) {
   if (protocol === "multipart") {
+    // oxlint-disable-next-line effecttsgo/new-promise -- adapts XMLHttpRequest events, which report upload progress that fetch cannot.
     return new Promise<void>((resolve, reject) => {
       const request = new XMLHttpRequest()
       const form = new FormData()
@@ -52,6 +53,7 @@ export function uploadVideo(
     })
   }
 
+  // oxlint-disable-next-line effecttsgo/new-promise -- adapts the tus upload callbacks.
   return new Promise<void>((resolve, reject) => {
     const upload = new Upload(file, {
       uploadUrl,

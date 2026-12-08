@@ -22,6 +22,7 @@ import {
   type RowData,
   type SortingState,
 } from "@tanstack/react-table"
+import { Record } from "effect"
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Columns3, SearchX } from "lucide-react"
 import type { ReactElement } from "react"
 
@@ -85,7 +86,7 @@ export type DataTableCursorPagination = {
 }
 
 export function hiddenColumnIds(state: ColumnVisibilityState) {
-  return Object.entries(state)
+  return Record.toEntries(state)
     .filter(([, visible]) => !visible)
     .map(([id]) => id)
     .toSorted()
@@ -130,7 +131,7 @@ export function DataTable<TData extends RowData>({
     ? [{ id: urlState.sort, desc: urlState.direction === "desc" }]
     : []
   const pagination: PaginationState = { pageIndex: urlState?.page ?? 0, pageSize: 20 }
-  const columnVisibility: ColumnVisibilityState = Object.fromEntries(
+  const columnVisibility: ColumnVisibilityState = Record.fromEntries(
     (urlState?.hidden ?? []).map((id) => [id, false]),
   )
   const table = useAppTable(

@@ -33,7 +33,7 @@ export function PushSubscriptionSync({ vapidPublicKey }: { vapidPublicKey: strin
         : await replaceOutdatedSubscription(owned, key)
       // Throws after cleanup. The catch below ignores the abort reason.
       controller.signal.throwIfAborted()
-      await upsertPushSubscription({ data: serializePushSubscription(subscription) })
+      await upsertPushSubscription({ data: await serializePushSubscription(subscription) })
     }
     void synchronize(userId, vapidPublicKey).catch(() => undefined)
     return () => {

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
+import { Record } from "effect"
+
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
@@ -46,7 +48,7 @@ describe("email change audit retention", () => {
 
     await redactExpiredPreviousEmails(database, now)
 
-    const metadata = Object.fromEntries(
+    const metadata = Record.fromEntries(
       database
         .select({ id: schema.auditEvents.id, metadata: schema.auditEvents.metadata })
         .from(schema.auditEvents)

@@ -10,6 +10,7 @@ function createAppWorkerRegistration() {
   }
   return import("virtual:pwa-register").then(
     ({ registerSW }) =>
+      // oxlint-disable-next-line effecttsgo/new-promise -- adapts the vite-plugin-pwa registration callbacks.
       new Promise<ServiceWorkerRegistration>((resolve, reject) => {
         registerSW({
           immediate: true,

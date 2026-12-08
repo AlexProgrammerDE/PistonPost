@@ -94,6 +94,7 @@ export function serverFunctionValidator<Schema extends Schema.ConstraintDecoder<
   schema: Schema,
 ) {
   return (input: Schema["Encoded"]): Schema["Type"] =>
+    // oxlint-disable-next-line effecttsgo/schema-sync -- TanStack validators return the decoded input and throw on failure.
     Schema.decodeUnknownSync(schema, { errors: "all" })(input)
 }
 

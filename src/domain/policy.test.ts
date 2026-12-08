@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test"
 
+import { Record } from "effect"
+
 import type { Actor, Post } from "./model"
 import { canDeleteComment, canFollowUser, canManagePost, postDetailAccess } from "./policy"
 
@@ -33,7 +35,7 @@ describe("post policy", () => {
 
   it("shows published public and unlisted posts to every viewer", () => {
     for (const visibility of ["public", "unlisted"] as const) {
-      for (const actor of Object.values(actors)) {
+      for (const actor of Record.values(actors)) {
         expect(postDetailAccess(actor, { ...post({ visibility }), authorBanned: false })).toBe(
           "post",
         )
@@ -51,7 +53,7 @@ describe("post policy", () => {
 
   it("keeps draft, processing, failed, and deleted posts off the post page", () => {
     for (const status of ["draft", "processing", "failed", "deleted"] as const) {
-      for (const actor of Object.values(actors)) {
+      for (const actor of Record.values(actors)) {
         expect(postDetailAccess(actor, { ...post({ status }), authorBanned: false })).toBe(
           "not-found",
         )
@@ -61,7 +63,7 @@ describe("post policy", () => {
 
   it("hides a banned author's published post from everyone", () => {
     const record = { ...post(), authorBanned: true }
-    for (const actor of Object.values(actors)) {
+    for (const actor of Record.values(actors)) {
       expect(postDetailAccess(actor, record)).toBe("not-found")
     }
   })

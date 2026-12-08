@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
+import { Number } from "effect"
 
 import type { PublicPostCursor } from "@/domain/model"
 import { isSearchIndexingTrusted } from "@/lib/search-indexing"
@@ -42,7 +43,7 @@ export async function listOwnedUnlistedPostReads(
   database: ReadDatabase,
   input: OwnedUnlistedPostsInput,
 ): Promise<PublicFeedPage> {
-  const limit = Math.min(Math.max(input.limit, 1), 30)
+  const limit = Number.clamp(input.limit, { minimum: 1, maximum: 30 })
   const cursorFilter = input.cursor
     ? or(
         lt(posts.publishedAt, input.cursor.publishedAt),

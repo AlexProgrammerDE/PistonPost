@@ -33,14 +33,16 @@ export async function uploadPostEditImages(
       data: {
         postId,
         editing: true,
-        files: batch.map((image) => ({
-          filename: image.filename,
-          mimeType: Schema.decodeUnknownSync(Schema.Literals(IMAGE_UPLOAD_MIME_TYPES))(
-            image.file.type,
-          ),
-          byteSize: image.file.size,
-          altText: image.altText,
-        })),
+        files: await Promise.all(
+          batch.map(async (image) => ({
+            filename: image.filename,
+            mimeType: await Schema.decodeUnknownPromise(Schema.Literals(IMAGE_UPLOAD_MIME_TYPES))(
+              image.file.type,
+            ),
+            byteSize: image.file.size,
+            altText: image.altText,
+          })),
+        ),
       },
     })
     for (const [index, image] of batch.entries()) {

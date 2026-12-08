@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start"
 import { getRequestHeaders } from "@tanstack/react-start/server"
 import { and, desc, eq, lt, or } from "drizzle-orm"
-import { DateTime, Schema, Effect } from "effect"
+import { DateTime, Schema, Effect, Option } from "effect"
 
 import { notBannedAccount } from "@/db/account-ban"
 import { createD1Database } from "@/db/d1-database"
@@ -30,14 +30,21 @@ const commentCursorSchema = Schema.fromJsonString(
 )
 
 function encodeCommentCursor(createdAt: Date, id: string) {
-  return btoa(Schema.encodeSync(commentCursorSchema)({ createdAt: createdAt.getTime(), id }))
+  return Schema.encodeEffect(commentCursorSchema)({ createdAt: createdAt.getTime(), id }).pipe(
+    Effect.map((json) => btoa(json)),
+    Effect.orDie,
+  )
 }
 
 function decodeCommentCursor(cursor: string | undefined) {
   if (!cursor) return null
   try {
-    const value = Schema.decodeSync(commentCursorSchema, { errors: "all" })(atob(cursor))
-    return { createdAt: DateTime.toDateUtc(DateTime.makeUnsafe(value.createdAt)), id: value.id }
+    const value = Schema.decodeOption(commentCursorSchema)(atob(cursor))
+    if (Option.isNone(value)) return null
+    return {
+      createdAt: DateTime.toDateUtc(DateTime.makeUnsafe(value.value.createdAt)),
+      id: value.value.id,
+    }
   } catch {
     return null
   }
@@ -122,7 +129,9 @@ export const getDiscussion = createServerFn({ method: "GET" })
         return {
           comments: page,
           nextCursor:
-            rows.length > data.limit && last ? encodeCommentCursor(last.createdAt, last.id) : null,
+            rows.length > data.limit && last
+              ? yield* encodeCommentCursor(last.createdAt, last.id)
+              : null,
         }
       }),
     ),

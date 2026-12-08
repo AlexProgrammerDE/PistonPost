@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { Array as EffectArray, Number as EffectNumber } from "effect"
+
 import { createMasonryLayout, type MasonryColumnCount } from "./masonry-layout"
 
 const portrait = { width: 600, height: 900 }
@@ -10,7 +12,7 @@ function columnHeights(
   layout: ReturnType<typeof createMasonryLayout>,
   columnCount: MasonryColumnCount,
 ) {
-  const heights = Array.from({ length: columnCount }, () => 0)
+  const heights = EffectArray.makeBy(columnCount, () => 0)
   for (const tile of layout.tiles) {
     const column = tile.columns[columnCount] - 1
     heights[column] = (heights[column] ?? 0) + tile.rowSpan
@@ -21,12 +23,12 @@ function columnHeights(
 /** Mimics two CSS columns: the most even split of the images into consecutive runs. */
 function runColumnHeights(layout: ReturnType<typeof createMasonryLayout>) {
   const spans = layout.tiles.map((tile) => tile.rowSpan)
-  const total = spans.reduce((sum, span) => sum + span, 0)
-  let best = [0, total]
+  const total = EffectNumber.sumAll(spans)
+  let best: [number, number] = [0, total]
   let first = 0
   for (const span of spans) {
     first += span
-    if (Math.abs(total - 2 * first) < Math.abs((best[1] ?? 0) - (best[0] ?? 0))) {
+    if (Math.abs(total - 2 * first) < Math.abs(best[1] - best[0])) {
       best = [first, total - first]
     }
   }
@@ -55,10 +57,14 @@ describe("createMasonryLayout", () => {
 
     for (const columnCount of [2, 3] as const) {
       const heights = columnHeights(layout, columnCount)
-      expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(layout.gapRows)
+      expect(
+        EffectArray.max(heights, EffectNumber.Order) - EffectArray.min(heights, EffectNumber.Order),
+      ).toBeLessThanOrEqual(layout.gapRows)
     }
     const runs = runColumnHeights(layout)
-    expect(Math.max(...runs) - Math.min(...runs)).toBeGreaterThan(layout.gapRows)
+    expect(
+      EffectArray.max(runs, EffectNumber.Order) - EffectArray.min(runs, EffectNumber.Order),
+    ).toBeGreaterThan(layout.gapRows)
   })
 
   test("fills the first row from left to right", () => {
@@ -101,6 +107,6 @@ describe("createMasonryLayout", () => {
     const large = createMasonryLayout(Array.from({ length: 400 }, () => portrait))
 
     expect(large.rowsPerColumnWidth).toBeLessThan(small.rowsPerColumnWidth)
-    expect(Math.max(...columnHeights(large, 2))).toBeLessThanOrEqual(9000)
+    expect(EffectArray.max(columnHeights(large, 2), EffectNumber.Order)).toBeLessThanOrEqual(9000)
   })
 })

@@ -1,5 +1,6 @@
 import { viewPaths } from "@better-auth-ui/core"
 import { dashPlugin } from "@better-auth-ui/core/plugins/dash"
+import { Record } from "effect"
 
 const dashSettingsPathSegment = dashPlugin({ organization: false }).viewPaths.settings.activity
 
@@ -11,11 +12,13 @@ const productSettingsPathSegments = {
   notifications: "notifications",
 } as const
 
-// Spreading the interface gives Object.values an index signature. Plugins add optional paths.
+// Spreading the interface gives Record.values an index signature. Plugins add optional paths.
 export const validSettingsPathSegments = new Set([
-  ...Object.values({ ...viewPaths.settings }).filter((path: unknown) => typeof path === "string"),
+  ...Record.values<string, unknown>({ ...viewPaths.settings }).filter(
+    (path: unknown) => typeof path === "string",
+  ),
   dashSettingsPathSegment,
-  ...Object.values(productSettingsPathSegments),
+  ...Record.values(productSettingsPathSegments),
 ])
 
 export const settingsViews = [

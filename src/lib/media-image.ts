@@ -1,3 +1,5 @@
+import { Number as EffectNumber } from "effect"
+
 export type MediaImageVariant = "avatar" | "feed" | "detail" | "thumbnail" | "og"
 export type ResponsiveMediaImageVariant = "avatar" | "feed" | "detail"
 export type MediaImageAnimation = "auto" | "still"
@@ -35,7 +37,7 @@ export const RESPONSIVE_MEDIA_WIDTHS: readonly number[] = Array.from(
     ...DETAIL_IMAGE_WIDTHS,
     ...GALLERY_THUMBNAIL_WIDTHS,
   ]),
-).toSorted((left, right) => left - right)
+).toSorted(EffectNumber.Order)
 
 const responsiveMediaWidthSet: ReadonlySet<number> = new Set(RESPONSIVE_MEDIA_WIDTHS)
 const managedAvatarPathPattern =
@@ -177,7 +179,7 @@ export function createMediaImageSources(
   const requested = Array.from(new Set(widths)).filter((width) =>
     responsiveMediaWidthSet.has(width),
   )
-  const fitting = requested.filter((width) => width <= maxWidth).toSorted((a, b) => a - b)
+  const fitting = requested.filter((width) => width <= maxWidth).toSorted(EffectNumber.Order)
   const sources = fitting.map((width) => ({
     src: mediaImageUrl(image.id, variant, width, animation),
     width,

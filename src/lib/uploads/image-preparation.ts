@@ -76,6 +76,7 @@ function runPreparation(
   const id = crypto.randomUUID()
   const worker = getImagePreparationWorker()
 
+  // oxlint-disable-next-line effecttsgo/new-promise -- resolved by the worker message handler through pendingPreparations.
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       // The worker is still busy with this image, so later images would queue behind it.

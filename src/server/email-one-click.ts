@@ -1,4 +1,4 @@
-import { Effect, Result } from "effect"
+import { Effect, Result, Schema } from "effect"
 
 import { createD1Database } from "@/db/d1-database"
 import { UnsubscribeTokenError } from "@/email/unsubscribe"
@@ -57,7 +57,7 @@ export async function handleOneClickUnsubscribe(request: Request, context: AppRe
       "one-click",
     ).pipe(Effect.result, Effect.runPromise)
     if (Result.isSuccess(result)) return unsubscribeResponse(204)
-    if (result.failure instanceof UnsubscribeTokenError) return unsubscribeResponse(400)
+    if (Schema.is(UnsubscribeTokenError)(result.failure)) return unsubscribeResponse(400)
     logError("email.unsubscribe.failed")
     return unsubscribeResponse(500)
   } catch {

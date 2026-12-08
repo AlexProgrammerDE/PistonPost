@@ -1,3 +1,5 @@
+import { Number } from "effect"
+
 export type UploadKind = "image" | "video"
 
 export type UploadItem = {
@@ -65,7 +67,7 @@ export function mediaUploadReducer(items: UploadItem[], action: UploadAction): U
     case "progress": {
       return updateItem(items, action.clientId, (item) => ({
         ...item,
-        progress: Math.min(100, Math.max(0, action.progress)),
+        progress: Number.clamp(action.progress, { minimum: 0, maximum: 100 }),
       }))
     }
     case "alt-text": {

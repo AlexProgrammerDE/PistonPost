@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test"
 
 import { viewPaths } from "@better-auth-ui/core"
+import { Record } from "effect"
 
 import { emailOtpPlugin } from "@/lib/auth/email-otp-plugin"
 import { twoFactorPlugin } from "@/lib/auth/two-factor-plugin"
@@ -10,9 +11,11 @@ import { getAuthViewLabel, validAuthPathSegments } from "./auth-ui-metadata"
 describe("auth route paths", () => {
   it("accepts every Better Auth UI and enabled plugin path", () => {
     const expectedPaths = [
-      ...Object.values({ ...viewPaths.auth }).filter((path: unknown) => typeof path === "string"),
-      ...Object.values(emailOtpPlugin().viewPaths.auth),
-      ...Object.values(twoFactorPlugin().viewPaths.auth),
+      ...Record.values<string, unknown>({ ...viewPaths.auth }).filter(
+        (path: unknown) => typeof path === "string",
+      ),
+      ...Record.values(emailOtpPlugin().viewPaths.auth),
+      ...Record.values(twoFactorPlugin().viewPaths.auth),
     ]
 
     expect(validAuthPathSegments).toEqual(new Set(expectedPaths))

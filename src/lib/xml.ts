@@ -1,3 +1,5 @@
+import { Number } from "effect"
+
 function isValidXmlCharacter(character: string) {
   const codePoint = character.codePointAt(0)
   if (codePoint === undefined) return false
@@ -5,9 +7,9 @@ function isValidXmlCharacter(character: string) {
     codePoint === 0x09 ||
     codePoint === 0x0a ||
     codePoint === 0x0d ||
-    (codePoint >= 0x20 && codePoint <= 0xd7_ff) ||
-    (codePoint >= 0xe0_00 && codePoint <= 0xff_fd) ||
-    (codePoint >= 0x1_00_00 && codePoint <= 0x10_ff_ff)
+    Number.between(codePoint, { minimum: 0x20, maximum: 0xd7_ff }) ||
+    Number.between(codePoint, { minimum: 0xe0_00, maximum: 0xff_fd }) ||
+    Number.between(codePoint, { minimum: 0x1_00_00, maximum: 0x10_ff_ff })
   )
 }
 

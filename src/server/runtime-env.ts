@@ -16,6 +16,7 @@ export type RuntimeEnv = {
 }
 
 export function decodeRuntimeConfig(input: unknown): RuntimeConfig {
+  // oxlint-disable-next-line effecttsgo/schema-sync -- Worker bindings resolve synchronously, and a bad deployment config must throw.
   return Schema.decodeUnknownSync(runtimeConfigSchema, { errors: "all" })(input)
 }
 

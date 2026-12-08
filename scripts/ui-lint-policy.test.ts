@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { Record as EffectRecord } from "effect"
+
 // The shadcn lint exception lists may only shrink. Lower a baseline when you remove an
 // exception. Do not raise one: fix the code or ask for a component variant instead.
 const baseline = {
@@ -39,7 +41,9 @@ function measureUiLintExceptions(config: LintConfig) {
   const contracts = restyle.contracts ?? []
   const overrideFiles = new Set(
     (config.overrides ?? [])
-      .filter((override) => Object.keys(override.rules).some((rule) => rule.startsWith("shadcn/")))
+      .filter((override) =>
+        EffectRecord.keys(override.rules).some((rule) => rule.startsWith("shadcn/")),
+      )
       .flatMap((override) => override.files),
   )
 
@@ -114,9 +118,9 @@ describe("UI lint exceptions", () => {
       ...measureUiLintExceptions(await loadConfig()),
       ...measureApplyExceptions(await loadCss()),
     }
-    const grown = Object.entries(baseline)
-      .filter(([name, limit]) => counts[name as keyof typeof baseline] > limit)
-      .map(([name, limit]) => `${name}: ${counts[name as keyof typeof baseline]} > ${limit}`)
+    const grown = EffectRecord.toEntries(baseline)
+      .filter(([name, limit]) => counts[name] > limit)
+      .map(([name, limit]) => `${name}: ${counts[name]} > ${limit}`)
 
     expect(grown).toStrictEqual([])
   })

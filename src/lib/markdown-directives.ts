@@ -1,3 +1,4 @@
+import { Record as EffectRecord } from "effect"
 import type { Paragraph, Root, Text } from "mdast"
 import type {
   ContainerDirective,
@@ -138,7 +139,7 @@ function parsePostLeafDirectiveInput(
 }
 
 function hasNoAttributes(directive: Directives) {
-  return !directive.attributes || Object.keys(directive.attributes).length === 0
+  return !directive.attributes || EffectRecord.keys(directive.attributes).length === 0
 }
 
 function parsePostLeafDirective(directive: Directives) {
@@ -146,7 +147,7 @@ function parsePostLeafDirective(directive: Directives) {
   const attributes = directive.attributes
   if (
     !attributes ||
-    Object.keys(attributes).length !== 1 ||
+    EffectRecord.keys(attributes).length !== 1 ||
     typeof attributes["url"] !== "string"
   ) {
     return null
@@ -190,7 +191,7 @@ function parsePostContainerDirective(directive: Directives): ParsedPostContainer
   if (directive.name !== "callout") return null
 
   const attributes = directive.attributes ?? {}
-  const keys = Object.keys(attributes)
+  const keys = EffectRecord.keys(attributes)
   if (keys.some((key) => key !== "kind") || keys.length > 1) return null
   const requestedKind = attributes["kind"] ?? "note"
   const calloutKind = CALLOUT_KINDS.find((candidate) => candidate === requestedKind)

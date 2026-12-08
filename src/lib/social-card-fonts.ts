@@ -8,6 +8,8 @@
  * Takumi caches loaded fonts per isolate and retries a font whose fetch failed.
  */
 
+import { Effect } from "effect"
+
 const FONTSOURCE_CDN = "https://cdn.jsdelivr.net/npm"
 const FETCH_ATTEMPTS = 3
 
@@ -236,9 +238,7 @@ async function fetchFont(url: string, attempt = 1): Promise<ArrayBuffer> {
     throw new Error(`Font request failed with status ${response.status}.`)
   }
   await response.body?.cancel()
-  await new Promise((resolve) => {
-    setTimeout(resolve, 200 * attempt)
-  })
+  await Effect.runPromise(Effect.sleep(200 * attempt))
   return fetchFont(url, attempt + 1)
 }
 

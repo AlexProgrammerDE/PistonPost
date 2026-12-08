@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
 import { eq } from "drizzle-orm"
+import { Record as EffectRecord } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import { getPublishedPostRead } from "@/db/public-read-model"
@@ -118,7 +119,7 @@ type PageResult = "post" | "tombstone" | "not-found"
 
 async function postPageResults(database: TestDatabase, postId: string) {
   const results: Partial<Record<keyof typeof viewers, PageResult>> = {}
-  for (const name of Object.keys(viewers) as (keyof typeof viewers)[]) {
+  for (const name of EffectRecord.keys(viewers)) {
     const viewer = viewers[name]
     // The post page loads the shared post first and asks for a tombstone only when it is missing.
     const post = await getPublishedPostRead(database, postId)
