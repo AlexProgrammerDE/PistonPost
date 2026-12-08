@@ -124,6 +124,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
           from: env.AUTH_EMAIL_FROM,
           replyTo: env.SUPPORT_EMAIL,
           idempotencyKey: message.idempotencyKey,
+          // oxlint-disable-next-line effecttsgo/strict-effect-provide -- Effect.runPromise boundary for one Better Auth email callback
         }).pipe(Effect.provide(emailLayer)),
       ),
     audit: (action, userId) =>

@@ -486,6 +486,7 @@ export async function handleQueue(batch: MessageBatch, env: Cloudflare.Env) {
               message.retry({ delaySeconds })
             }),
           ),
+          // oxlint-disable-next-line effecttsgo/strict-effect-provide -- queue consumer entry point for one message
           Effect.provide(layer),
         )
       },
