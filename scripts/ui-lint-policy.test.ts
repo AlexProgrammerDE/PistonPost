@@ -1,0 +1,109 @@
+import { describe, expect, test } from "bun:test"
+
+// The shadcn lint exception lists may only shrink. Lower a baseline when you remove an
+// exception. Do not raise one: fix the code or ask for a component variant instead.
+const baseline = {
+  overrideFiles: 3,
+  contracts: 36,
+  contractAllowances: 102,
+  arbitraryValueAllowances: 0,
+  unknownClassAllowances: 1,
+}
+
+const selectorVariantDeny = ["[*]:*", "*:[*]:*"]
+
+type RuleEntry = string | readonly [string, ...unknown[]]
+type Contract = { pattern: string; allow?: string[]; deny?: string[] }
+type RuleOptions = { allow?: string[]; deny?: string[]; contracts?: Contract[] }
+type LintConfig = {
+  rules: Record<string, RuleEntry>
+  overrides?: { files: string[]; rules: Record<string, RuleEntry> }[]
+}
+
+function ruleOptions(config: LintConfig, rule: string): RuleOptions {
+  const entry = config.rules[rule]
+  if (!Array.isArray(entry)) return {}
+  return (entry[1] ?? {}) as RuleOptions
+}
+
+const extraEntries = (entries: string[] | undefined) =>
+  (entries ?? []).filter((entry) => entry !== "layout").length
+
+function measureUiLintExceptions(config: LintConfig) {
+  const restyle = ruleOptions(config, "shadcn/no-restyle")
+  const contracts = restyle.contracts ?? []
+  const overrideFiles = new Set(
+    (config.overrides ?? [])
+      .filter((override) => Object.keys(override.rules).some((rule) => rule.startsWith("shadcn/")))
+      .flatMap((override) => override.files),
+  )
+
+  return {
+    overrideFiles: overrideFiles.size,
+    contracts: contracts.length,
+    contractAllowances: contracts.reduce((sum, contract) => sum + extraEntries(contract.allow), 0),
+    arbitraryValueAllowances: extraEntries(ruleOptions(config, "shadcn/no-arbitrary-values").allow),
+    unknownClassAllowances: (ruleOptions(config, "shadcn/no-unknown-classes").allow ?? []).length,
+    contractsAllowingSelectorVariants: contracts
+      .filter((contract) => {
+        const deny = contract.deny ?? restyle.deny ?? []
+        return !selectorVariantDeny.every((entry) => deny.includes(entry))
+      })
+      .map((contract) => contract.pattern),
+  }
+}
+
+async function loadConfig(): Promise<LintConfig> {
+  const text = await Bun.file(new URL("../.oxlintrc.json", import.meta.url)).text()
+  return Bun.JSONC.parse(text) as LintConfig
+}
+
+describe("UI lint exceptions", () => {
+  test("do not grow past the recorded baseline", async () => {
+    const counts = measureUiLintExceptions(await loadConfig())
+    const grown = Object.entries(baseline)
+      .filter(([name, limit]) => counts[name as keyof typeof baseline] > limit)
+      .map(([name, limit]) => `${name}: ${counts[name as keyof typeof baseline]} > ${limit}`)
+
+    expect(grown).toStrictEqual([])
+  })
+
+  test("deny arbitrary selector variants on every contract", async () => {
+    expect(
+      measureUiLintExceptions(await loadConfig()).contractsAllowingSelectorVariants,
+    ).toStrictEqual([])
+  })
+
+  test("count exceptions and inherited denies", () => {
+    expect(
+      measureUiLintExceptions({
+        rules: {
+          "shadcn/no-restyle": [
+            "error",
+            {
+              allow: ["layout"],
+              deny: ["[*", ...selectorVariantDeny],
+              contracts: [
+                { pattern: "^Card$", allow: ["layout", "p-4", "spacing"] },
+                { pattern: "^Badge$", allow: ["layout"], deny: ["[*"] },
+              ],
+            },
+          ],
+          "shadcn/no-arbitrary-values": ["error", { allow: ["layout", "w-[--x]"] }],
+        },
+        overrides: [
+          { files: ["a.tsx", "b.tsx"], rules: { "shadcn/no-inline-styles": "off" } },
+          { files: ["b.tsx", "c.ts"], rules: { "shadcn/no-restyle": "off" } },
+          { files: ["d.ts"], rules: { "eslint/no-console": "off" } },
+        ],
+      }),
+    ).toStrictEqual({
+      overrideFiles: 3,
+      contracts: 2,
+      contractAllowances: 2,
+      arbitraryValueAllowances: 1,
+      unknownClassAllowances: 0,
+      contractsAllowingSelectorVariants: ["^Badge$"],
+    })
+  })
+})
