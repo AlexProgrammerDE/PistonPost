@@ -137,8 +137,8 @@ The design direction is a content-first social feed: casual, warm, and slightly 
 - This project uses Base UI, not Radix. Use render props where Base UI expects them and do not use asChild.
 - Add components through the shadcn CLI from the repository root so they land in src/components/ui.
 - Inspect shadcn component docs and examples before composing unfamiliar components.
-- Treat the Better Auth UI components in src/components/auth and the shadcn components in src/components/ui as upstream-owned. Do not modify them to fix application issues.
-- Always fix issues in app-owned consumer code. Compose and use the auth and UI components idiomatically instead of tweaking their local implementations.
+- Edit `src/components/ui` freely. Turn a repeated pattern into a variant or prop instead of a call-site restyle. Change an existing default only on purpose, and check its other consumers.
+- Treat the Better Auth UI components in src/components/auth as upstream-owned. Do not modify them to fix application issues. Fix those issues in app-owned consumer code.
 - Use semantic Tailwind tokens such as bg-background and text-muted-foreground.
 - Use gap-* utilities. Never use space-* utilities.
 - Use the shared cn utility for conditional class names.
