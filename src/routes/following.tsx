@@ -72,7 +72,7 @@ function FollowingFeed() {
           <FollowingFeedResults viewerId={viewer.id} />
         </Suspense>
       ) : (
-        <Empty className="min-h-80 border">
+        <Empty variant="outline" className="min-h-80">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <UsersRound aria-hidden="true" />
@@ -109,7 +109,7 @@ function FollowingFeedResults({ viewerId }: { readonly viewerId: string }) {
 
   if (posts.length === 0 && cursor) {
     return (
-      <Empty className="min-h-80 border">
+      <Empty variant="outline" className="min-h-80">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <History aria-hidden="true" />
@@ -129,7 +129,7 @@ function FollowingFeedResults({ viewerId }: { readonly viewerId: string }) {
 
   if (posts.length === 0) {
     return (
-      <Empty className="min-h-80 border">
+      <Empty variant="outline" className="min-h-80">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <UsersRound aria-hidden="true" />

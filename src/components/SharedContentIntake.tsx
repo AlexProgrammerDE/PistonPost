@@ -60,7 +60,7 @@ export function SharedContentIntake({
             ? "This share is no longer available"
             : "Add your shared content?"}
       </AlertTitle>
-      <AlertDescription className="flex flex-col gap-3">
+      <AlertDescription layout="stack">
         {loading ? (
           <p>Loading what you shared…</p>
         ) : !share ? (

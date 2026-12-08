@@ -71,19 +71,11 @@
         "contracts": [
           {
             "pattern": "^Alert$",
-            "allow": [
-              "layout",
-              "border-l-4",
-              "border-l-callout-tip",
-              "border-l-callout-warning",
-              "border-l-primary",
-              "py-2",
-              "rounded-md"
-            ]
+            "allow": ["layout", "py-2"]
           },
           {
             "pattern": "^AlertDescription$",
-            "allow": ["layout", "gap-3", "gap-4", "text-xs", "truncate"]
+            "allow": ["layout", "text-xs", "truncate"]
           },
           {
             "pattern": "^AspectRatio$",
@@ -102,28 +94,16 @@
             "allow": ["layout", "tabular-nums"]
           },
           {
-            "pattern": "^CredenzaBody$",
-            "allow": ["layout", "gap-4"]
-          },
-          {
-            "pattern": "^Empty$",
-            "allow": ["layout", "border", "border-y", "p-6", "rounded-none"]
-          },
-          {
             "pattern": "^Field$",
             "allow": ["layout", "gap-2"]
           },
           {
             "pattern": "^FieldGroup$",
-            "allow": ["layout", "gap-3", "gap-5", "gap-6"]
+            "allow": ["layout", "gap-3", "gap-6"]
           },
           {
             "pattern": "^FieldLabel$",
             "allow": ["layout", "font-normal"]
-          },
-          {
-            "pattern": "^FieldLegend$",
-            "allow": ["layout", "gap-2"]
           },
           {
             "pattern": "^FileUploadDropzone$",
@@ -136,12 +116,8 @@
             ]
           },
           {
-            "pattern": "^InputGroupAddon$",
-            "allow": ["layout", "border-b", "border-t"]
-          },
-          {
             "pattern": "^InputGroupText$",
-            "allow": ["layout", "tabular-nums", "text-xs"]
+            "allow": ["layout", "tabular-nums"]
           },
           {
             "pattern": "^Item$",
@@ -149,17 +125,10 @@
               "layout",
               "bg-background",
               "bg-muted/25",
-              "border-t-0",
-              "border-x-0",
-              "last:border-b-0",
               "no-underline",
               "not-typeset",
               "p-3",
-              "px-0",
-              "px-1",
-              "py-5",
-              "rounded-none",
-              "sm:px-3"
+              "rounded-none"
             ]
           },
           {
@@ -175,16 +144,8 @@
             "allow": ["layout", "line-clamp-none", "text-xs", "truncate"]
           },
           {
-            "pattern": "^ItemGroup$",
-            "allow": ["layout", "border-y", "gap-0"]
-          },
-          {
             "pattern": "^ItemMedia$",
             "allow": ["layout", "bg-muted", "rounded-none"]
-          },
-          {
-            "pattern": "^ItemTitle$",
-            "allow": ["layout", "line-clamp-2", "line-clamp-none"]
           },
           {
             "pattern": "^Progress$",
@@ -197,10 +158,6 @@
           {
             "pattern": "^SidebarHeader$",
             "allow": ["layout", "p-0"]
-          },
-          {
-            "pattern": "^Skeleton$",
-            "allow": ["layout", "rounded-full"]
           },
           {
             "pattern": "^TableCell$",
@@ -247,14 +204,7 @@
           },
           {
             "pattern": "^Toggle$",
-            "allow": [
-              "layout",
-              "aria-pressed:bg-primary/10",
-              "aria-pressed:text-primary",
-              "dark:aria-pressed:bg-primary/15",
-              "rounded-md",
-              "text-muted-foreground"
-            ]
+            "allow": ["layout", "rounded-md", "text-muted-foreground"]
           }
         ]
       }

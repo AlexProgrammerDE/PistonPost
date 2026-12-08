@@ -181,7 +181,7 @@ function ModerationAction({ row, section }: { row: AdminRow; section: "posts" | 
               : `The ${target} will become visible again.`}
           </CredenzaDescription>
         </CredenzaHeader>
-        <CredenzaBody className="flex flex-col gap-4">
+        <CredenzaBody>
           <figure className="flex flex-col gap-1 border-l-2 pl-3 text-sm">
             <blockquote className="max-h-40 overflow-y-auto wrap-break-word whitespace-pre-wrap">
               {row.primary}
@@ -203,7 +203,7 @@ function ModerationAction({ row, section }: { row: AdminRow; section: "posts" | 
                   setReason(event.currentTarget.value)
                 }}
               />
-              <InputGroupAddon align="block-end" className="justify-end border-t">
+              <InputGroupAddon align="block-end" bordered className="justify-end">
                 <CharacterCount length={reason.length} maxLength={MAX_MODERATION_REASON_LENGTH} />
               </InputGroupAddon>
             </InputGroup>

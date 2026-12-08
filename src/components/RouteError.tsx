@@ -32,7 +32,7 @@ export function RouteError() {
         <AlertTitle>
           <h1>We couldn’t load this page</h1>
         </AlertTitle>
-        <AlertDescription className="grid gap-4">
+        <AlertDescription layout="stack">
           <span>Try again. If the problem continues, return to the latest posts.</span>
           <ButtonGroup aria-label="Page recovery actions">
             <Button onClick={retry}>

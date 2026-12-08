@@ -49,7 +49,7 @@ export function AdminLoadError({ onRetry }: { onRetry: () => void }) {
     <Alert variant="destructive">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>We couldn’t load this section</AlertTitle>
-      <AlertDescription className="flex flex-col items-start gap-3">
+      <AlertDescription layout="stack" className="items-start">
         <span>Try again, or switch to another section while the problem is fixed.</span>
         <Button variant="outline" size="sm" onClick={onRetry}>
           <RotateCcw aria-hidden="true" data-icon="inline-start" />

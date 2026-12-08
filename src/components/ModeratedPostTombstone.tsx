@@ -26,7 +26,7 @@ const postTypeLabels = {
 export function ModeratedPostTombstone({ tombstone }: { readonly tombstone: Tombstone }) {
   const ownPost = tombstone.viewer === "owner"
   return (
-    <Empty className="border">
+    <Empty variant="outline">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <EyeOff aria-hidden="true" />

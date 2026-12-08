@@ -215,7 +215,7 @@ export function MarkdownEditor({
             onKeyDown={handleShortcut}
             onPaste={handlePaste}
           />
-          <InputGroupAddon align="block-start" className="border-b">
+          <InputGroupAddon align="block-start" bordered>
             <TooltipProvider>
               <div
                 role="toolbar"
@@ -254,8 +254,8 @@ export function MarkdownEditor({
               </div>
             </TooltipProvider>
           </InputGroupAddon>
-          <InputGroupAddon align="block-end" className="flex-wrap justify-between border-t">
-            <InputGroupText className="min-w-0 flex-1 text-xs whitespace-normal">
+          <InputGroupAddon align="block-end" bordered className="flex-wrap justify-between">
+            <InputGroupText size="sm" className="min-w-0 flex-1 whitespace-normal">
               Markdown works, raw HTML doesn’t. Paste a media link on its own line to embed it.
             </InputGroupText>
             <CharacterCount length={value.length} maxLength={maxLength} />
@@ -267,7 +267,7 @@ export function MarkdownEditor({
         {value.trim() ? (
           <MarkdownContent className="typeset-post">{value}</MarkdownContent>
         ) : (
-          <Empty className="min-h-40 p-6">
+          <Empty size="sm" className="min-h-40">
             <EmptyHeader>
               <EmptyTitle>Nothing to preview yet</EmptyTitle>
               <EmptyDescription>Write some Markdown, then check it here.</EmptyDescription>

@@ -431,7 +431,7 @@ export function PostComposer({
       <Alert role="note">
         <TriangleAlert aria-hidden="true" />
         <AlertTitle>Sign in to post</AlertTitle>
-        <AlertDescription className="flex flex-col items-start gap-4">
+        <AlertDescription layout="stack" className="items-start">
           <p>You need an account before you can save a draft or upload anything.</p>
           {shareId && (
             <p>Your shared content stays on this device for up to one hour while you sign in.</p>
@@ -605,7 +605,7 @@ export function PostComposer({
         {localDraft.recovery && (
           <Alert>
             <AlertTitle>Restore your text draft?</AlertTitle>
-            <AlertDescription className="flex flex-col gap-3">
+            <AlertDescription layout="stack">
               <p>
                 A draft is saved on this device. Restoring it replaces the current form. Images and
                 videos must be selected again.
@@ -711,7 +711,7 @@ export function PostComposer({
         <Separator />
 
         <FieldSet>
-          <FieldLegend className="flex items-center gap-2">
+          <FieldLegend>
             <Share2 aria-hidden="true" className="size-4 text-muted-foreground" />
             Sharing
           </FieldLegend>
@@ -1054,7 +1054,7 @@ function UploadRow({
         </ItemMedia>
       )}
       <ItemContent className="min-w-0">
-        <ItemTitle className="line-clamp-none w-full min-w-0">
+        <ItemTitle lines="none" className="w-full min-w-0">
           {/* line-clamp-none makes the title a block, so the row needs its own flex. */}
           <span className="flex w-full min-w-0 items-center gap-2">
             <Button

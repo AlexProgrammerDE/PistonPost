@@ -34,9 +34,19 @@ const inputGroupAddonVariants = cva(
         "block-end":
           "order-last w-full justify-start px-3 pb-3 group-has-[>input]/input-group:pb-3 [.border-t]:pt-3",
       },
+      // Separates a block addon from the control with a rule.
+      bordered: {
+        true: "",
+        false: "",
+      },
     },
+    compoundVariants: [
+      { align: "block-start", bordered: true, class: "border-b pb-3" },
+      { align: "block-end", bordered: true, class: "border-t pt-3" },
+    ],
     defaultVariants: {
       align: "inline-start",
+      bordered: false,
     },
   },
 )
@@ -44,6 +54,7 @@ const inputGroupAddonVariants = cva(
 function InputGroupAddon({
   className,
   align = "inline-start",
+  bordered = false,
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
   return (
@@ -51,7 +62,7 @@ function InputGroupAddon({
       role="group"
       data-slot="input-group-addon"
       data-align={align}
-      className={cn(inputGroupAddonVariants({ align }), className)}
+      className={cn(inputGroupAddonVariants({ align, bordered }), className)}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest("button")) {
           return
@@ -98,16 +109,28 @@ function InputGroupButton({
   )
 }
 
-function InputGroupText({ className, ...props }: React.ComponentProps<"span">) {
-  return (
-    <span
-      className={cn(
-        "flex items-center gap-2 text-sm text-muted-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
-        className,
-      )}
-      {...props}
-    />
-  )
+const inputGroupTextVariants = cva(
+  "flex items-center gap-2 text-muted-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
+  {
+    variants: {
+      size: {
+        default: "text-sm",
+        // Hints and counters in a block addon.
+        sm: "text-xs",
+      },
+    },
+    defaultVariants: {
+      size: "default",
+    },
+  },
+)
+
+function InputGroupText({
+  className,
+  size = "default",
+  ...props
+}: React.ComponentProps<"span"> & VariantProps<typeof inputGroupTextVariants>) {
+  return <span className={cn(inputGroupTextVariants({ size, className }))} {...props} />
 }
 
 function InputGroupInput({ className, ...props }: React.ComponentProps<"input">) {

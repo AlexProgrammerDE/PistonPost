@@ -128,7 +128,7 @@ export function ContentReportDialog({
             A moderator will review the report. Reporting does not remove content automatically.
           </CredenzaDescription>
         </CredenzaHeader>
-        <CredenzaBody className="flex flex-col gap-4">
+        <CredenzaBody>
           <FieldGroup>
             <FieldSet>
               <FieldLegend id={`report-reason-${target.type}-${target.id}`} variant="label">
@@ -171,7 +171,7 @@ export function ContentReportDialog({
                     setDetails(event.currentTarget.value)
                   }}
                 />
-                <InputGroupAddon align="block-end" className="justify-end border-t">
+                <InputGroupAddon align="block-end" bordered className="justify-end">
                   <CharacterCount length={details.length} maxLength={MAX_REPORT_DETAILS_LENGTH} />
                 </InputGroupAddon>
               </InputGroup>

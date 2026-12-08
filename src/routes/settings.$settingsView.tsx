@@ -50,7 +50,7 @@ function SettingsView() {
 // The activity log lives in the hosted Better Auth service. Without it, keep old links working.
 function AccountActivityUnavailable() {
   return (
-    <Empty className="border">
+    <Empty variant="outline">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <Activity />

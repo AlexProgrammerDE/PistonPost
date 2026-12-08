@@ -21,7 +21,7 @@ export function FeedLoadErrorAlert({
       <AlertTitle>
         {latestLink ? "These older posts could not be loaded" : "The feed could not be loaded"}
       </AlertTitle>
-      <AlertDescription className="flex flex-col items-start gap-4">
+      <AlertDescription layout="stack" className="items-start">
         <span>
           {latestLink
             ? "The link may be out of date. Go back to the latest posts or try again."

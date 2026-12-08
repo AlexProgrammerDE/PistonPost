@@ -212,7 +212,7 @@ function EditPost({ post }: { post: Awaited<ReturnType<typeof getOwnedPostForEdi
             )}
           </form.Subscribe>
           <FieldSet disabled={isSubmitting || deleting}>
-            <FieldLegend className="flex items-center gap-2">
+            <FieldLegend>
               <FilePenLine aria-hidden="true" className="size-4 text-muted-foreground" />
               Content
             </FieldLegend>

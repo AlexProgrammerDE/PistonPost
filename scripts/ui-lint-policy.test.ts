@@ -4,8 +4,8 @@ import { describe, expect, test } from "bun:test"
 // exception. Do not raise one: fix the code or ask for a component variant instead.
 const baseline = {
   overrideFiles: 3,
-  contracts: 35,
-  contractAllowances: 92,
+  contracts: 28,
+  contractAllowances: 60,
   arbitraryValueAllowances: 0,
   unknownClassAllowances: 1,
 }

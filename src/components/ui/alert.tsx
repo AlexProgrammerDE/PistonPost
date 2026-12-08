@@ -10,6 +10,10 @@ const alertVariants = cva(
         default: "bg-card text-card-foreground",
         destructive:
           "bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current",
+        // Callouts inside written content, marked by a colored left rule.
+        note: "rounded-md border-l-4 border-l-primary bg-card text-card-foreground",
+        tip: "rounded-md border-l-4 border-l-callout-tip bg-card text-card-foreground",
+        warning: "rounded-md border-l-4 border-l-callout-warning bg-card text-card-foreground",
       },
     },
     defaultVariants: {
@@ -46,14 +50,31 @@ function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function AlertDescription({ className, ...props }: React.ComponentProps<"div">) {
+const alertDescriptionVariants = cva(
+  "text-sm text-balance text-muted-foreground md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground",
+  {
+    variants: {
+      layout: {
+        default: "[&_p:not(:last-child)]:mb-4",
+        // A column of text and actions. The gap spaces paragraphs, so they drop their margin.
+        stack: "flex flex-col gap-4",
+      },
+    },
+    defaultVariants: {
+      layout: "default",
+    },
+  },
+)
+
+function AlertDescription({
+  className,
+  layout = "default",
+  ...props
+}: React.ComponentProps<"div"> & VariantProps<typeof alertDescriptionVariants>) {
   return (
     <div
       data-slot="alert-description"
-      className={cn(
-        "text-sm text-balance text-muted-foreground md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4",
-        className,
-      )}
+      className={cn(alertDescriptionVariants({ layout, className }))}
       {...props}
     />
   )

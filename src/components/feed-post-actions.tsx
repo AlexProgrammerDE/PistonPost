@@ -220,12 +220,9 @@ function FeedHeartControl({
         <Toggle
           pressed={optimisticHasHeart}
           onPressedChange={updateHeart}
-          variant="default"
+          variant="accent"
           size="sm"
-          className={cn(
-            feedActionClassName,
-            "aria-pressed:bg-primary/10 aria-pressed:text-primary dark:aria-pressed:bg-primary/15",
-          )}
+          className={feedActionClassName}
           aria-label="Heart"
           aria-describedby={countId}
           aria-busy={mutation.isPending}

@@ -7,7 +7,6 @@ import { toast } from "sonner"
 
 import { AdminPage, AdminPageHeader, AdminRouteError } from "@/components/AdminPage"
 import { DateTime } from "@/components/DateTime"
-import { DividedList, DividedListItem } from "@/components/DividedList"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -24,7 +23,14 @@ import {
 } from "@/components/ui/credenza"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldGroup } from "@/components/ui/field"
-import { ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item"
 import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import { adminEmailCampaignsDestination } from "@/lib/admin-sections"
@@ -123,8 +129,8 @@ function EmailCampaigns() {
           }}
         >
           <form.AppForm>
-            <FieldGroup className="gap-5">
-              <FieldGroup className="grid gap-5 sm:grid-cols-2">
+            <FieldGroup size="sm">
+              <FieldGroup size="sm" className="grid sm:grid-cols-2">
                 <form.AppField name="subject">
                   {(field) => <field.TextField label="Subject" maxLength={160} required />}
                 </form.AppField>
@@ -147,7 +153,7 @@ function EmailCampaigns() {
                   <field.BoundedTextareaField label="Message" maxLength={2000} rows={7} required />
                 )}
               </form.AppField>
-              <FieldGroup className="grid gap-5 sm:grid-cols-2">
+              <FieldGroup size="sm" className="grid sm:grid-cols-2">
                 <form.AppField name="actionLabel">
                   {(field) => (
                     <field.TextField
@@ -207,7 +213,7 @@ function EmailCampaigns() {
           Saved campaigns
         </h2>
         {campaigns.length === 0 ? (
-          <Empty className="mt-4 min-h-40 rounded-none border-y p-6">
+          <Empty variant="flush" size="sm" className="mt-4 min-h-40">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <Mail aria-hidden="true" />
@@ -217,11 +223,11 @@ function EmailCampaigns() {
             </EmptyHeader>
           </Empty>
         ) : (
-          <DividedList className="mt-4">
+          <ItemGroup variant="divided" className="mt-4">
             {campaigns.map((campaign) => (
-              <DividedListItem key={campaign.id} render={<article />} role="listitem" inset>
+              <Item key={campaign.id} variant="flush" inset render={<article />} role="listitem">
                 <ItemContent className="min-w-0">
-                  <ItemTitle className="line-clamp-none w-full">
+                  <ItemTitle lines="none" className="w-full">
                     {/* line-clamp-none makes the title a block, so the row needs its own flex. */}
                     <span className="flex w-full min-w-0 flex-wrap items-center gap-2">
                       <span className="min-w-0 flex-1 truncate">{campaign.subject}</span>
@@ -280,9 +286,9 @@ function EmailCampaigns() {
                     </Credenza>
                   </ItemActions>
                 ) : null}
-              </DividedListItem>
+              </Item>
             ))}
-          </DividedList>
+          </ItemGroup>
         )}
       </section>
     </AdminPage>

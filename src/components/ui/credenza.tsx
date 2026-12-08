@@ -125,7 +125,7 @@ function CredenzaBody({ className, ...props }: CredenzaBodyProps) {
   return (
     <div
       className={cn(
-        "min-h-0 flex-1 overflow-y-auto px-4 md:flex-none md:overflow-visible md:px-0",
+        "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 md:flex-none md:overflow-visible md:px-0",
         className,
       )}
       {...props}

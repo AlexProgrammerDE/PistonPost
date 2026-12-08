@@ -45,7 +45,7 @@ function ExternalLinkWarning() {
           <AlertTitle role="heading" aria-level={1}>
             Open an external link?
           </AlertTitle>
-          <AlertDescription className="grid gap-4">
+          <AlertDescription layout="stack">
             <p>
               This link goes to {externalLinkDestination(destination)}. External sites have their
               own privacy and security policies.

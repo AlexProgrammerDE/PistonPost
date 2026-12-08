@@ -6,15 +6,31 @@ import * as React from "react"
 
 import { Separator } from "@/components/ui/separator"
 
-function ItemGroup({ className, ...props }: React.ComponentProps<"div">) {
+const itemGroupVariants = cva("group/item-group flex w-full flex-col", {
+  variants: {
+    variant: {
+      default: "gap-4 has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2",
+      // Flush rows separated by rules. Pair it with Item variant="flush". The last direct row
+      // drops its rule. A row inside a wrapper element needs its wrapper to do the same.
+      divided: "gap-0 border-y *:data-[slot=item]:last:border-b-0",
+    },
+  },
+  defaultVariants: {
+    variant: "default",
+  },
+})
+
+function ItemGroup({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"div"> & VariantProps<typeof itemGroupVariants>) {
   return (
     <div
       role="list"
       data-slot="item-group"
-      className={cn(
-        "group/item-group flex w-full flex-col gap-4 has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2",
-        className,
-      )}
+      data-variant={variant}
+      className={cn(itemGroupVariants({ variant, className }))}
       {...props}
     />
   )
@@ -39,6 +55,13 @@ const itemVariants = cva(
         default: "border-transparent",
         outline: "border-border",
         muted: "border-transparent bg-muted/50",
+        // A full-width row in an ItemGroup variant="divided". Only a bottom rule separates rows.
+        flush: "rounded-none border-x-0 border-t-0 border-border",
+      },
+      // Keeps a little horizontal padding on flush rows, for link rows with hover backgrounds.
+      inset: {
+        true: "",
+        false: "",
       },
       size: {
         default: "gap-3.5 px-4 py-3.5",
@@ -46,8 +69,13 @@ const itemVariants = cva(
         xs: "gap-2.5 px-3 py-2.5 in-data-[slot=dropdown-menu-content]:p-0",
       },
     },
+    compoundVariants: [
+      { variant: "flush", class: "px-0 py-5" },
+      { variant: "flush", inset: true, class: "px-1 sm:px-3" },
+    ],
     defaultVariants: {
       variant: "default",
+      inset: false,
       size: "default",
     },
   },
@@ -56,6 +84,7 @@ const itemVariants = cva(
 function Item({
   className,
   variant = "default",
+  inset = false,
   size = "default",
   render,
   ...props
@@ -64,7 +93,7 @@ function Item({
     defaultTagName: "div",
     props: mergeProps<"div">(
       {
-        className: cn(itemVariants({ variant, size, className })),
+        className: cn(itemVariants({ variant, inset, size, className })),
       },
       props,
     ),
@@ -122,14 +151,32 @@ function ItemContent({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function ItemTitle({ className, ...props }: React.ComponentProps<"div">) {
+const itemTitleVariants = cva(
+  "flex w-fit items-center gap-2 text-sm leading-snug font-medium underline-offset-4",
+  {
+    variants: {
+      lines: {
+        one: "line-clamp-1",
+        two: "line-clamp-2",
+        // No clamp. The title becomes a block, so give its content its own flex row if needed.
+        none: "line-clamp-none",
+      },
+    },
+    defaultVariants: {
+      lines: "one",
+    },
+  },
+)
+
+function ItemTitle({
+  className,
+  lines = "one",
+  ...props
+}: React.ComponentProps<"div"> & VariantProps<typeof itemTitleVariants>) {
   return (
     <div
       data-slot="item-title"
-      className={cn(
-        "line-clamp-1 flex w-fit items-center gap-2 text-sm leading-snug font-medium underline-offset-4",
-        className,
-      )}
+      className={cn(itemTitleVariants({ lines, className }))}
       {...props}
     />
   )

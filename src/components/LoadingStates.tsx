@@ -1,6 +1,5 @@
-import { DividedList, DividedListItem } from "@/components/DividedList"
 import { Field, FieldGroup } from "@/components/ui/field"
-import { ItemContent, ItemMedia } from "@/components/ui/item"
+import { Item, ItemContent, ItemGroup, ItemMedia } from "@/components/ui/item"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table"
@@ -43,7 +42,7 @@ function FeedItemsPlaceholder() {
           className="gap-3 pb-10 sm:gap-4"
         >
           <TimelineDot>
-            <Skeleton className="size-8 rounded-full sm:size-10" />
+            <Skeleton shape="circle" className="size-8 sm:size-10" />
           </TimelineDot>
           <TimelineConnector />
           <TimelineContent className="min-w-0">
@@ -99,7 +98,7 @@ export function ProfilePageSkeleton() {
     <main className={readingPageClassName}>
       <LoadingRegion label="Loading profile…">
         <header className="mb-10 grid gap-5 border-b pb-7 sm:grid-cols-[auto_1fr] sm:items-center">
-          <Skeleton className="size-20 rounded-full sm:size-24" />
+          <Skeleton shape="circle" className="size-20 sm:size-24" />
           <div className="grid gap-3">
             <Skeleton className="h-10 w-56 max-w-full" />
             <Skeleton className="h-4 w-28" />
@@ -129,19 +128,19 @@ function DiscussionPlaceholder() {
             <Skeleton className="h-32 w-full" />
           </Field>
         </FieldGroup>
-        <DividedList>
+        <ItemGroup variant="divided">
           {generateN(2).map((identity) => (
-            <DividedListItem key={identity} role="listitem" className="items-start">
+            <Item key={identity} variant="flush" role="listitem" className="items-start">
               <ItemMedia>
-                <Skeleton className="size-8 rounded-full" />
+                <Skeleton shape="circle" className="size-8" />
               </ItemMedia>
               <ItemContent className="min-w-0 gap-2">
                 <Skeleton className="h-4 w-40" />
                 <Skeleton className="h-4 w-full" />
               </ItemContent>
-            </DividedListItem>
+            </Item>
           ))}
-        </DividedList>
+        </ItemGroup>
       </div>
     </div>
   )
@@ -152,7 +151,7 @@ export function PostDetailSkeleton() {
     <main className={mediaPageClassName}>
       <LoadingRegion label="Loading post…" className="grid gap-5">
         <div className="flex items-center gap-3">
-          <Skeleton className="size-10 rounded-full" />
+          <Skeleton shape="circle" className="size-10" />
           <div className="grid flex-1 gap-2">
             <Skeleton className="h-4 w-36" />
             <Skeleton className="h-3 w-28" />
@@ -297,7 +296,7 @@ export function AuthPageSkeleton() {
     <main className="mx-auto flex min-h-[calc(100svh-8rem)] w-full max-w-md items-center px-5 py-12 sm:px-0">
       <LoadingRegion label="Loading account access…" className="grid w-full gap-6">
         <Skeleton className="mx-auto h-9 w-44" />
-        <FieldGroup className="gap-5">
+        <FieldGroup size="sm">
           {generateN(3).map((identity) => (
             <Field key={identity}>
               <Skeleton className="h-4 w-24" />

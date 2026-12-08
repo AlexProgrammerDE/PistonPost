@@ -55,7 +55,7 @@ function AccountMenuFallback() {
           aria-label="Loading account menu"
           className="flex h-14 items-center gap-2 px-3"
         >
-          <Skeleton className="size-8 shrink-0 rounded-full" />
+          <Skeleton shape="circle" className="size-8 shrink-0" />
           <div className="grid flex-1 gap-1.5 group-data-[collapsible=icon]:hidden">
             <Skeleton className="h-3.5 w-24" />
             <Skeleton className="h-3 w-16" />

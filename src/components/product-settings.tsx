@@ -156,7 +156,7 @@ export function ProfileSettingsForm({ settings }: { settings: ProductSettings })
     >
       <form.AppForm>
         <FieldSet>
-          <FieldLegend className="flex items-center gap-2">
+          <FieldLegend>
             <UserRound aria-hidden="true" className="size-4 text-muted-foreground" />
             Public profile
           </FieldLegend>
@@ -195,14 +195,14 @@ export function ProfileSettingsForm({ settings }: { settings: ProductSettings })
 export function NotificationSettingsForm({ settings }: { settings: ProductSettings }) {
   return (
     <FieldSet>
-      <FieldLegend className="flex items-center gap-2">
+      <FieldLegend>
         <Bell aria-hidden="true" className="size-4 text-muted-foreground" />
         Communication preferences
       </FieldLegend>
       <FieldDescription id="notification-preferences-description">
         Choose how PistonPost reaches you. Each change saves immediately.
       </FieldDescription>
-      <FieldGroup className="gap-5">
+      <FieldGroup size="sm">
         <PushDeviceSettings vapidPublicKey={settings.vapidPublicKey} />
         <Table
           aria-label="Notification preferences"

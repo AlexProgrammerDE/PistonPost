@@ -81,7 +81,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   }),
   notFoundComponent: () => (
     <main className="mx-auto grid min-h-[65svh] w-full max-w-3xl place-items-center px-4 py-16">
-      <Empty className="w-full max-w-xl border">
+      <Empty variant="outline" className="w-full max-w-xl">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <FileQuestion aria-hidden="true" />

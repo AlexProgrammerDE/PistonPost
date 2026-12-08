@@ -359,7 +359,7 @@ function EmbedConsent({ embed, label }: { embed: MarkdownEmbed; label: string | 
           <EmbedProviderIcon embed={embed} />
         </ItemMedia>
         <ItemContent className="min-w-0">
-          <ItemTitle className="line-clamp-2">{label || `${providerName} embed`}</ItemTitle>
+          <ItemTitle lines="two">{label || `${providerName} embed`}</ItemTitle>
           <ItemDescription>Load this embed to share data with {providerName}.</ItemDescription>
         </ItemContent>
         <ItemActions>
@@ -392,7 +392,7 @@ function ExternalLinkCard({ href, label }: { href: string; label: string }) {
         <ExternalLink aria-hidden="true" className="text-muted-foreground" />
       </ItemMedia>
       <ItemContent className="min-w-0">
-        <ItemTitle className="line-clamp-2 wrap-anywhere">
+        <ItemTitle lines="two" className="wrap-anywhere">
           {label || externalLinkDestination(href)}
         </ItemTitle>
         <ItemDescription className="truncate text-xs">{href}</ItemDescription>
@@ -512,17 +512,7 @@ function MarkdownDiv({ node, children, ...props }: ComponentProps<"div"> & Extra
     const presentation = calloutPresentation[directive.calloutKind]
     const Icon = presentation.icon
     return (
-      <Alert
-        role="note"
-        className={cn(
-          "my-4 rounded-md border-l-4",
-          directive.calloutKind === "note"
-            ? "border-l-primary"
-            : directive.calloutKind === "tip"
-              ? "border-l-callout-tip"
-              : "border-l-callout-warning",
-        )}
-      >
+      <Alert role="note" variant={directive.calloutKind} className="my-4">
         <Icon aria-hidden="true" />
         <AlertTitle>{directive.label || presentation.label}</AlertTitle>
         <AlertDescription>{children}</AlertDescription>

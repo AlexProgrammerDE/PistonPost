@@ -155,7 +155,7 @@ function HeartControl({
       pressed={hasHeart}
       onPressedChange={onPressedChange}
       size="sm"
-      className="aria-pressed:bg-primary/10 aria-pressed:text-primary dark:aria-pressed:bg-primary/15"
+      variant="accent"
       aria-label="Heart"
       aria-describedby={countId}
       aria-busy={busy}
@@ -563,7 +563,7 @@ export function SocialPanel({
           )}
 
           {optimisticComments.length > 0 ? (
-            <ItemGroup className="gap-0 border-y">
+            <ItemGroup variant="divided">
               <AnimatePresence initial={false}>
                 {threadComments(optimisticComments).map(({ comment, nested }) => {
                   const canDelete =
@@ -588,8 +588,8 @@ export function SocialPanel({
                     >
                       <Item
                         render={<article />}
-                        variant="outline"
-                        className="grid grid-cols-[auto_minmax(0,1fr)] items-start rounded-none border-x-0 border-t-0 px-0 py-5"
+                        variant="flush"
+                        className="grid grid-cols-[auto_minmax(0,1fr)] items-start"
                       >
                         <ItemMedia>
                           <Avatar>
@@ -609,7 +609,7 @@ export function SocialPanel({
                         <div className="grid min-w-0 gap-1">
                           {/* min-h-8 matches the avatar, so the name line sits level with it. */}
                           <ItemHeader className="min-h-8 min-w-0 basis-auto">
-                            <ItemTitle className="line-clamp-none min-w-0">
+                            <ItemTitle lines="none" className="min-w-0">
                               {/* line-clamp-none makes the title a block, so the row needs its own flex. */}
                               <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                                 <bdi className="min-w-0 truncate">{comment.authorName}</bdi>
@@ -723,7 +723,7 @@ export function SocialPanel({
                   exit={{ opacity: 0 }}
                   transition={commentTransition}
                 >
-                  <Empty className="min-h-40 rounded-none border-y p-6">
+                  <Empty variant="flush" size="sm" className="min-h-40">
                     <EmptyHeader>
                       <EmptyMedia variant="icon">
                         <MessageCircle aria-hidden="true" />

@@ -9,7 +9,7 @@ export function CharacterCount({
   readonly maxLength: number | undefined
 }) {
   return (
-    <InputGroupText className="text-xs tabular-nums">
+    <InputGroupText size="sm" className="tabular-nums">
       {length.toLocaleString()} / {maxLength?.toLocaleString() ?? "∞"}
     </InputGroupText>
   )

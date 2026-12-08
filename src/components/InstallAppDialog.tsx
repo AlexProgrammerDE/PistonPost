@@ -79,7 +79,7 @@ export function InstallAppDialog({
             Keep PistonPost on your Home Screen or desktop. Notifications are optional.
           </CredenzaDescription>
         </CredenzaHeader>
-        <CredenzaBody className="flex flex-col gap-4">
+        <CredenzaBody>
           <ul className="flex list-disc flex-col gap-3 pl-5 text-sm">
             <li>
               <strong>iPhone or iPad:</strong> open the browser’s Share menu, then choose Add to

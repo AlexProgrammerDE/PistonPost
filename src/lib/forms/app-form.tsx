@@ -175,7 +175,7 @@ function BoundedTextareaField({
           className={cn("resize-y", className)}
           {...props}
         />
-        <InputGroupAddon align="block-end" className="justify-end border-t">
+        <InputGroupAddon align="block-end" bordered className="justify-end">
           <CharacterCount length={field.state.value.length} maxLength={maxLength} />
         </InputGroupAddon>
       </InputGroup>
@@ -222,9 +222,9 @@ function ComposerTextareaField({
           className={cn("min-h-24 resize-y", className)}
           {...props}
         />
-        <InputGroupAddon align="block-end" className="flex-wrap justify-end border-t">
+        <InputGroupAddon align="block-end" bordered className="flex-wrap justify-end">
           {description ? (
-            <InputGroupText id={ids.descriptionId} className="mr-auto text-xs whitespace-normal">
+            <InputGroupText id={ids.descriptionId} size="sm" className="mr-auto whitespace-normal">
               {description}
             </InputGroupText>
           ) : null}
