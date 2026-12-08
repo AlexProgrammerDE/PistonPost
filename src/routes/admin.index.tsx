@@ -3,14 +3,8 @@ import { ChevronRight } from "lucide-react"
 import type { ReactElement, ReactNode } from "react"
 
 import { AdminPage, AdminPageHeader, AdminRouteError } from "@/components/AdminPage"
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
-} from "@/components/ui/item"
+import { DividedList, DividedListItem } from "@/components/DividedList"
+import { ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   adminEmailCampaignsDestination,
@@ -33,8 +27,6 @@ export const Route = createFileRoute("/admin/")({
   ),
 })
 
-const itemClassName = "rounded-none border-x-0 border-t-0 px-1 py-5 last:border-b-0 sm:px-3"
-
 function OverviewItem({
   render,
   title,
@@ -47,7 +39,7 @@ function OverviewItem({
   count?: ReactNode
 }) {
   return (
-    <Item render={render} className={itemClassName} variant="outline">
+    <DividedListItem render={render} inset>
       <ItemContent className="min-w-0">
         <ItemTitle>{title}</ItemTitle>
         <ItemDescription>{description}</ItemDescription>
@@ -56,7 +48,7 @@ function OverviewItem({
         {count}
         <ChevronRight aria-hidden="true" />
       </ItemActions>
-    </Item>
+    </DividedListItem>
   )
 }
 
@@ -71,7 +63,7 @@ function AdminOverviewContent({ counts }: { counts?: AdminOverviewCounts }) {
   return (
     <AdminPage current="overview">
       <AdminPageHeader title="Administration" description={adminOverviewDestination.description} />
-      <ItemGroup role="presentation" className="gap-0 border-y">
+      <DividedList role="presentation">
         {adminSections.map((section) => (
           <OverviewItem
             key={section.value}
@@ -109,7 +101,7 @@ function AdminOverviewContent({ counts }: { counts?: AdminOverviewCounts }) {
           title={adminEmailCampaignsDestination.label}
           description={adminEmailCampaignsDestination.description}
         />
-      </ItemGroup>
+      </DividedList>
     </AdminPage>
   )
 }

@@ -7,6 +7,7 @@ import { toast } from "sonner"
 
 import { AdminPage, AdminPageHeader, AdminRouteError } from "@/components/AdminPage"
 import { DateTime } from "@/components/DateTime"
+import { DividedList, DividedListItem } from "@/components/DividedList"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -23,14 +24,7 @@ import {
 } from "@/components/ui/credenza"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Field, FieldGroup } from "@/components/ui/field"
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
-} from "@/components/ui/item"
+import { ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item"
 import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
 import { adminEmailCampaignsDestination } from "@/lib/admin-sections"
@@ -223,15 +217,9 @@ function EmailCampaigns() {
             </EmptyHeader>
           </Empty>
         ) : (
-          <ItemGroup className="mt-4 gap-0 border-y">
+          <DividedList className="mt-4">
             {campaigns.map((campaign) => (
-              <Item
-                key={campaign.id}
-                render={<article />}
-                role="listitem"
-                className="rounded-none border-x-0 border-t-0 px-1 py-5 last:border-b-0 sm:px-3"
-                variant="outline"
-              >
+              <DividedListItem key={campaign.id} render={<article />} role="listitem" inset>
                 <ItemContent className="min-w-0">
                   <ItemTitle className="line-clamp-none w-full">
                     {/* line-clamp-none makes the title a block, so the row needs its own flex. */}
@@ -292,9 +280,9 @@ function EmailCampaigns() {
                     </Credenza>
                   </ItemActions>
                 ) : null}
-              </Item>
+              </DividedListItem>
             ))}
-          </ItemGroup>
+          </DividedList>
         )}
       </section>
     </AdminPage>

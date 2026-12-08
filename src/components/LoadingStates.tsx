@@ -1,5 +1,6 @@
+import { DividedList, DividedListItem } from "@/components/DividedList"
 import { Field, FieldGroup } from "@/components/ui/field"
-import { Item, ItemContent, ItemGroup, ItemMedia } from "@/components/ui/item"
+import { ItemContent, ItemMedia } from "@/components/ui/item"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table"
@@ -128,14 +129,9 @@ function DiscussionPlaceholder() {
             <Skeleton className="h-32 w-full" />
           </Field>
         </FieldGroup>
-        <ItemGroup className="gap-0 border-y">
+        <DividedList>
           {generateN(2).map((identity) => (
-            <Item
-              key={identity}
-              role="listitem"
-              variant="outline"
-              className="items-start rounded-none border-x-0 border-t-0 px-0 py-5 last:border-b-0"
-            >
+            <DividedListItem key={identity} role="listitem" className="items-start">
               <ItemMedia>
                 <Skeleton className="size-8 rounded-full" />
               </ItemMedia>
@@ -143,9 +139,9 @@ function DiscussionPlaceholder() {
                 <Skeleton className="h-4 w-40" />
                 <Skeleton className="h-4 w-full" />
               </ItemContent>
-            </Item>
+            </DividedListItem>
           ))}
-        </ItemGroup>
+        </DividedList>
       </div>
     </div>
   )
