@@ -8,6 +8,8 @@ const baseline = {
   contractAllowances: 60,
   arbitraryValueAllowances: 0,
   unknownClassAllowances: 1,
+  applyArbitraryValues: 0,
+  applyPaletteColors: 0,
 }
 
 // Every contract must reject arbitrary variants. "[*:*" also rejects arbitrary properties,
@@ -59,6 +61,48 @@ function measureUiLintExceptions(config: LintConfig) {
   }
 }
 
+// The shadcn rules cannot see classes inside CSS @apply, so count those separately.
+const paletteColor =
+  /^(?:bg|text|border(?:-[xytrbles])?|ring(?:-offset)?|outline|fill|stroke|from|via|to|divide|placeholder|caret|accent|decoration|shadow|inset-shadow)-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}|black|white)(?:\/\d+)?$/u
+const arbitraryColor = /^[a-z-]+-\[(?:#|rgb|hsl|oklch|oklab|lab|lch|color)/u
+
+/** Removes variants such as `md:` or `[&>p]:` and the important modifier from a class. */
+function utilityOf(className: string) {
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < className.length; index++) {
+    const character = className[index]
+    if (character === "[" || character === "(") depth++
+    else if (character === "]" || character === ")") depth--
+    else if (character === ":" && depth === 0) start = index + 1
+  }
+  return className.slice(start).replaceAll(/^!|!$/gu, "").replace(/^-/u, "")
+}
+
+function measureApplyExceptions(css: string) {
+  const classes = [...css.matchAll(/@apply\s+([^;]+);/gu)].flatMap((match) =>
+    (match[1] ?? "")
+      .split(/\s+/u)
+      .filter(Boolean)
+      .map((className) => utilityOf(className)),
+  )
+  return {
+    applyArbitraryValues: classes.filter((utility) => utility.includes("[")).length,
+    applyPaletteColors: classes.filter(
+      (utility) => paletteColor.test(utility) || arbitraryColor.test(utility),
+    ).length,
+  }
+}
+
+async function loadCss() {
+  const files = new Bun.Glob("src/**/*.css").scan({ cwd: new URL("..", import.meta.url).pathname })
+  const sources = []
+  for await (const file of files) {
+    sources.push(await Bun.file(new URL(`../${file}`, import.meta.url)).text())
+  }
+  return sources.join("\n")
+}
+
 async function loadConfig(): Promise<LintConfig> {
   const text = await Bun.file(new URL("../.oxlintrc.json", import.meta.url)).text()
   return Bun.JSONC.parse(text) as LintConfig
@@ -66,7 +110,10 @@ async function loadConfig(): Promise<LintConfig> {
 
 describe("UI lint exceptions", () => {
   test("do not grow past the recorded baseline", async () => {
-    const counts = measureUiLintExceptions(await loadConfig())
+    const counts = {
+      ...measureUiLintExceptions(await loadConfig()),
+      ...measureApplyExceptions(await loadCss()),
+    }
     const grown = Object.entries(baseline)
       .filter(([name, limit]) => counts[name as keyof typeof baseline] > limit)
       .map(([name, limit]) => `${name}: ${counts[name as keyof typeof baseline]} > ${limit}`)
@@ -112,5 +159,20 @@ describe("UI lint exceptions", () => {
       unknownClassAllowances: 0,
       contractsAllowingSelectorVariants: ["^Chip$"],
     })
+  })
+
+  test("count arbitrary values and palette colors inside @apply", () => {
+    const clean = ".a { @apply bg-background text-foreground md:scroll-pt-0; }"
+    expect(measureApplyExceptions(clean)).toStrictEqual({
+      applyArbitraryValues: 0,
+      applyPaletteColors: 0,
+    })
+    expect(
+      measureApplyExceptions(`${clean}
+        .b {
+          @apply hover:bg-gray-100 text-white/80 !border-red-500 [&>p]:mt-2;
+          @apply w-[13px] dark:bg-[#fff];
+        }`),
+    ).toStrictEqual({ applyArbitraryValues: 2, applyPaletteColors: 4 })
   })
 })
