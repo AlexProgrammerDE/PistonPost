@@ -4,6 +4,7 @@ import { createFormHook, createFormHookContexts } from "@tanstack/react-form"
 import { Plus, Tag, type LucideIcon } from "lucide-react"
 import { lazy, Suspense, useState, type ComponentProps, type ReactNode } from "react"
 
+import { CharacterCount } from "@/components/CharacterCount"
 import { Button } from "@/components/ui/button"
 import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput } from "@/components/ui/combobox"
 import {
@@ -175,9 +176,7 @@ function BoundedTextareaField({
           {...props}
         />
         <InputGroupAddon align="block-end" className="justify-end border-t">
-          <InputGroupText className="text-xs tabular-nums">
-            {field.state.value.length.toLocaleString()} / {maxLength.toLocaleString()}
-          </InputGroupText>
+          <CharacterCount length={field.state.value.length} maxLength={maxLength} />
         </InputGroupAddon>
       </InputGroup>
       {description ? (
@@ -230,9 +229,7 @@ function ComposerTextareaField({
             </InputGroupText>
           ) : null}
           {typeof maxLength === "number" ? (
-            <InputGroupText className="text-xs tabular-nums">
-              {field.state.value.length.toLocaleString()} / {maxLength.toLocaleString()}
-            </InputGroupText>
+            <CharacterCount length={field.state.value.length} maxLength={maxLength} />
           ) : null}
           {actions}
         </InputGroupAddon>

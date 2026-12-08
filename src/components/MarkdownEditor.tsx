@@ -27,6 +27,7 @@ import {
   type KeyboardEvent,
 } from "react"
 
+import { CharacterCount } from "@/components/CharacterCount"
 import { MarkdownContent } from "@/components/MarkdownContent"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -257,9 +258,7 @@ export function MarkdownEditor({
             <InputGroupText className="min-w-0 flex-1 text-xs whitespace-normal">
               Markdown works, raw HTML doesn’t. Paste a media link on its own line to embed it.
             </InputGroupText>
-            <InputGroupText className="text-xs tabular-nums">
-              {value.length.toLocaleString()} / {maxLength?.toLocaleString() ?? "∞"}
-            </InputGroupText>
+            <CharacterCount length={value.length} maxLength={maxLength} />
           </InputGroupAddon>
         </InputGroup>
       </TabsContent>

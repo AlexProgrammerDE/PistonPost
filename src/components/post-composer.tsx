@@ -41,6 +41,7 @@ import { toast } from "sonner"
 
 import { AppImage } from "@/components/AppImage"
 import { ButtonLink } from "@/components/ButtonLink"
+import { CharacterCount } from "@/components/CharacterCount"
 import { LightboxLoadingFallback } from "@/components/LoadingStates"
 import { SharedContentIntake } from "@/components/SharedContentIntake"
 import { TurnstileChallenge, type TurnstileChallengeHandle } from "@/components/TurnstileChallenge"
@@ -62,12 +63,7 @@ import {
   FileUploadTrigger,
   useFileUpload,
 } from "@/components/ui/file-upload"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-  InputGroupText,
-} from "@/components/ui/input-group"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import {
   Item,
   ItemActions,
@@ -1117,9 +1113,7 @@ function UploadRow({
                     }}
                   />
                   <InputGroupAddon align="inline-end">
-                    <InputGroupText className="text-xs tabular-nums">
-                      {item.altText.length.toLocaleString()} / 300
-                    </InputGroupText>
+                    <CharacterCount length={item.altText.length} maxLength={300} />
                   </InputGroupAddon>
                 </InputGroup>
                 <FieldDescription id={altTextDescriptionId}>

@@ -8,6 +8,7 @@ import { useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { authClient } from "@/auth/client"
+import { CharacterCount } from "@/components/CharacterCount"
 import { TurnstileChallenge, type TurnstileChallengeHandle } from "@/components/TurnstileChallenge"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -30,12 +31,7 @@ import {
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field"
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupText,
-  InputGroupTextarea,
-} from "@/components/ui/input-group"
+import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Spinner } from "@/components/ui/spinner"
 import {
@@ -176,9 +172,7 @@ export function ContentReportDialog({
                   }}
                 />
                 <InputGroupAddon align="block-end" className="justify-end border-t">
-                  <InputGroupText className="text-xs tabular-nums">
-                    {details.length.toLocaleString()} / {MAX_REPORT_DETAILS_LENGTH.toLocaleString()}
-                  </InputGroupText>
+                  <CharacterCount length={details.length} maxLength={MAX_REPORT_DETAILS_LENGTH} />
                 </InputGroupAddon>
               </InputGroup>
               <FieldDescription>

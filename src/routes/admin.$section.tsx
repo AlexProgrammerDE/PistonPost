@@ -13,6 +13,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { AdminLoadError, AdminPage, AdminPageHeader } from "@/components/AdminPage"
+import { CharacterCount } from "@/components/CharacterCount"
 import { DateTime } from "@/components/DateTime"
 import { AdminTableSkeleton } from "@/components/LoadingStates"
 import { Badge } from "@/components/ui/badge"
@@ -34,7 +35,6 @@ import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
-  InputGroupText,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
@@ -204,9 +204,7 @@ function ModerationAction({ row, section }: { row: AdminRow; section: "posts" | 
                 }}
               />
               <InputGroupAddon align="block-end" className="justify-end border-t">
-                <InputGroupText className="text-xs tabular-nums">
-                  {reason.length.toLocaleString()} / {MAX_MODERATION_REASON_LENGTH.toLocaleString()}
-                </InputGroupText>
+                <CharacterCount length={reason.length} maxLength={MAX_MODERATION_REASON_LENGTH} />
               </InputGroupAddon>
             </InputGroup>
             <FieldDescription>
