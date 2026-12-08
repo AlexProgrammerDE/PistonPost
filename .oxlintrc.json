@@ -334,6 +334,7 @@
     "typescript/adjacent-overload-signatures": "error",
     "typescript/ban-tslint-comment": "error",
     "typescript/consistent-type-assertions": "error",
+    "typescript/dot-notation": ["error", { "allowIndexSignaturePropertyAccess": true }],
     "typescript/method-signature-style": "error",
     "typescript/no-unnecessary-qualifier": "error",
     "typescript/prefer-find": "error",
