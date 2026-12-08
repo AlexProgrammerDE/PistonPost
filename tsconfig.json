@@ -31,11 +31,14 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
-    // exactOptionalPropertyTypes requires compatible Better Auth plugin types and
-    // updates to the upstream-owned auth UI, which passes explicit undefined.
     "noPropertyAccessFromIndexSignature": true,
     "noImplicitReturns": true,
     "noImplicitOverride": true,
     "noUncheckedSideEffectImports": true
+    // exactOptionalPropertyTypes stays off: it reports 171 errors. 100 are in the
+    // upstream-owned Better Auth UI under src/components/auth, which passes explicit
+    // undefined and must not be edited here. Upstream better-auth-ui keeps the option
+    // off too. The other 71 are in app code. About a dozen of those come from Better
+    // Auth plugin types that lose inferred user fields such as role and username.
   }
 }
