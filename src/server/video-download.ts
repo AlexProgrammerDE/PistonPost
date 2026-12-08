@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect"
 import * as schema from "@/db/schema"
 import type { MediaProviderMetadata } from "@/db/schema"
 
-import { bindingOperation } from "./operation"
+import { bindingOperation, type OperationError } from "./operation"
 import { signStreamDeliveryUrl } from "./video-playback"
 
 type Database = BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema>
@@ -148,7 +148,7 @@ type SignVideoDownloadInput = {
   readonly details: () => Promise<Pick<StreamVideo, "requireSignedURLs">>
   readonly credentials: Effect.Effect<
     { readonly accountId: string | null; readonly apiToken: string | null },
-    unknown
+    OperationError
   >
   readonly fetch?: (input: URL | RequestInfo, init?: RequestInit) => Promise<Response>
 }

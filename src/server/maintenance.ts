@@ -8,9 +8,13 @@ import * as schema from "@/db/schema"
 import { missingProviderObject } from "./account-media-purge"
 import { redactExpiredPreviousEmails } from "./email-change-audit"
 import { mediaCleanupJob } from "./jobs"
-import { runMaintenanceTasks } from "./maintenance-runner"
-import { bindingOperation } from "./operation"
-import { storeRefreshedVideoDownload, synchronizeVideoDownload } from "./video-download"
+import { type MaintenanceError, runMaintenanceTasks } from "./maintenance-runner"
+import { bindingOperation, type OperationError } from "./operation"
+import {
+  storeRefreshedVideoDownload,
+  synchronizeVideoDownload,
+  type VideoDownloadError,
+} from "./video-download"
 
 const drainOutbox = Effect.fn("Maintenance.drainOutbox")(function* (env: Cloudflare.Env) {
   const database = createD1Database(env.DB)
@@ -360,7 +364,7 @@ export const reconcileStreamAssets = Effect.fn("Maintenance.reconcileStreamAsset
     { concurrency: 4 },
   )
   // One failing video must not stop the others. Report all failures after the batch.
-  let failure: Cause.Cause<unknown> | undefined
+  let failure: Cause.Cause<Effect.Error<(typeof outcomes)[number]>> | undefined
   for (const outcome of outcomes) {
     if (Exit.isFailure(outcome))
       failure = failure ? Cause.combine(failure, outcome.cause) : outcome.cause
@@ -443,7 +447,7 @@ const cleanStagingObjects = Effect.fn("Maintenance.cleanStagingObjects")(functio
 })
 
 const runMaintenance = Effect.fn("Maintenance.runMaintenance")(function* (env: Cloudflare.Env) {
-  yield* runMaintenanceTasks([
+  yield* runMaintenanceTasks<OperationError | VideoDownloadError | MaintenanceError, never>([
     { name: "outbox", run: drainOutbox(env) },
     { name: "legacy-email", run: redactProcessedLegacyEmailJobs(env) },
     { name: "email-change-addresses", run: redactEmailChangeAddresses(env) },
