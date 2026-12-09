@@ -1,6 +1,7 @@
 import process from "node:process"
 
-import { Number as EffectNumber } from "effect"
+import { Effect, Number as EffectNumber } from "effect"
+import { FetchHttpClient, HttpBody, HttpClient, HttpClientRequest } from "effect/http"
 
 type Options = {
   baseUrl: string
@@ -65,21 +66,24 @@ async function runScenario(options: Options, scenario: Scenario) {
         next += 1
         const started = performance.now()
         try {
-          const headers = new Headers()
-          if (scenario.method === "POST") {
-            headers.set("content-type", "application/json")
-            headers.set("origin", new URL(options.baseUrl).origin)
-          }
-          if (sessionCookie) headers.set("cookie", sessionCookie)
+          const headers: Record<string, string> = {}
+          if (scenario.method === "POST") headers["origin"] = new URL(options.baseUrl).origin
+          if (sessionCookie) headers["cookie"] = sessionCookie
           // The bounded worker loop awaits each request so concurrency never exceeds the configured pool.
-          const response = await fetch(new URL(scenario.path, options.baseUrl), {
-            method: scenario.method,
-            headers,
-            body: scenario.body,
-            redirect: "manual",
-          })
-          if (response.status >= 400) failures += 1
-          await response.arrayBuffer()
+          const status = await Effect.runPromise(
+            HttpClientRequest.make(scenario.method)(new URL(scenario.path, options.baseUrl), {
+              headers,
+              ...(scenario.body === undefined
+                ? {}
+                : { body: HttpBody.text(scenario.body, "application/json") }),
+            }).pipe(
+              HttpClient.execute,
+              Effect.flatMap((response) => Effect.as(response.arrayBuffer, response.status)),
+              Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+              Effect.provide(FetchHttpClient.layer),
+            ),
+          )
+          if (status >= 400) failures += 1
         } catch {
           failures += 1
         } finally {

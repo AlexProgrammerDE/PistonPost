@@ -1,6 +1,9 @@
-import { afterAll, afterEach, describe, expect, it, mock, spyOn } from "bun:test"
+import { afterAll, afterEach, describe, expect, it, mock } from "bun:test"
 
-import { prepareSharedImage, shareNatively } from "./native-share"
+import { Effect } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
+
+import { sharedImageFile, shareNatively } from "./native-share"
 
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator")
 const originalLocation = Object.getOwnPropertyDescriptor(globalThis, "location")
@@ -11,8 +14,18 @@ Object.defineProperty(globalThis, "location", {
   configurable: true,
   value: { origin: "https://pistonpost.test" },
 })
+const respond = mock((_url: URL) => new Response(null, { status: 404 }))
+const client = HttpClient.make((request, url) =>
+  Effect.sync(() => HttpClientResponse.fromWeb(request, respond(url))),
+)
+const prepareSharedImage = (src: string) =>
+  Effect.runPromise(sharedImageFile(src).pipe(Effect.provideService(HttpClient.HttpClient, client)))
+const failure = (src: string) =>
+  prepareSharedImage(src)
+    .then(() => null)
+    .catch((error: unknown) => error)
 afterEach(() => {
-  mock.restore()
+  respond.mockReset()
   share.mockClear()
   canShare.mockClear()
 })
@@ -36,34 +49,35 @@ describe("native sharing", () => {
   })
 
   it("prepares only same-origin image media and leaves opening the share sheet to a later gesture", async () => {
-    const request = spyOn(globalThis, "fetch").mockResolvedValue(
+    respond.mockReturnValueOnce(
       new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }),
     )
-    const signal = new AbortController().signal
-    expect(prepareSharedImage("https://elsewhere.test/image.png", signal)).rejects.toBeInstanceOf(
-      Error,
-    )
-    expect(prepareSharedImage("/api/auth/get-session", signal)).rejects.toBeInstanceOf(Error)
-    expect(request).not.toHaveBeenCalled()
-    const file = await prepareSharedImage("/media/image/example", signal)
+    expect(prepareSharedImage("https://elsewhere.test/image.png")).rejects.toBeInstanceOf(Error)
+    expect(prepareSharedImage("/api/auth/get-session")).rejects.toBeInstanceOf(Error)
+    expect(respond).not.toHaveBeenCalled()
+    const file = await prepareSharedImage("/media/image/example")
+    expect(respond.mock.calls[0]?.[0].href).toBe("https://pistonpost.test/media/image/example")
     expect(file.type).toBe("image/png")
     expect(file.size).toBe(3)
     expect(canShare).toHaveBeenCalledWith({ files: [file] })
     expect(share).not.toHaveBeenCalled()
   })
 
-  it("rejects unsupported response types and bounds downloaded file bytes", () => {
-    const request = spyOn(globalThis, "fetch").mockResolvedValueOnce(
+  it("rejects unsupported response types and bounds downloaded file bytes", async () => {
+    respond.mockReturnValueOnce(
       new Response("<html>", { headers: { "content-type": "text/html" } }),
     )
-    const signal = new AbortController().signal
-    expect(prepareSharedImage("/media/image/example", signal)).rejects.toBeInstanceOf(Error)
-    request.mockResolvedValueOnce(
+    expect(String(await failure("/media/image/example"))).toContain(
+      "This image could not be loaded.",
+    )
+    respond.mockReturnValueOnce(
       new Response(new Uint8Array(15 * 1024 * 1024 + 1), {
         headers: { "content-type": "image/png" },
       }),
     )
-    expect(prepareSharedImage("/media/image/example", signal)).rejects.toBeInstanceOf(Error)
+    expect(String(await failure("/media/image/example"))).toContain(
+      "This image is too large to share. Copy the post link instead.",
+    )
     expect(canShare).not.toHaveBeenCalled()
   })
 })

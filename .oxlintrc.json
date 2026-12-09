@@ -588,7 +588,9 @@
     "promise/param-names": "error",
     "eslint/func-name-matching": "error",
     "typescript/parameter-properties": "error",
-    "import/extensions": "error"
+    "import/extensions": "error",
+    // Unstable Effect modules such as effect/http are allowed. HTTP goes through HttpClient.
+    "effecttsgo/unstable-api-usage": "off"
   },
   "overrides": [
     {
@@ -646,7 +648,6 @@
       "rules": {
         "effecttsgo/global-date": "off",
         "effecttsgo/global-json": "off",
-        "effecttsgo/global-fetch": "off",
         "effecttsgo/global-timers": "off",
         "effecttsgo/global-random": "off",
         "effecttsgo/crypto-random-uuid": "off",
@@ -665,7 +666,6 @@
       ],
       "rules": {
         "effecttsgo/global-json": "off",
-        "effecttsgo/global-fetch": "off",
         "effecttsgo/process-env": "off",
         "effecttsgo/global-console": "off",
         "effecttsgo/node-builtin-import": "off"
@@ -719,13 +719,6 @@
       }
     },
     {
-      // Native streaming routes hand Fetch responses directly to the Worker framework.
-      "files": ["src/routes/media.external-image.$postId.ts"],
-      "rules": {
-        "effecttsgo/global-fetch": "off"
-      }
-    },
-    {
       // The upload route owns the request timing and staging identifiers at the streaming boundary.
       "files": ["src/routes/media.upload.$mediaId.ts"],
       "rules": {
@@ -760,6 +753,8 @@
         "src/email/transport.ts",
         "src/email/unsubscribe.ts",
         "src/lib/push-device-atoms.ts",
+        "src/lib/pwa/native-share.ts",
+        "src/lib/social-card-fonts.ts",
         "src/push/transport.ts",
         "src/server/account-deletion-steps.ts",
         "src/server/account-media-purge.ts",
@@ -845,21 +840,6 @@
       }
     },
     {
-      // Effect atoms and their React hooks are marked unstable in Effect 4.
-      "files": [
-        "src/components/MarkdownContent.tsx",
-        "src/components/push-device-settings.tsx",
-        "src/components/SharedContentIntake.tsx",
-        "src/components/SharedContentIntake.test.tsx",
-        "src/lib/push-device-atoms.ts",
-        "src/lib/push-device-atoms.test.ts",
-        "src/lib/pwa/shared-content-atom.ts",
-        "src/lib/tumblr-embed-atom.ts",
-        "src/lib/tumblr-embed-atom.test.ts"
-      ],
-      "rules": { "effecttsgo/unstable-api-usage": "off" }
-    },
-    {
       // createFormHook and createTableHook files export the generated hooks with their components.
       "files": ["src/lib/forms/app-form.tsx", "src/lib/table/app-table.tsx"],
       "rules": {
@@ -884,7 +864,7 @@
       "rules": { "effecttsgo/new-promise": "off" }
     },
     {
-      // Browser UI, hooks, upload workers and the service worker use DOM timers and fetch outside any Effect program.
+      // Browser UI, hooks, upload workers and the service worker use DOM timers outside any Effect program.
       "files": [
         "src/components/**/*.tsx",
         "src/hooks/**",
@@ -897,13 +877,12 @@
         "src/routes/admin.$section.tsx"
       ],
       "rules": {
-        "effecttsgo/global-fetch": "off",
         "effecttsgo/global-timers": "off"
       }
     },
     {
-      // Takumi loads card fonts through Promise callbacks, outside any Effect program.
-      "files": ["src/lib/social-card-fonts.ts", "src/routes/media.post.$postId.card.tsx"],
+      // The service worker caches and serves network responses with its own fetch.
+      "files": ["src/lib/pwa/push-sw.ts"],
       "rules": { "effecttsgo/global-fetch": "off" }
     },
     {

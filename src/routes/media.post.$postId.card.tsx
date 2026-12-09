@@ -2,6 +2,7 @@ import outfitLatinExtendedFontSource from "@fontsource-variable/outfit/files/out
 import outfitLatinFontSource from "@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2?inline"
 import { createFileRoute } from "@tanstack/react-router"
 import { Schema, Result } from "effect"
+import { Base64 } from "effect/encoding"
 import { ImageResponse } from "takumi-js/response"
 
 import { TextPostSocialCard } from "@/components/TextPostSocialCard"
@@ -14,9 +15,12 @@ import { socialCardFallbackFonts } from "@/lib/social-card-fonts"
 import type { AppRequestContext } from "@/server"
 import { cacheTagHeader, ownerCacheTag, postCacheTag } from "@/server/cache-tags"
 
-// The inline imports are data URLs. Takumi fetches them once per isolate and caches them by name.
+// The inline imports are base64 data URLs. Takumi loads them once per isolate and caches them by name.
 function inlineFont(source: string) {
-  return () => fetch(source).then((response) => response.arrayBuffer())
+  return () =>
+    Promise.resolve(
+      Result.getOrThrow(Base64.decode(source.slice(source.indexOf(",") + 1))).slice().buffer,
+    )
 }
 
 // Both subsets share the Outfit family, so names such as "Paweł" or "İlkay" do not render as boxes.

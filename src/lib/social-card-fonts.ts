@@ -8,7 +8,8 @@
  * Takumi caches loaded fonts per isolate and retries a font whose fetch failed.
  */
 
-import { Effect } from "effect"
+import { Effect, Schedule, Schema } from "effect"
+import { FetchHttpClient, HttpClient } from "effect/http"
 
 const FONTSOURCE_CDN = "https://cdn.jsdelivr.net/npm"
 const FETCH_ATTEMPTS = 3
@@ -230,16 +231,32 @@ function cjkFaces(name: string, path: string, ranges: CodepointRange[]): Fallbac
   }))
 }
 
-/** The CDN can answer 503 while it fills its cache for a file, so retry server errors briefly. */
-async function fetchFont(url: string, attempt = 1): Promise<ArrayBuffer> {
-  const response = await fetch(url)
-  if (response.ok) return response.arrayBuffer()
-  if (response.status < 500 || attempt >= FETCH_ATTEMPTS) {
-    throw new Error(`Font request failed with status ${response.status}.`)
+class FontRequestError extends Schema.TaggedError<
+  FontRequestError,
+  { readonly brand: unique symbol }
+>()("FontRequestError", { status: Schema.Finite }) {
+  override get message() {
+    return `Font request failed with status ${this.status}.`
   }
-  await response.body?.cancel()
-  await Effect.runPromise(Effect.sleep(200 * attempt))
-  return fetchFont(url, attempt + 1)
+}
+
+/** The CDN can answer 503 while it fills its cache for a file, so retry server errors briefly. */
+export function fetchFont(url: string) {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      // The request scope releases the body of a failed attempt before the next one.
+      const client = yield* HttpClient.HttpClient.pipe(Effect.map(HttpClient.withScope))
+      const response = yield* client.get(url)
+      if (response.status >= 200 && response.status < 300) return yield* response.arrayBuffer
+      return yield* FontRequestError.make({ status: response.status })
+    }),
+  ).pipe(
+    Effect.retry({
+      times: FETCH_ATTEMPTS - 1,
+      schedule: Schedule.exponential("200 millis"),
+      while: (error) => Schema.is(FontRequestError)(error) && error.status >= 500,
+    }),
+  )
 }
 
 /**
@@ -257,7 +274,7 @@ export function socialCardFallbackFonts(family: string, firstRank: number) {
       subsetRank: firstRank + index,
       ranges: face.ranges,
       weight: face.weight,
-      data: () => fetchFont(url),
+      data: () => Effect.runPromise(fetchFont(url).pipe(Effect.provide(FetchHttpClient.layer))),
     }
   })
 }

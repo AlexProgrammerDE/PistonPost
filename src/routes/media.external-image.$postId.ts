@@ -1,6 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { and, eq } from "drizzle-orm"
-import { Schema, Result } from "effect"
+import { Effect, Schema, Result, Stream } from "effect"
+import {
+  FetchHttpClient,
+  HttpClient,
+  type HttpClientError,
+  type HttpClientResponse,
+} from "effect/http"
 
 import { notBannedAccount } from "@/db/account-ban"
 import { createD1Database } from "@/db/d1-database"
@@ -42,22 +48,27 @@ function limitImageBody(body: ReadableStream<unknown>) {
   )
 }
 
-async function fetchExternalImage(
+export function fetchExternalImage(
   sourceUrl: string,
   redirectsRemaining = 3,
-): Promise<Response | null> {
-  const response = await fetch(sourceUrl, {
-    redirect: "manual",
-    headers: { Accept: "image/avif,image/webp,image/*" },
-  })
-  if (response.status < 300 || response.status >= 400) return response
-  if (redirectsRemaining === 0) return null
+): Effect.Effect<
+  HttpClientResponse.HttpClientResponse | null,
+  HttpClientError.HttpClientError,
+  HttpClient.HttpClient
+> {
+  return Effect.gen(function* () {
+    const response = yield* HttpClient.get(sourceUrl, {
+      headers: { Accept: "image/avif,image/webp,image/*" },
+    })
+    if (response.status < 300 || response.status >= 400) return response
+    if (redirectsRemaining === 0) return null
 
-  const location = response.headers.get("location")
-  if (!location) return null
-  const redirectUrl = new URL(location, sourceUrl).toString()
-  if (!isProxyableExternalImageUrl(redirectUrl)) return null
-  return fetchExternalImage(redirectUrl, redirectsRemaining - 1)
+    const location = response.headers["location"]
+    if (!location) return null
+    const redirectUrl = new URL(location, sourceUrl).toString()
+    if (!isProxyableExternalImageUrl(redirectUrl)) return null
+    return yield* fetchExternalImage(redirectUrl, redirectsRemaining - 1)
+  })
 }
 
 async function deliverExternalImage({
@@ -112,10 +123,18 @@ async function deliverExternalImage({
     return new Response("Not found", { status: 404 })
   }
 
-  const source = await fetchExternalImage(input.success.source)
-  if (!source?.ok || !source.body) return new Response("Not found", { status: 404 })
-  const contentType = source.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase()
-  const contentLengthHeader = source.headers.get("content-length")
+  const source = await Effect.runPromise(
+    fetchExternalImage(input.success.source).pipe(
+      // Check each redirect target before following it.
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+      Effect.provide(FetchHttpClient.layer),
+    ),
+  )
+  if (!source || source.status < 200 || source.status >= 300) {
+    return new Response("Not found", { status: 404 })
+  }
+  const contentType = source.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase()
+  const contentLengthHeader = source.headers["content-length"]
   const contentLength = contentLengthHeader ? Number(contentLengthHeader) : null
   if (
     !contentType ||
@@ -128,7 +147,9 @@ async function deliverExternalImage({
     return new Response("Unsupported image", { status: 415 })
   }
 
-  const transformed = await context.env.IMAGES.input(limitImageBody(source.body))
+  const transformed = await context.env.IMAGES.input(
+    limitImageBody(Stream.toReadableStream(source.stream)),
+  )
     .transform({ width: 1600, height: 1600, fit: "scale-down" })
     .output({ format: "image/webp", quality: 82, anim: false })
     .catch(() => null)
