@@ -83,7 +83,7 @@ export function TurnstileChallenge({ action, ref, siteKey }: TurnstileChallengeP
         if (rejectPending.current) throw challengeError()
         const instance = await waitForWidget(turnstile)
         // oxlint-disable-next-line effecttsgo/new-promise -- exposes a reject handle so the widget error callback can cancel the race.
-        const failed = new Promise<never>((_, reject) => {
+        const failed = new Promise<never>((_resolve, reject) => {
           rejectPending.current = reject
         })
 

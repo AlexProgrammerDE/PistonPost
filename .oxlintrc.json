@@ -571,7 +571,24 @@
     "vitest/prefer-spy-on": "error",
     "vitest/prefer-to-have-length": "error",
     "effecttsgo/strict-effect-provide": "error",
-    "eslint/arrow-body-style": "error"
+    "eslint/arrow-body-style": "error",
+    "effecttsgo/global-random": "error",
+    "effecttsgo/global-fetch": "error",
+    "effecttsgo/global-timers": "error",
+    "effecttsgo/process-env": "error",
+    "eslint/no-template-curly-in-string": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-empty-interface": "error",
+    "eslint/prefer-object-spread": "error",
+    "typescript/no-var-requires": "error",
+    "eslint/no-labels": "error",
+    "unicorn/no-unreadable-array-destructuring": "error",
+    "typescript/non-nullable-type-assertion-style": "error",
+    "unicorn/custom-error-definition": "error",
+    "promise/param-names": "error",
+    "eslint/func-name-matching": "error",
+    "typescript/parameter-properties": "error",
+    "import/extensions": "error"
   },
   "overrides": [
     {
@@ -865,6 +882,34 @@
       // Tests and their fixtures build plain Promises to drive Promise-based APIs.
       "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.testing.ts", "tests/**"],
       "rules": { "effecttsgo/new-promise": "off" }
+    },
+    {
+      // Browser UI, hooks, upload workers and the service worker use DOM timers and fetch outside any Effect program.
+      "files": [
+        "src/components/**/*.tsx",
+        "src/hooks/**",
+        "src/lib/clock-store.ts",
+        "src/lib/pwa/native-share.ts",
+        "src/lib/pwa/push-sw.ts",
+        "src/lib/uploads/image-preparation.ts",
+        "src/lib/uploads/video-processing.ts",
+        "src/lib/uploads/video-thumbnail-selection.ts",
+        "src/routes/admin.$section.tsx"
+      ],
+      "rules": {
+        "effecttsgo/global-fetch": "off",
+        "effecttsgo/global-timers": "off"
+      }
+    },
+    {
+      // Takumi loads card fonts through Promise callbacks, outside any Effect program.
+      "files": ["src/lib/social-card-fonts.ts", "src/routes/media.post.$postId.card.tsx"],
+      "rules": { "effecttsgo/global-fetch": "off" }
+    },
+    {
+      // Tool configs read process.env synchronously when Vite or Playwright loads them.
+      "files": ["*.config.ts"],
+      "rules": { "effecttsgo/process-env": "off" }
     },
     {
       // Tests, scripts, and config files run outside Effect, so sync Schema calls are fine there.
