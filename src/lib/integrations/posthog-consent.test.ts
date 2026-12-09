@@ -114,7 +114,7 @@ describe("PostHog consent", () => {
   })
 
   test("removes stored PostHog identifiers when an acceptance is withdrawn", async () => {
-    const result = await runPostHog("accept-then-decline")
+    const result = await runPostHog("accept-then-decline", { [`ph_conv_${token}`]: "{}" })
 
     expect(result.sent.map(({ event }) => event)).toEqual(["accepted", "probe"])
     expect(result.sent[1]?.distinctId).toBe("$posthog_cookieless")
