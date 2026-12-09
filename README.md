@@ -103,10 +103,12 @@ subscription cleanup without another Worker.
 ## Browser analytics
 
 Post views and aggregate operational events use Cloudflare Analytics Engine. PistonPost also supports
-consent-gated PostHog page, product, and error analytics using the same provider pattern as the EnderDash website. The
+PostHog page, product, and error analytics behind a cookie banner. The
 tracked `.env` file enables PostHog in development and production with its public project token and
 [managed reverse proxy](https://posthog.com/docs/advanced/proxy). Use `.env.local` when you need a
-personal override. The client uses memory-only persistence and sends anonymous route categories
+personal override. PostHog's `cookieless_mode: "on_reject"` captures nothing until the visitor
+answers, uses cookies after an acceptance, and switches to cookieless capture after a decline. The
+PostHog project must keep cookieless server hash mode enabled. Events carry anonymous route categories
 without dynamic post IDs, usernames, tag names, page titles, referrers, or query strings. Custom
 events go through the typed catalog in `src/lib/integrations/analytics-events.ts`. Update
 `.env` and redeploy when either public value changes.

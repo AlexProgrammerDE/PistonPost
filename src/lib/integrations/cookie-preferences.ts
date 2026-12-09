@@ -1,7 +1,18 @@
-import * as CookieConsent from "vanilla-cookieconsent"
+import { useSyncExternalStore } from "react"
 
-import { isPostHogConfigured } from "@/lib/integrations/posthog-client"
+import {
+  readAnalyticsConsent,
+  subscribeToAnalyticsConsent,
+} from "@/lib/integrations/posthog-client"
 
+export const SHOW_COOKIE_PREFERENCES_EVENT = "pistonpost:show-cookie-preferences"
+
+/** Shows the consent banner again so a visitor can change their choice. */
 export function showCookiePreferences() {
-  if (isPostHogConfigured()) CookieConsent.showPreferences()
+  globalThis.dispatchEvent(new Event(SHOW_COOKIE_PREFERENCES_EVENT))
+}
+
+/** Reads the stored analytics choice after hydration. It is null during server rendering. */
+export function useAnalyticsConsent() {
+  return useSyncExternalStore(subscribeToAnalyticsConsent, readAnalyticsConsent, () => null)
 }

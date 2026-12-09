@@ -681,7 +681,9 @@ Use Analytics Engine for aggregate, operationally useful events:
 
 Do not send email, username, post text, comment text, exact IP, auth tokens, or raw user-agent strings. Use opaque IDs only where retention and deletion policy are clear.
 
-Use PostHog only for consented browser analytics. Keep persistence in memory, disable replay,
+Gate PostHog cookies and browser storage behind the cookie banner. Use PostHog's
+`cookieless_mode: "on_reject"`: capture nothing while the choice is pending, use normal persistence
+after an acceptance, and capture cookieless after a decline or a Do Not Track signal. Disable replay,
 heatmaps, and person profiles, and rewrite dynamic routes to stable classes before capture.
 Autocapture runs with all element text and attributes masked, and the sanitizer reduces link
 targets in the elements chain to route classes or origins. Exception capture records unhandled
@@ -1133,6 +1135,10 @@ Record future changes here with date, decision, reason, and affected phases.
   desktop shell uses a collapsible navigation rail, while narrow screens use the Sidebar's built-in
   off-canvas Sheet and a compact trigger bar. Brand, post creation, feed navigation, account access,
   legal links, and copyright now share one responsive shell. This affects Phase 5.
+- 2026-12-09: Replace vanilla-cookieconsent with a shadcn cookie banner that stores the choice in
+  PostHog's own consent key. Declining now switches PostHog to cookieless capture instead of turning
+  it off, because cookieless analytics stores nothing in the browser and needs no consent. This
+  replaces the strict opt-in from the earlier 2026-12-09 entry and affects Phases 9 and 10.
 - 2026-12-09: Enable PostHog autocapture, exception capture, and a typed product event catalog
   (signup, post, comment, heart, follow, report, and outbound link events). Consent stays strict
   opt-in with no cookieless capture after a rejection, so PostHog volume reflects only visitors who

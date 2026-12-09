@@ -2,13 +2,12 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query"
 import { ThemeProvider, useTheme } from "next-themes"
 import { useEffect, type PropsWithChildren } from "react"
 
+import { CookieConsentBanner } from "@/components/CookieConsentBanner"
 import { AuthenticationProvider } from "@/components/providers"
 import { PushSubscriptionSync } from "@/components/push-subscription-sync"
 import { PwaProvider } from "@/components/PwaProvider"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { CookieConsentProvider } from "@/lib/integrations/cookie-consent"
-import { PostHogProvider } from "@/lib/integrations/posthog"
 
 const LIGHT_THEME_COLOR = "#fff9ed"
 const DARK_THEME_COLOR = "#170c0b"
@@ -49,14 +48,11 @@ export function AppProviders({
         >
           <PwaProvider>
             <PushSubscriptionSync vapidPublicKey={vapidPublicKey} />
-            <CookieConsentProvider>
-              <PostHogProvider>
-                <TooltipProvider>
-                  {children}
-                  <Toaster />
-                </TooltipProvider>
-              </PostHogProvider>
-            </CookieConsentProvider>
+            <TooltipProvider>
+              {children}
+              <CookieConsentBanner />
+              <Toaster />
+            </TooltipProvider>
           </PwaProvider>
         </AuthenticationProvider>
       </ThemeProvider>

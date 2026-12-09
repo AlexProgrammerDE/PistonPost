@@ -1,15 +1,6 @@
 import { Record } from "effect"
-import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
-import * as Schema from "effect/Schema"
-import type {
-  CaptureResult,
-  posthog,
-  PostHog,
-  PostHogConfig,
-  Properties,
-} from "posthog-js/dist/module.slim"
-import { createContext, useContext } from "react"
+import type { CaptureResult, PostHog, PostHogConfig, Properties } from "posthog-js/dist/module.slim"
 
 import {
   analyticsEventPropertyNames,
@@ -21,77 +12,89 @@ const POSTHOG_KEY = import.meta.env.VITE_PUBLIC_POSTHOG_KEY?.trim()
 const POSTHOG_HOST =
   import.meta.env.VITE_PUBLIC_POSTHOG_HOST?.trim() || "https://t.pistonmaster.net"
 const POSTHOG_UI_HOST = "https://eu.posthog.com"
-export const PostHogContext = createContext<typeof posthog | null>(null)
 
-export const COOKIE_CONSENT_COOKIE_NAME = "pistonpost_cookie_consent"
-export const COOKIE_CONSENT_REVISION = 1
+export type AnalyticsConsent = "granted" | "denied" | "pending"
 
-// The fields vanilla-cookieconsent requires before it treats a stored choice as valid.
-const consentCookieSchema = Schema.Struct({
-  categories: Schema.Array(Schema.String),
-  revision: Schema.Finite,
-  consentId: Schema.String.check(Schema.isNonEmpty()),
-  consentTimestamp: Schema.String,
-  lastConsentTimestamp: Schema.String,
-})
-const decodeConsentCookie = Schema.decodeUnknownOption(Schema.fromJsonString(consentCookieSchema))
+const CONSENT_CHANGE_EVENT = "pistonpost:analytics-consent-change"
+// The cookie the earlier consent banner set. It no longer decides anything.
+const LEGACY_CONSENT_COOKIE_NAME = "pistonpost_cookie_consent"
 
-/**
- * Reads the analytics choice from the consent cookie. The cookie is the only source of truth: a
- * missing, expired, malformed, or outdated cookie means analytics stays off.
- */
-export function cookieAcceptsAnalytics(cookieHeader: string) {
-  for (const part of cookieHeader.split(";")) {
-    const separator = part.indexOf("=")
-    if (separator === -1 || part.slice(0, separator).trim() !== COOKIE_CONSENT_COOKIE_NAME) continue
-    let value: string
-    try {
-      value = decodeURIComponent(part.slice(separator + 1).trim())
-    } catch {
-      return false
-    }
-    return Option.match(decodeConsentCookie(value), {
-      onNone: () => false,
-      onSome: (consent) =>
-        consent.revision === COOKIE_CONSENT_REVISION && consent.categories.includes("analytics"),
-    })
-  }
-  return false
-}
-
+/** PostHog's own consent key, so the banner and the SDK read the same stored choice. */
 function postHogConsentKey(token: string) {
   return `__ph_opt_in_out_${token}`
 }
 
-/**
- * PostHog keeps its own opt-in flag, and it can outlive the consent cookie. Remove it before init
- * so the SDK starts opted out and cannot capture an initial page view on a stale opt-in.
- */
-function forgetPostHogConsent(token: string) {
-  const key = postHogConsentKey(token)
-  try {
-    globalThis.localStorage.removeItem(key)
-  } catch {
-    /* Storage can be blocked. PostHog then has no stored opt-in either. */
-  }
-  // PostHog migrates a cookie copy of the flag into local storage, so clear that copy too.
-  // oxlint-disable-next-line unicorn/no-document-cookie -- Cookie Store is unavailable in the supported Safari versions.
-  document.cookie = `${key}=; Max-Age=0; Path=/; SameSite=Lax`
+function browserSendsDoNotTrack() {
+  const signal = globalThis.navigator.doNotTrack
+  return signal === "1" || signal === "yes"
 }
 
-/** Starts a PostHog client that captures only while the consent cookie accepts analytics. */
+/**
+ * Reads the stored analytics choice without waiting for posthog-js. A Do Not Track signal counts
+ * as declining, matching `respect_dnt` in the SDK.
+ */
+export function readAnalyticsConsent(): AnalyticsConsent {
+  if (!POSTHOG_KEY || typeof window === "undefined") return "pending"
+  if (browserSendsDoNotTrack()) return "denied"
+  try {
+    const raw = globalThis.localStorage.getItem(postHogConsentKey(POSTHOG_KEY))
+    if (raw === null) return "pending"
+    const value = String(JSON.parse(raw)).toLowerCase()
+    if (value === "1" || value === "true" || value === "yes") return "granted"
+    if (value === "0" || value === "false" || value === "no") return "denied"
+  } catch {
+    /* Blocked or malformed storage behaves like a first visit. */
+  }
+  return "pending"
+}
+
+export function subscribeToAnalyticsConsent(onChange: () => void) {
+  globalThis.addEventListener(CONSENT_CHANGE_EVENT, onChange)
+  globalThis.addEventListener("storage", onChange)
+  return () => {
+    globalThis.removeEventListener(CONSENT_CHANGE_EVENT, onChange)
+    globalThis.removeEventListener("storage", onChange)
+  }
+}
+
+/**
+ * Starts a PostHog client that waits for a consent choice. Until then it captures and stores
+ * nothing. Accepting turns on normal PostHog persistence. Declining clears it and switches to
+ * cookieless capture, which PostHog identifies with a server-side hash instead of browser storage.
+ */
 export function initializePostHogWithConsent(
   client: PostHog,
   token: string,
   config: Partial<PostHogConfig>,
-  analyticsAccepted: boolean,
 ) {
-  if (!analyticsAccepted) forgetPostHogConsent(token)
-  client.init(token, { ...config, opt_out_capturing_by_default: true })
-  if (analyticsAccepted && !client.has_opted_in_capturing()) {
-    client.opt_in_capturing({ captureEventName: false })
-  }
+  client.init(token, { ...config, cookieless_mode: "on_reject" })
   return client
+}
+
+function removePostHogStorage(storage: Storage, token: string) {
+  const prefix = `ph_${token}_`
+  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index))
+  for (const key of keys) if (key?.startsWith(prefix)) storage.removeItem(key)
+}
+
+/** Applies a banner choice to a started client. Declining removes what PostHog stored. */
+export function applyAnalyticsConsent(
+  client: PostHog,
+  token: string,
+  status: "granted" | "denied",
+) {
+  if (status === "granted") {
+    client.opt_in_capturing({ captureEventName: false })
+    return
+  }
+  client.opt_out_capturing()
+  // Opting out clears PostHog's persistence but leaves the tab ID in session storage.
+  try {
+    removePostHogStorage(globalThis.sessionStorage, token)
+    removePostHogStorage(globalThis.localStorage, token)
+  } catch {
+    /* Blocked storage holds nothing to remove. */
+  }
 }
 
 const sensitivePropertyName =
@@ -213,12 +216,11 @@ export function isPostHogConfigured() {
   return Boolean(POSTHOG_KEY)
 }
 
-export function usePostHogClient() {
-  return useContext(PostHogContext)
-}
-
 async function initializePostHog() {
   if (typeof window === "undefined" || !POSTHOG_KEY) return null
+
+  // oxlint-disable-next-line unicorn/no-document-cookie -- Cookie Store is unavailable in the supported Safari versions.
+  document.cookie = `${LEGACY_CONSENT_COOKIE_NAME}=; Max-Age=0; Path=/; SameSite=Lax`
 
   // Load the SDK only when analytics is configured, and keep it out of the entry bundle either way.
   const [{ posthog: client }, { AnalyticsExtensions, ErrorTrackingExtensions, ToolbarExtensions }] =
@@ -227,71 +229,69 @@ async function initializePostHog() {
       import("posthog-js/dist/extension-bundles"),
     ])
 
-  return initializePostHogWithConsent(
-    client,
-    POSTHOG_KEY,
-    {
-      __extensionClasses: {
-        ...ToolbarExtensions,
-        ...ErrorTrackingExtensions,
-        autocapture: AnalyticsExtensions.autocapture,
-        historyAutocapture: AnalyticsExtensions.historyAutocapture,
-      },
-      api_host: POSTHOG_HOST,
-      ui_host: POSTHOG_UI_HOST,
-      defaults: "2026-01-30",
-      persistence: "memory",
-      person_profiles: "never",
-      respect_dnt: true,
-      // Element text and attributes stay masked, and the sanitizer reduces link targets in the
-      // elements chain to route classes or origins.
-      autocapture: true,
-      capture_pageview: "history_change",
-      capture_pageleave: false,
-      capture_exceptions: {
-        capture_unhandled_errors: true,
-        capture_unhandled_rejections: true,
-        capture_console_errors: false,
-      },
-      capture_heatmaps: false,
-      capture_performance: false,
-      disable_session_recording: true,
-      disable_surveys: true,
-      advanced_disable_flags: true,
-      rageclick: false,
-      save_campaign_params: false,
-      save_referrer: false,
-      mask_all_element_attributes: true,
-      mask_all_text: true,
-      before_send: (capture) => sanitizePostHogCapture(capture, globalThis.location),
+  return initializePostHogWithConsent(client, POSTHOG_KEY, {
+    __extensionClasses: {
+      ...ToolbarExtensions,
+      ...ErrorTrackingExtensions,
+      autocapture: AnalyticsExtensions.autocapture,
+      historyAutocapture: AnalyticsExtensions.historyAutocapture,
     },
-    cookieAcceptsAnalytics(document.cookie),
-  )
+    api_host: POSTHOG_HOST,
+    ui_host: POSTHOG_UI_HOST,
+    defaults: "2026-01-30",
+    // Keep PostHog's cookie on this host instead of every pistonmaster.net site.
+    cross_subdomain_cookie: false,
+    person_profiles: "never",
+    respect_dnt: true,
+    // Element text and attributes stay masked, and the sanitizer reduces link targets in the
+    // elements chain to route classes or origins.
+    autocapture: true,
+    capture_pageview: "history_change",
+    capture_pageleave: false,
+    capture_exceptions: {
+      capture_unhandled_errors: true,
+      capture_unhandled_rejections: true,
+      capture_console_errors: false,
+    },
+    capture_heatmaps: false,
+    capture_performance: false,
+    disable_session_recording: true,
+    disable_surveys: true,
+    advanced_disable_flags: true,
+    rageclick: false,
+    save_campaign_params: false,
+    save_referrer: false,
+    mask_all_element_attributes: true,
+    mask_all_text: true,
+    before_send: (capture) => sanitizePostHogCapture(capture, globalThis.location),
+  })
 }
 
 // oxlint-disable-next-line unicorn/prefer-top-level-await -- Awaiting here would block every importer until PostHog loads.
 export const postHogReady = initializePostHog().catch(() => null)
 
-export function syncPostHogConsent(accepted: boolean) {
+/** Stores the visitor's banner choice and applies it to PostHog. */
+export async function setAnalyticsConsent(status: "granted" | "denied") {
   if (!POSTHOG_KEY || typeof window === "undefined") return
 
-  void (async () => {
-    const client = await postHogReady
-    if (!client) return
-
-    if (accepted) {
-      if (!client.has_opted_in_capturing()) client.opt_in_capturing({ captureEventName: false })
-      return
+  const client = await postHogReady
+  if (client) applyAnalyticsConsent(client, POSTHOG_KEY, status)
+  else {
+    // A blocked SDK still remembers the choice, so the banner does not return on every page.
+    try {
+      globalThis.localStorage.setItem(
+        postHogConsentKey(POSTHOG_KEY),
+        JSON.stringify(status === "granted" ? 1 : 0),
+      )
+    } catch {
+      /* Without storage the banner asks again on the next visit. */
     }
-
-    // Clearing the stored flag opts out because the client starts with opt_out_capturing_by_default.
-    // Unlike opt_out_capturing, it leaves no PostHog entry in local storage after a rejection.
-    client.clear_opt_in_out_capturing()
-  })()
+  }
+  globalThis.dispatchEvent(new Event(CONSENT_CHANGE_EVENT))
 }
 
 /**
- * Captures a catalog event. PostHog drops it unless analytics consent is active, and it is a no-op
+ * Captures a catalog event. PostHog drops it while the consent choice is pending, and it is a no-op
  * on the server or when PostHog is not configured.
  */
 export function captureAnalyticsEvent<Name extends AnalyticsEventName>(

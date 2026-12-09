@@ -125,8 +125,8 @@ function PrivacyPage() {
         <p>
           Sentinel runs when the application loads and attaches its identifier to authentication
           requests. Its risk result can allow, challenge, or block an authentication request. Dash
-          and Sentinel are security functions and are not controlled by the optional PostHog
-          analytics choice.
+          and Sentinel are security functions and are not controlled by the PostHog analytics cookie
+          choice.
         </p>
         <p>
           Sensitive authentication actions can also use Cloudflare Turnstile to distinguish people
@@ -162,8 +162,8 @@ function PrivacyPage() {
           delivery details. Browser and operating-system notification settings also apply.
         </p>
         <p>
-          Optional PostHog analytics stay disabled until you consent. When enabled, PistonPost sends
-          pseudonymous events using broad route categories such as post, tag, or profile:
+          After you answer the cookie banner, PistonPost sends pseudonymous PostHog events using
+          broad route categories such as post, tag, or profile:
         </p>
         <ul>
           <li>Page views.</li>
@@ -190,11 +190,14 @@ function PrivacyPage() {
           PostHog to skip location lookup from the network address.
         </p>
         <p>
-          PostHog identifiers use memory-only persistence and are not saved as persistent analytics
-          cookies by PistonPost. Session replay, heatmaps, person profiles, feature flags, and
-          surveys are disabled. PistonPost also respects the browser&apos;s Do Not Track signal for
-          this optional analytics. The <Link to="/cookie-policy">Cookie Policy</Link> explains the
-          control in more detail.
+          Nothing is sent before you answer. If you accept analytics cookies, PostHog stores a
+          random visitor ID in your browser to connect your visits. If you decline, or your browser
+          sends a Do Not Track signal, PostHog stores nothing in your browser. It then groups events
+          with a daily one-way hash of the network address and browser details instead of a visitor
+          ID. We rely on our legitimate interest in understanding how PistonPost is used for this
+          cookieless analytics, and on your consent for analytics cookies. Session replay, heatmaps,
+          person profiles, feature flags, and surveys are disabled. The{" "}
+          <Link to="/cookie-policy">Cookie Policy</Link> explains the control in more detail.
         </p>
 
         <h2>Service providers and processing locations</h2>
@@ -210,8 +213,7 @@ function PrivacyPage() {
             security functions described above.
           </li>
           <li>
-            <strong>PostHog</strong> for optional analytics through an EU-hosted endpoint when you
-            consent.
+            <strong>PostHog</strong> for analytics through an EU-hosted endpoint.
           </li>
           <li>
             <strong>Have I Been Pwned</strong> for compromised-password checks in production.
@@ -271,7 +273,7 @@ function PrivacyPage() {
           start account deletion. Notification settings let you choose comment and reply alerts by
           channel, opt into or out of product updates, and enable or disable push on each device.
           Optional emails also include a category-specific unsubscribe link. You can edit or delete
-          content through its available controls and can change optional analytics consent at any
+          content through its available controls and can change your analytics cookie choice at any
           time. PistonPost does not currently provide a self-service account export.
         </p>
         <p>

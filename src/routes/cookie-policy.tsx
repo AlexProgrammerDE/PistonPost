@@ -32,7 +32,7 @@ function CookiePolicyPage() {
         <p>Last updated: December 9, 2026.</p>
         <p>
           This policy describes the cookies, browser storage, and similar technologies PistonPost
-          currently uses. Optional PostHog analytics stay off unless you allow them. Authentication,
+          currently uses. PostHog analytics cookies stay off unless you allow them. Authentication,
           security, and preferences you request can still use the technologies listed below.
         </p>
 
@@ -103,10 +103,13 @@ function CookiePolicyPage() {
               </tr>
               <tr>
                 <td>
-                  <code>pistonpost_cookie_consent</code>
+                  <code>ph_</code> followed by the PostHog project key and <code>_posthog</code>
                 </td>
-                <td>Records whether you allowed optional PostHog analytics.</td>
-                <td>365 days after acceptance or 180 days after rejection.</td>
+                <td>
+                  Set only after you accept analytics. Holds a random PostHog visitor ID and the
+                  current analytics session.
+                </td>
+                <td>365 days, or until you decline analytics.</td>
               </tr>
               <tr>
                 <td>
@@ -123,13 +126,16 @@ function CookiePolicyPage() {
         <p>
           The <code>theme</code> local-storage entry remembers your light, dark, or system theme
           choice. It stays until you change it, clear site data, or remove it through your browser.
-          PistonPost does not use local storage for persistent PostHog analytics identifiers.
         </p>
         <p>
-          When you accept analytics, the PostHog SDK saves its own copy of that choice in a{" "}
-          <code>__ph_opt_in_out_</code> entry followed by the PostHog project key. It holds only the
-          accepted choice, not an identifier. PistonPost removes it when you reject analytics or
-          when the <code>pistonpost_cookie_consent</code> cookie no longer allows analytics.
+          A <code>__ph_opt_in_out_</code> entry followed by the PostHog project key records whether
+          you accepted or declined analytics cookies. It holds only that choice, not an identifier,
+          and stays until you clear site data.
+        </p>
+        <p>
+          After you accept analytics, PostHog also keeps copies of its visitor and session IDs in
+          local and session storage entries that start with <code>ph_</code>. Declining removes them
+          together with the PostHog cookie.
         </p>
 
         <p>
@@ -181,11 +187,11 @@ function CookiePolicyPage() {
           detail.
         </p>
 
-        <h2>Optional PostHog analytics</h2>
+        <h2>PostHog analytics</h2>
         <p>
-          If you accept analytics, PostHog receives pseudonymous page views, masked clicks and form
-          interactions, product actions such as posting or following, and unexpected application
-          errors, all labeled with broad route categories such as post, tag, or profile. The{" "}
+          PostHog receives pseudonymous page views, masked clicks and form interactions, product
+          actions such as posting or following, and unexpected application errors, all labeled with
+          broad route categories such as post, tag, or profile. The{" "}
           <Link to="/privacy">Privacy Policy</Link> lists what each event contains. Temporary
           identifiers and standard browser or device properties may be included. Dynamic post IDs,
           tag names, usernames, page titles, referrers, query strings, element text, and page
@@ -193,10 +199,13 @@ function CookiePolicyPage() {
           so they do not gain a city, postcode, or coordinates.
         </p>
         <p>
-          PostHog uses memory-only persistence on PistonPost, so PistonPost does not set persistent
-          PostHog analytics cookies. Session replay, heatmaps, person profiles, feature flags, and
-          surveys are disabled. A browser Do Not Track signal also keeps this optional analytics
-          off.
+          Until you answer the cookie banner, PostHog sends and stores nothing. If you accept,
+          PostHog stores a random visitor ID in the cookie and storage entries listed above, so it
+          can tell repeat visits and sessions apart. If you decline, PostHog stores nothing in your
+          browser. Events are then sent without a visitor ID, and PostHog groups them with a daily
+          one-way hash of the network address and browser details. PostHog does not keep the hash
+          inputs. A browser Do Not Track signal counts as declining. Session replay, heatmaps,
+          person profiles, feature flags, and surveys are disabled.
         </p>
 
         <h2>Cookie-free post-view processing</h2>
@@ -209,9 +218,8 @@ function CookiePolicyPage() {
 
         <h2>Change your choice</h2>
         <p>
-          When optional PostHog analytics is configured, you can reopen the preferences dialog and
-          change your choice at any time. Clearing site data can sign you out and reset saved
-          preferences.
+          When PostHog analytics is configured, you can reopen the cookie banner and change your
+          choice at any time. Clearing site data can sign you out and reset saved preferences.
         </p>
         <div className="not-typeset mt-4">
           <CookiePreferencesButton />
