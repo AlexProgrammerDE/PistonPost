@@ -151,8 +151,9 @@ TanStack Form currently uses its own 1.x release line. The v9 requirement applie
 - Turnstile protects authentication and abuse-sensitive mutations.
 - Rate Limiting bindings protect broad anonymous, authenticated, auth, comment, heart, and upload classes.
 - Analytics Engine records privacy-safe product and operational events, including post views.
-- Consent-gated PostHog records anonymous browser page views by stable route class without content,
-  identity, or dynamic URL properties.
+- Consent-gated PostHog records anonymous browser page views, masked autocapture, catalog product
+  events, and unhandled errors by stable route class without content, identity, or dynamic URL
+  properties.
 - Workers Cache may retain public document and feed responses for revalidation, but it never serves document HTML without checking the current Worker.
 - Secrets Store provides production secrets.
 - Cron triggers schedule orphan cleanup, reconciliation, retention, and delivery retries.
@@ -680,9 +681,13 @@ Use Analytics Engine for aggregate, operationally useful events:
 
 Do not send email, username, post text, comment text, exact IP, auth tokens, or raw user-agent strings. Use opaque IDs only where retention and deletion policy are clear.
 
-Use PostHog only for consented browser page analytics. Keep persistence in memory, disable
-autocapture, replay, heatmaps, exceptions, and person profiles, and rewrite dynamic routes to stable
-classes before capture. Send production browser events through `https://t.pistonmaster.net` instead
+Use PostHog only for consented browser analytics. Keep persistence in memory, disable replay,
+heatmaps, and person profiles, and rewrite dynamic routes to stable classes before capture.
+Autocapture runs with all element text and attributes masked, and the sanitizer reduces link
+targets in the elements chain to route classes or origins. Exception capture records unhandled
+errors and rejections with same-origin URLs reduced to route classes, keeping build asset paths for
+source maps. Every custom event goes through the typed catalog in
+`src/lib/integrations/analytics-events.ts`; its properties never carry content, IDs, or full URLs. Send production browser events through `https://t.pistonmaster.net` instead
 of directly to PostHog. This is a PostHog-managed EU Cloud reverse proxy, so initialize the SDK with
 the proxy as `api_host` and `https://eu.posthog.com` as `ui_host`. Configure the PostHog project to
 discard IP data. A missing public project key must disable the integration without affecting the
@@ -1128,6 +1133,10 @@ Record future changes here with date, decision, reason, and affected phases.
   desktop shell uses a collapsible navigation rail, while narrow screens use the Sidebar's built-in
   off-canvas Sheet and a compact trigger bar. Brand, post creation, feed navigation, account access,
   legal links, and copyright now share one responsive shell. This affects Phase 5.
+- 2026-12-09: Enable PostHog autocapture, exception capture, and a typed product event catalog
+  (signup, post, comment, heart, follow, report, and outbound link events). Consent stays strict
+  opt-in with no cookieless capture after a rejection, so PostHog volume reflects only visitors who
+  accept analytics. This affects Phases 9 and 10.
 - 2026-07-16: Add EnderDash-style consent-gated PostHog browser analytics alongside Cloudflare
   Analytics Engine. PistonPost keeps post-view tracking in Analytics Engine and limits PostHog to
   anonymous route classes with memory-only persistence and sensitive capture features disabled.

@@ -13,6 +13,8 @@ import {
   CredenzaHeader,
   CredenzaTitle,
 } from "@/components/ui/credenza"
+import { userLinkClickedProperties } from "@/lib/integrations/analytics-events"
+import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
 import {
   externalLinkDestination,
   externalLinkWarningPath,
@@ -47,7 +49,13 @@ export function UserGeneratedLinkProvider({ children }: { readonly children: Rea
 
     const url = new URL(destination)
     if (url.protocol === "mailto:") globalThis.location.assign(url.toString())
-    else window.open(url.toString(), "_blank", "noopener,noreferrer")
+    else {
+      captureAnalyticsEvent(
+        "outbound_link_clicked",
+        userLinkClickedProperties(url, "link_warning_dialog"),
+      )
+      window.open(url.toString(), "_blank", "noopener,noreferrer")
+    }
     setPendingLink(null)
   }
 

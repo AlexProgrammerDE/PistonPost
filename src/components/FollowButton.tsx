@@ -11,6 +11,7 @@ import { ButtonLink } from "@/components/ButtonLink"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
 import { followKeys, followStateQueryOptions } from "@/lib/queries/follows"
 import { postFeedKeys } from "@/lib/queries/posts"
 import { userFacingServerMessage } from "@/lib/server-function-error"
@@ -37,7 +38,10 @@ export function FollowButton({
   })
   const mutation = useMutation({
     mutationFn: (following: boolean) => setFollow({ data: { ...target, following } }),
-    onSuccess: async (nextState) => {
+    onSuccess: async (nextState, following) => {
+      captureAnalyticsEvent(following ? "follow_created" : "follow_removed", {
+        target_type: target.kind,
+      })
       if (!viewerId) return
       queryClient.setQueryData(followKeys.state(viewerId, target), nextState)
       await queryClient.invalidateQueries({

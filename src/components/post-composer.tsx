@@ -83,6 +83,7 @@ import {
 } from "@/domain/validation"
 import { useComposerDraft } from "@/hooks/use-composer-draft"
 import { useAppForm } from "@/lib/forms/app-form"
+import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
 import { sharedText, type SharedContent } from "@/lib/pwa/share-intake"
 import { ownedMediaStatusQueryOptions } from "@/lib/queries/media"
 import { markPostFeedsStale } from "@/lib/queries/posts"
@@ -402,6 +403,12 @@ export function PostComposer({
         }
 
         const published = await publishPost({ data: { id: draft.id, version: draft.version } })
+        captureAnalyticsEvent("post_created", {
+          post_type: draftInput.type,
+          visibility: draftInput.visibility,
+          media_count: draftInput.type === "text" ? 0 : uploads.length,
+          tag_count: draftInput.tags.length,
+        })
         localDraft.clearAfterPosting()
         allowNavigationRef.current = true
         form.reset()

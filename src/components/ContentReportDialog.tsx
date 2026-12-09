@@ -40,6 +40,7 @@ import {
   type ContentReportReason,
   type ContentReportTarget,
 } from "@/lib/content-report"
+import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
 import { HUMAN_VERIFICATION_ERROR_MESSAGE, TURNSTILE_ACTIONS } from "@/lib/turnstile"
 import { getPublicRuntimeConfig } from "@/server/public-config"
 import { createContentReport } from "@/server/reports"
@@ -81,6 +82,7 @@ export function ContentReportDialog({
       return createContentReport({ data: { target, reason, details, turnstileToken } })
     },
     onSuccess: () => {
+      captureAnalyticsEvent("report_submitted", { target_type: target.type, reason })
       setOpen(false)
       setReason("spam")
       setDetails("")

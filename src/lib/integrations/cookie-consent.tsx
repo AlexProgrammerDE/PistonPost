@@ -112,7 +112,7 @@ export function CookieConsentProvider({ children }: { readonly children: ReactNo
                   {
                     title: "Analytics",
                     description:
-                      "Helps us understand page usage through anonymous route categories. PistonPost does not enable this unless you allow it.",
+                      "Helps us understand which pages and features are used, and catch errors, through pseudonymous events without post content. PistonPost does not enable this unless you allow it.",
                     linkedCategory: "analytics",
                   },
                 ],

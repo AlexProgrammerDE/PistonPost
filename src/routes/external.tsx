@@ -5,6 +5,8 @@ import { ArrowLeft, ExternalLink, TriangleAlert } from "lucide-react"
 import { ButtonLink } from "@/components/ButtonLink"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { ButtonGroup } from "@/components/ui/button-group"
+import { userLinkClickedProperties } from "@/lib/integrations/analytics-events"
+import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
 import {
   MAX_USER_GENERATED_URL_LENGTH,
   externalLinkDestination,
@@ -61,6 +63,14 @@ function ExternalLinkWarning() {
                   href={destination}
                   rel={userGeneratedLinkRel(true)}
                   aria-label="Open external link"
+                  onClick={() => {
+                    const destinationUrl = new URL(destination)
+                    if (destinationUrl.protocol === "mailto:") return
+                    captureAnalyticsEvent(
+                      "outbound_link_clicked",
+                      userLinkClickedProperties(destinationUrl, "link_warning_page"),
+                    )
+                  }}
                 />
               }
             >

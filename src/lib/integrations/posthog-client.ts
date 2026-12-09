@@ -1,5 +1,6 @@
 import { Record } from "effect"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import type {
   CaptureResult,
@@ -9,6 +10,12 @@ import type {
   Properties,
 } from "posthog-js/dist/module.slim"
 import { createContext, useContext } from "react"
+
+import {
+  analyticsEventPropertyNames,
+  type AnalyticsEventName,
+  type AnalyticsEventProperties,
+} from "@/lib/integrations/analytics-events"
 
 const POSTHOG_KEY = import.meta.env.VITE_PUBLIC_POSTHOG_KEY?.trim()
 const POSTHOG_HOST =
@@ -96,6 +103,7 @@ export function classifyAnalyticsPath(pathname: string) {
   if (pathname === "/privacy") return "privacy"
   if (pathname === "/terms") return "terms"
   if (pathname === "/cookie-policy") return "cookie-policy"
+  if (pathname === "/external") return "external"
 
   if (pathname === "/posts/new") return "account-post-new"
   if (pathname === "/posts" || pathname.startsWith("/posts/")) return "account-posts"
@@ -112,18 +120,79 @@ export function classifyAnalyticsPath(pathname: string) {
   return "other"
 }
 
+type AnalyticsLocation = { readonly origin: string; readonly pathname: string }
+
+// Hashed build assets are not user data, and exception stack frames need them for source maps.
+const BUILD_ASSET_PATH = "/assets/"
+
+/**
+ * Reduces a link or resource URL to something without user data. Same-origin pages become their
+ * route class, build assets keep their path, and other sites keep only their origin.
+ */
+export function sanitizeAnalyticsUrl(value: string, location: AnalyticsLocation) {
+  let url: URL
+  try {
+    url = new URL(value, location.origin)
+  } catch {
+    return ""
+  }
+  if (url.origin !== location.origin) return url.protocol.startsWith("http") ? url.origin : ""
+  if (url.pathname.startsWith(BUILD_ASSET_PATH)) return `${url.origin}${url.pathname}`
+  return `${url.origin}/__route/${classifyAnalyticsPath(url.pathname)}`
+}
+
+const absoluteUrlPattern = /https?:\/\/[^\s"'()<>]+/gu
+// Matches `href="..."` and `attr__href="..."` entries in an autocapture elements chain. Quotes
+// inside values are escaped as `\"`.
+const elementsChainHrefPattern = /\b((?:attr__)?href)="((?:\\"|[^"])*)"/gu
+
+function sanitizeElementsChain(chain: string, location: AnalyticsLocation) {
+  return chain.replaceAll(
+    elementsChainHrefPattern,
+    (_match, name: string, value: string) =>
+      `${name}="${sanitizeAnalyticsUrl(value.replaceAll(String.raw`\"`, '"'), location)}"`,
+  )
+}
+
+function sanitizeExceptionValue(value: unknown, location: AnalyticsLocation): unknown {
+  if (typeof value === "string") {
+    return value.replaceAll(absoluteUrlPattern, (url) => sanitizeAnalyticsUrl(url, location))
+  }
+  if (Array.isArray(value)) return value.map((item) => sanitizeExceptionValue(item, location))
+  if (Predicate.isObject(value)) {
+    return Record.map(value, (item) => sanitizeExceptionValue(item, location))
+  }
+  return value
+}
+
+// Exception reports keep the error type, message, and stack frames, with URLs reduced above.
+const exceptionProperties = new Set([
+  "$exception_list",
+  "$exception_level",
+  "$exception_types",
+  "$exception_values",
+  "$exception_type",
+  "$exception_message",
+])
+
 export function sanitizePostHogCapture(
   capture: CaptureResult | null,
-  location: { readonly origin: string; readonly pathname: string },
+  location: AnalyticsLocation,
 ): CaptureResult | null {
   if (!capture) return null
 
   const route = classifyAnalyticsPath(location.pathname)
   const routePath = `/__route/${route}`
   const properties: Properties = {}
+  const catalogProperties = analyticsEventPropertyNames(capture.event)
 
   for (const [name, value] of Record.toEntries<string, unknown>(capture.properties)) {
-    if (!sensitivePropertyName.test(name)) properties[name] = value
+    if (catalogProperties?.has(name)) properties[name] = value
+    else if (name === "$elements_chain" && typeof value === "string") {
+      properties[name] = sanitizeElementsChain(value, location)
+    } else if (capture.event === "$exception" && exceptionProperties.has(name)) {
+      properties[name] = sanitizeExceptionValue(value, location)
+    } else if (!sensitivePropertyName.test(name)) properties[name] = value
   }
 
   properties["$current_url"] = new URL(routePath, location.origin).toString()
@@ -152,10 +221,11 @@ async function initializePostHog() {
   if (typeof window === "undefined" || !POSTHOG_KEY) return null
 
   // Load the SDK only when analytics is configured, and keep it out of the entry bundle either way.
-  const [{ posthog: client }, { AnalyticsExtensions, ToolbarExtensions }] = await Promise.all([
-    import("posthog-js/dist/module.slim"),
-    import("posthog-js/dist/extension-bundles"),
-  ])
+  const [{ posthog: client }, { AnalyticsExtensions, ErrorTrackingExtensions, ToolbarExtensions }] =
+    await Promise.all([
+      import("posthog-js/dist/module.slim"),
+      import("posthog-js/dist/extension-bundles"),
+    ])
 
   return initializePostHogWithConsent(
     client,
@@ -163,6 +233,8 @@ async function initializePostHog() {
     {
       __extensionClasses: {
         ...ToolbarExtensions,
+        ...ErrorTrackingExtensions,
+        autocapture: AnalyticsExtensions.autocapture,
         historyAutocapture: AnalyticsExtensions.historyAutocapture,
       },
       api_host: POSTHOG_HOST,
@@ -171,10 +243,16 @@ async function initializePostHog() {
       persistence: "memory",
       person_profiles: "never",
       respect_dnt: true,
-      autocapture: false,
+      // Element text and attributes stay masked, and the sanitizer reduces link targets in the
+      // elements chain to route classes or origins.
+      autocapture: true,
       capture_pageview: "history_change",
       capture_pageleave: false,
-      capture_exceptions: false,
+      capture_exceptions: {
+        capture_unhandled_errors: true,
+        capture_unhandled_rejections: true,
+        capture_console_errors: false,
+      },
       capture_heatmaps: false,
       capture_performance: false,
       disable_session_recording: true,
@@ -209,5 +287,21 @@ export function syncPostHogConsent(accepted: boolean) {
     // Clearing the stored flag opts out because the client starts with opt_out_capturing_by_default.
     // Unlike opt_out_capturing, it leaves no PostHog entry in local storage after a rejection.
     client.clear_opt_in_out_capturing()
+  })()
+}
+
+/**
+ * Captures a catalog event. PostHog drops it unless analytics consent is active, and it is a no-op
+ * on the server or when PostHog is not configured.
+ */
+export function captureAnalyticsEvent<Name extends AnalyticsEventName>(
+  name: Name,
+  properties: AnalyticsEventProperties<Name>,
+) {
+  if (!POSTHOG_KEY || typeof window === "undefined") return
+
+  void (async () => {
+    const client = await postHogReady
+    client?.capture(name, { ...properties })
   })()
 }

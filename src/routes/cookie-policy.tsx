@@ -29,7 +29,7 @@ function CookiePolicyPage() {
     <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 sm:py-20">
       <article className="typeset typeset-post">
         <h1>Cookie Policy</h1>
-        <p>Last updated: November 16, 2026.</p>
+        <p>Last updated: December 9, 2026.</p>
         <p>
           This policy describes the cookies, browser storage, and similar technologies PistonPost
           currently uses. Optional PostHog analytics stay off unless you allow them. Authentication,
@@ -183,17 +183,20 @@ function CookiePolicyPage() {
 
         <h2>Optional PostHog analytics</h2>
         <p>
-          If you accept analytics, PostHog receives pseudonymous page-view events using broad route
-          categories such as post, tag, or profile. Temporary identifiers and standard browser or
-          device properties may be included. Dynamic post IDs, tag names, usernames, page titles,
-          referrers, query strings, and page content are removed before an event is sent. Events ask
-          PostHog to skip location lookup, so they do not gain a city, postcode, or coordinates.
+          If you accept analytics, PostHog receives pseudonymous page views, masked clicks and form
+          interactions, product actions such as posting or following, and unexpected application
+          errors, all labeled with broad route categories such as post, tag, or profile. The{" "}
+          <Link to="/privacy">Privacy Policy</Link> lists what each event contains. Temporary
+          identifiers and standard browser or device properties may be included. Dynamic post IDs,
+          tag names, usernames, page titles, referrers, query strings, element text, and page
+          content are removed before an event is sent. Events ask PostHog to skip location lookup,
+          so they do not gain a city, postcode, or coordinates.
         </p>
         <p>
           PostHog uses memory-only persistence on PistonPost, so PistonPost does not set persistent
-          PostHog analytics cookies. Autocapture, session replay, heatmaps, exception capture,
-          person profiles, feature flags, and surveys are disabled. A browser Do Not Track signal
-          also keeps this optional analytics off.
+          PostHog analytics cookies. Session replay, heatmaps, person profiles, feature flags, and
+          surveys are disabled. A browser Do Not Track signal also keeps this optional analytics
+          off.
         </p>
 
         <h2>Cookie-free post-view processing</h2>

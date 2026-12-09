@@ -23,6 +23,7 @@ import { PostLinkActions } from "@/components/post-share-actions"
 import { Toggle } from "@/components/ui/toggle"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { batchFeedPostIds } from "@/lib/feed-heart-state"
+import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
 import {
   applyConfirmedHeart,
   cachedFeedHeartStates,
@@ -143,6 +144,7 @@ function FeedHeartControl({
   const mutation = useMutation({
     mutationFn: (active: boolean) => setHeart({ data: { postId, active } }),
     onSuccess: async ({ heartCount: nextHeartCount }, active) => {
+      if (active) captureAnalyticsEvent("post_hearted", { placement: "feed" })
       if (!viewerId) return
       await applyConfirmedHeart(queryClient, {
         viewerId,

@@ -28,7 +28,7 @@ function PrivacyPage() {
     <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 sm:py-20">
       <article className="typeset typeset-post">
         <h1>Privacy Policy</h1>
-        <p>Last updated: November 16, 2026.</p>
+        <p>Last updated: December 9, 2026.</p>
         <p>
           This policy explains what PistonPost currently handles when you use the service, why it is
           handled, which providers are involved, and the choices available to you.
@@ -163,18 +163,38 @@ function PrivacyPage() {
         </p>
         <p>
           Optional PostHog analytics stay disabled until you consent. When enabled, PistonPost sends
-          pseudonymous page-view events using broad route categories such as post, tag, or profile.
+          pseudonymous events using broad route categories such as post, tag, or profile:
+        </p>
+        <ul>
+          <li>Page views.</li>
+          <li>
+            Clicks, form changes, and form submissions, with the element type and style classes but
+            without element text, form values, or attribute values. Link targets are reduced to a
+            route category or another site&apos;s address without its path.
+          </li>
+          <li>
+            Product actions: signing up, posting (with the post type, visibility, and the number of
+            files and tags), commenting (and whether it is a reply), hearting, following or
+            unfollowing (a user or a tag), reporting (with the target type and chosen reason), and
+            opening an external link (with its domain).
+          </li>
+          <li>
+            Unexpected application errors, with the error type, message, and code location. Page
+            addresses in error reports are reduced to route categories.
+          </li>
+        </ul>
+        <p>
           Temporary identifiers and standard browser or device properties added by the PostHog SDK
           may be included. Dynamic post IDs, tag names, usernames, page titles, referrers, query
-          strings, and page content are removed before an event is sent. Events ask PostHog to skip
-          location lookup from the network address.
+          strings, post and comment text, and report details are removed or never sent. Events ask
+          PostHog to skip location lookup from the network address.
         </p>
         <p>
           PostHog identifiers use memory-only persistence and are not saved as persistent analytics
-          cookies by PistonPost. Autocapture, session replay, heatmaps, exception capture, person
-          profiles, feature flags, and surveys are disabled. PistonPost also respects the
-          browser&apos;s Do Not Track signal for this optional analytics. The{" "}
-          <Link to="/cookie-policy">Cookie Policy</Link> explains the control in more detail.
+          cookies by PistonPost. Session replay, heatmaps, person profiles, feature flags, and
+          surveys are disabled. PistonPost also respects the browser&apos;s Do Not Track signal for
+          this optional analytics. The <Link to="/cookie-policy">Cookie Policy</Link> explains the
+          control in more detail.
         </p>
 
         <h2>Service providers and processing locations</h2>

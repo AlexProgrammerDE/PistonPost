@@ -51,6 +51,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Toggle } from "@/components/ui/toggle"
 import { avatarInitials } from "@/lib/avatar-initials"
 import { useAppForm } from "@/lib/forms/app-form"
+import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
 import {
   observedVerticalPosition,
   shouldShowPostActionDock,
@@ -315,6 +316,7 @@ export function SocialPanel({
   const heartMutation = useMutation({
     mutationFn: (active: boolean) => setHeart({ data: { postId, active } }),
     onSuccess: async ({ heartCount: nextHeartCount }, active) => {
+      if (active) captureAnalyticsEvent("post_hearted", { placement: "post" })
       if (!sessionUserId) return
       await applyConfirmedHeart(queryClient, {
         viewerId: sessionUserId,
@@ -330,7 +332,10 @@ export function SocialPanel({
   const commentMutation = useMutation({
     mutationFn: (input: { content: string; parentCommentId?: string }) =>
       createComment({ data: { postId, ...input } }),
-    onSuccess: () => refreshAfterCommentChange(queryClient, postId),
+    onSuccess: (_comment, input) => {
+      captureAnalyticsEvent("comment_created", { is_reply: input.parentCommentId !== undefined })
+      return refreshAfterCommentChange(queryClient, postId)
+    },
   })
 
   const deleteMutation = useMutation({
