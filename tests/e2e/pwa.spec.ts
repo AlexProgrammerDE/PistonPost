@@ -49,7 +49,9 @@ test("receives a share locally and preserves its handoff through the sign-in lin
   const shareId = destination.searchParams.get("shareId")
   expect(shareId).not.toBeNull()
   await page.locator('[data-hydrated="true"]').waitFor()
-  const cookieChoice = page.getByRole("button", { name: "Reject optional", exact: true })
+  const cookieChoice = page
+    .getByRole("region", { name: "Analytics cookies" })
+    .getByRole("button", { name: "Decline", exact: true })
   if (await cookieChoice.isVisible()) await cookieChoice.click()
   await page.getByRole("main").getByRole("link", { name: "Sign in", exact: true }).click()
   await expect(page).toHaveURL(/\/auth\/sign-in\?redirectTo=/u)

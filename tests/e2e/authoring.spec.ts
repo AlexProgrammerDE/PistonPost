@@ -129,6 +129,14 @@ function waitForUserUpdate(page: Page) {
 }
 
 test.describe.serial("authenticated authoring", () => {
+  // The consent banner sits over the bottom corner, where it covers buttons such as "Post it".
+  test.beforeEach(async ({ page }) => {
+    const banner = page.getByRole("region", { name: "Analytics cookies" })
+    await page.addLocatorHandler(banner, async () => {
+      await banner.getByRole("button", { name: "Decline", exact: true }).click()
+    })
+  })
+
   test("recovers a local text draft and clears it when the account signs out", async ({
     context,
     page,
@@ -137,8 +145,6 @@ test.describe.serial("authenticated authoring", () => {
     await createVerifiedSession(context)
     await page.goto("/posts/new")
     await page.locator('[data-hydrated="true"]').waitFor()
-    const cookieChoice = page.getByRole("button", { name: "Reject optional", exact: true })
-    if (await cookieChoice.isVisible()) await cookieChoice.click()
     await fillPost(page, "Something worth sharing", "notes")
     const textContent =
       "A few pictures, a passing thought, or something that made you laugh. Put it here."
@@ -216,8 +222,6 @@ test.describe.serial("authenticated authoring", () => {
     )
     await expect(page).toHaveURL(/shareId=/u)
     await page.locator('[data-hydrated="true"]').waitFor()
-    const cookieChoice = page.getByRole("button", { name: "Reject optional", exact: true })
-    if (await cookieChoice.isVisible()) await cookieChoice.click()
     await expect(page.getByRole("button", { name: "View shared.png full size" })).toHaveCount(0)
     await page.getByRole("button", { name: "Add to post", exact: true }).click()
     await expect(page.getByRole("button", { name: "View shared.png full size" })).toBeVisible({
