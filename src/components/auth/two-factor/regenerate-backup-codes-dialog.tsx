@@ -17,13 +17,13 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { twoFactorPlugin } from "@/lib/auth/two-factor-plugin"
 import { useTwoFactorPasswordRequirement } from "@/lib/auth/use-two-factor-password"
 
-import { useAuthForm } from "../auth-form"
+import { isAuthFormFieldInvalid, showInvalidPasswordOnField, useAuthForm } from "../auth-form"
 import { BackupCodes } from "./backup-codes"
 
 export type RegenerateBackupCodesDialogProps = {
@@ -56,6 +56,8 @@ export function RegenerateBackupCodesDialog({
     isPending: isGenerating,
     reset: resetGeneration,
   } = useGenerateBackupCodes(authClient as TwoFactorAuthClient, {
+    // The dialog shows the error: a wrong password on its field, anything else below the form.
+    meta: { errorPresentation: "inline" },
     onSuccess: (data) => {
       setCodes(data.backupCodes)
       toast.success(twoFactorLocalization.backupCodesRegenerated)
@@ -67,13 +69,15 @@ export function RegenerateBackupCodesDialog({
   const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: { password: "" },
-    onSubmit: ({ value }) => {
+    onSubmit: ({ value, formApi }) => {
       if (codes.length) {
         handleOpenChange(false)
         return
       }
       return runAuthAction(
-        authCall(() => generateBackupCodes(requiresPassword ? { password: value.password } : {})),
+        authCall(() =>
+          generateBackupCodes(requiresPassword ? { password: value.password } : {}),
+        ).pipe(showInvalidPasswordOnField(formApi, "password", localization)),
       )
     },
   })
@@ -114,7 +118,7 @@ export function RegenerateBackupCodesDialog({
               requiresPassword && (
                 <form.AppField name="password">
                   {(field) => (
-                    <Field>
+                    <Field data-invalid={isAuthFormFieldInvalid(field.state.meta)}>
                       <FieldLabel htmlFor="regenerate-backup-codes-password">
                         {localization.auth.password}
                       </FieldLabel>
@@ -128,17 +132,20 @@ export function RegenerateBackupCodesDialog({
                         required
                         placeholder={localization.auth.passwordPlaceholder}
                         disabled={isPending}
+                        aria-invalid={isAuthFormFieldInvalid(field.state.meta)}
                         value={field.state.value}
                         onBlur={field.handleBlur}
                         onChange={(event) => field.handleChange(event.target.value)}
                       />
 
-                      <FieldError />
+                      <field.AuthFormFieldError />
                     </Field>
                   )}
                 </form.AppField>
               )
             )}
+
+            <form.AuthFormServerError />
 
             <AlertDialogFooter>
               {!codes.length && (

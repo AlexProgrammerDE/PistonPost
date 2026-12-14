@@ -1,10 +1,15 @@
 "use client"
 
 import { createQrCodeSvgData } from "@better-auth-ui/core"
-import type { TwoFactorAuthClient, TwoFactorMethod } from "@better-auth-ui/core/plugins/two-factor"
+import {
+  enableTwoFactorOptions,
+  type TwoFactorAuthClient,
+  type TwoFactorMethod,
+} from "@better-auth-ui/core/plugins/two-factor"
 import { useAuth, useAuthPlugin, useCopyToClipboard } from "@better-auth-ui/react"
-import { useEnableTwoFactor, useVerifyTotp } from "@better-auth-ui/react/plugins/two-factor"
+import { useVerifyTotp } from "@better-auth-ui/react/plugins/two-factor"
 import { useAtomSet } from "@effect/atom-react"
+import { useMutation } from "@tanstack/react-query"
 import { Effect } from "effect"
 import { Check, Copy, Mail, ShieldCheck, Smartphone } from "lucide-react"
 import { useMemo, useState } from "react"
@@ -20,7 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   InputGroup,
@@ -33,7 +38,12 @@ import { authActionAtom, authCall, useAuthPromiseAction } from "@/lib/auth/auth-
 import { twoFactorPlugin } from "@/lib/auth/two-factor-plugin"
 import { useTwoFactorPasswordRequirement } from "@/lib/auth/use-two-factor-password"
 
-import { submitAuthForm, useAuthForm } from "../auth-form"
+import {
+  isAuthFormFieldInvalid,
+  showInvalidPasswordOnField,
+  submitAuthForm,
+  useAuthForm,
+} from "../auth-form"
 import { OtpField } from "../otp-field"
 import { BackupCodes } from "./backup-codes"
 
@@ -99,11 +109,16 @@ export function EnableTwoFactorDialog({ open, onOpenChange }: EnableTwoFactorDia
     runAuthAction(authCall(() => copySetupKeyValue(setupKey)))
   }
 
+  // The upstream useEnableTwoFactor hook does not accept meta, so the dialog keeps its session meta here.
+  const enableOptions = enableTwoFactorOptions(twoFactorClient)
   const {
     mutateAsync: enableTwoFactor,
     isPending: isEnabling,
     reset: resetEnrollment,
-  } = useEnableTwoFactor(twoFactorClient, {
+  } = useMutation({
+    ...enableOptions,
+    // The dialog shows the error: a wrong password on its field, anything else below the form.
+    meta: { ...enableOptions.meta, errorPresentation: "inline" },
     onSuccess: (data) => {
       if (data.method === "otp") {
         toast.success(twoFactorLocalization.twoFactorEnabled)
@@ -130,7 +145,7 @@ export function EnableTwoFactorDialog({ open, onOpenChange }: EnableTwoFactorDia
 
   const form = useAuthForm({
     defaultValues: { code: "", password: "" },
-    onSubmit: ({ value }) => {
+    onSubmit: ({ value, formApi }) => {
       if (step === "backupCodes") {
         handleOpenChange(false)
         return
@@ -139,7 +154,7 @@ export function EnableTwoFactorDialog({ open, onOpenChange }: EnableTwoFactorDia
       return runAuthActionPromise(
         authCall(() =>
           enableTwoFactor(requiresPassword ? { method, password: value.password } : { method }),
-        ),
+        ).pipe(showInvalidPasswordOnField(formApi, "password", localization)),
       )
     },
   })
@@ -230,7 +245,7 @@ export function EnableTwoFactorDialog({ open, onOpenChange }: EnableTwoFactorDia
                 {requiresPassword && (
                   <form.AppField name="password">
                     {(field) => (
-                      <Field>
+                      <Field data-invalid={isAuthFormFieldInvalid(field.state.meta)}>
                         <FieldLabel htmlFor="two-factor-password">
                           {localization.auth.password}
                         </FieldLabel>
@@ -244,12 +259,13 @@ export function EnableTwoFactorDialog({ open, onOpenChange }: EnableTwoFactorDia
                           required
                           placeholder={localization.auth.passwordPlaceholder}
                           disabled={isPending}
+                          aria-invalid={isAuthFormFieldInvalid(field.state.meta)}
                           value={field.state.value}
                           onBlur={field.handleBlur}
                           onChange={(event) => field.handleChange(event.target.value)}
                         />
 
-                        <FieldError />
+                        <field.AuthFormFieldError />
                       </Field>
                     )}
                   </form.AppField>
