@@ -1,7 +1,6 @@
 "use client"
 
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { Cause, Effect } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { Root as HastRoot } from "hast"
 import {
@@ -46,7 +45,6 @@ import {
 } from "@/components/ui/item"
 import { Spinner } from "@/components/ui/spinner"
 import { UserGeneratedLink, UserGeneratedLinkProvider } from "@/components/UserGeneratedLink"
-import { appRuntime } from "@/lib/atom-runtime"
 import { externalImageProxyUrl, isProxyableExternalImageUrl } from "@/lib/markdown"
 import {
   parseRenderedPostContainerDirective,
@@ -60,6 +58,7 @@ import { markdownEmbedProviderName, type MarkdownEmbed } from "@/lib/markdown-em
 import { tumblrEmbedAtom } from "@/lib/tumblr-embed-atom"
 import { externalLinkDestination, safeUserGeneratedUrl } from "@/lib/user-generated-link"
 import { cn } from "@/lib/utils"
+import { xEmbedAtom } from "@/lib/x-embed-atom"
 
 type MarkdownContextValue = {
   readonly postId?: string
@@ -95,14 +94,6 @@ function rehypeScopeFootnoteLabel(options: { readonly prefix: string }) {
   }
 }
 
-type XWindow = typeof globalThis & {
-  readonly twttr?: {
-    readonly widgets?: {
-      readonly load: (element?: HTMLElement) => unknown
-    }
-  }
-}
-
 function useMarkdownContext() {
   const context = useContext(MarkdownContext)
   if (!context) throw new Error("Markdown content must be rendered inside MarkdownContent.")
@@ -127,62 +118,6 @@ function EmbedProviderIcon({ embed }: { readonly embed: MarkdownEmbed }) {
   }
   return <Video aria-hidden="true" className="text-muted-foreground" />
 }
-
-function xWidgets() {
-  return (globalThis as XWindow).twttr?.widgets
-}
-
-/**
- * Waits for the X embed script and adds it to the page once. Embeds that wait at the same time
- * share one script element. A script that fails to load is removed, so the next embed tries again.
- */
-const loadXScript = Effect.callback<undefined, Cause.UnknownError>((resume) => {
-  if (xWidgets()) {
-    resume(Effect.undefined)
-    return undefined
-  }
-  const existing = document.querySelector<HTMLScriptElement>("script[data-pistonpost-x]")
-  const script = existing ?? document.createElement("script")
-  const handleLoad = () => {
-    resume(Effect.undefined)
-  }
-  const handleError = () => {
-    script.remove()
-    resume(
-      Effect.fail(new Cause.UnknownError(undefined, "The X embed script could not be loaded.")),
-    )
-  }
-  script.addEventListener("load", handleLoad, { once: true })
-  script.addEventListener("error", handleError, { once: true })
-  if (!existing) {
-    script.async = true
-    script.src = "https://platform.x.com/widgets.js"
-    script.dataset["pistonpostX"] = "true"
-    document.head.appendChild(script)
-  }
-  return Effect.sync(() => {
-    script.removeEventListener("load", handleLoad)
-    script.removeEventListener("error", handleError)
-  })
-})
-
-/**
- * Renders the X post in the container once the script is ready. Embeds load side by side, and an
- * unmounted embed stops waiting. `onFailure` runs when the script or the widget fails.
- */
-const xEmbedAtom = appRuntime.fn(
-  ({ container, onFailure }: { readonly container: HTMLElement; readonly onFailure: () => void }) =>
-    loadXScript.pipe(
-      Effect.andThen(
-        Effect.try({
-          try: () => xWidgets()?.load(container),
-          catch: (cause) => new Cause.UnknownError(cause, "The X embed could not be rendered."),
-        }),
-      ),
-      Effect.catch(() => Effect.sync(onFailure)),
-    ),
-  { concurrent: true },
-)
 
 function ExternalEmbedLoading({ providerName }: { providerName: string }) {
   return (
