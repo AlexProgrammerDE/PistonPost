@@ -1,0 +1,93 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test"
+
+import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
+
+import { decodeAdminCursor, encodeAdminCursor } from "./admin-cursor"
+
+function cursor(value: unknown) {
+  return btoa(JSON.stringify(value))
+}
+
+function decodeError(value: string) {
+  return decodeAdminCursor(value).pipe(
+    Effect.flip,
+    Effect.map((failure) => failure.error),
+  )
+}
+
+describe("administration cursor", () => {
+  // A timestamp read as local time would differ from UTC in this zone.
+  const zone = process.env.TZ
+  beforeAll(() => {
+    process.env.TZ = "America/New_York"
+  })
+  afterAll(() => {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  })
+
+  effectTest("gives back the row position it encoded", () =>
+    Effect.gen(function* () {
+      const position = { createdAt: new Date("2026-03-04T05:06:07.890Z"), id: "post-1" }
+      const encoded = yield* encodeAdminCursor(position)
+      const decoded = yield* decodeAdminCursor(encoded)
+
+      expect(decoded).toEqual(position)
+    }),
+  )
+
+  effectTest("starts at the first page without a cursor", () =>
+    Effect.gen(function* () {
+      const missing = yield* decodeAdminCursor(undefined)
+      const empty = yield* decodeAdminCursor("")
+
+      expect(missing).toBeUndefined()
+      expect(empty).toBeUndefined()
+    }),
+  )
+
+  effectTest("reads a timestamp without a time zone as UTC", () =>
+    Effect.gen(function* () {
+      const decoded = yield* decodeAdminCursor(
+        cursor({ createdAt: "2026-03-04T05:06:07", id: "post-1" }),
+      )
+
+      expect(decoded?.createdAt.toISOString()).toBe("2026-03-04T05:06:07.000Z")
+    }),
+  )
+
+  effectTest("reads older cursors that hold epoch milliseconds or null", () =>
+    Effect.gen(function* () {
+      const fromNumber = yield* decodeAdminCursor(cursor({ createdAt: 1000, id: "post-1" }))
+      const fromNull = yield* decodeAdminCursor(cursor({ createdAt: null, id: "post-1" }))
+
+      expect(fromNumber?.createdAt.toISOString()).toBe("1970-01-01T00:00:01.000Z")
+      expect(fromNull?.createdAt.toISOString()).toBe("1970-01-01T00:00:00.000Z")
+    }),
+  )
+
+  effectTest("rejects an invalid timestamp as an invalid cursor", () =>
+    Effect.gen(function* () {
+      for (const createdAt of ["not a date", "2026-13-45T00:00:00Z", { at: 1 }]) {
+        const error = yield* decodeError(cursor({ createdAt, id: "post-1" }))
+        expect(error).toEqual({
+          code: "INVALID_INPUT",
+          message: "The administration cursor is invalid.",
+          issues: [],
+        })
+      }
+    }),
+  )
+
+  effectTest("rejects a cursor that is not Base64 JSON", () =>
+    Effect.gen(function* () {
+      const notBase64 = yield* decodeError("%%%")
+      const notJson = yield* decodeError(btoa("{"))
+
+      expect(notBase64.code).toBe("INVALID_INPUT")
+      expect(notJson.code).toBe("INVALID_INPUT")
+    }),
+  )
+})

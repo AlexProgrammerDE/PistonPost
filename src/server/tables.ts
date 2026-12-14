@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start"
-import { and, asc, count, desc, eq, gt, isNull, like, lt, or, sql, type SQL } from "drizzle-orm"
-import { Clock, DateTime, Effect, Option, Schema, SchemaGetter, SchemaIssue } from "effect"
+import { and, asc, count, desc, eq, isNull, like, or, sql } from "drizzle-orm"
+import { Clock, Effect, Schema } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
 import { query, withDatabase } from "@/db/database-service"
@@ -18,69 +18,13 @@ import {
 } from "@/server/server-function-failure"
 import { administratorServerFunctionMiddleware } from "@/server/server-function-middleware"
 
+import { adminCursorCondition, decodeAdminCursor, encodeAdminCursor } from "./admin-cursor"
 import { cacheInvalidationJob, mediaCleanupJob, videoAccessJob, type InternalJob } from "./jobs"
 import { resolveModerationTransition } from "./moderation-state"
 import { jsonParam } from "./post-lifecycle-statements"
 
 const adminSection = Schema.Literals(["posts", "comments", "reports", "media", "jobs", "audit"])
 const adminPageSize = 20
-const adminCursor = Schema.Struct({
-  createdAt: Schema.Unknown.pipe(
-    Schema.decodeTo(Schema.Date, {
-      decode: SchemaGetter.transformEffect((value) => {
-        // Older cursors may hold a number, null or a boolean, which coerce to epoch milliseconds.
-        const input =
-          value instanceof Date || typeof value === "string" || typeof value === "number"
-            ? Option.some(value)
-            : value === null || typeof value === "boolean"
-              ? Option.some(Number(value))
-              : Option.none()
-        return input.pipe(
-          Option.flatMap((timestamp) => DateTime.make(timestamp)),
-          Option.map(DateTime.toDateUtc),
-          Effect.fromOption,
-          Effect.mapError(() => new SchemaIssue.InvalidValue({ message: "Invalid date" })),
-        )
-      }),
-      encode: SchemaGetter.passthrough(),
-    }),
-  ),
-  id: Schema.String.check(Schema.isMinLength(1)).check(Schema.isMaxLength(128)),
-})
-
-function decodeAdminCursor(value: string | undefined) {
-  if (!value) return Effect.undefined
-  return Effect.try({
-    try: () => atob(value),
-    catch: () => invalidInputFailure("The administration cursor is invalid."),
-  }).pipe(
-    Effect.flatMap((json) =>
-      Schema.decodeEffect(Schema.fromJsonString(adminCursor), { errors: "all" })(json).pipe(
-        Effect.mapError(() => invalidInputFailure("The administration cursor is invalid.")),
-      ),
-    ),
-  )
-}
-
-const encodeAdminCursorJson = Schema.encodeEffect(Schema.fromJsonString(adminCursor))
-
-function encodeAdminCursor(value: (typeof adminCursor)["Type"]) {
-  return encodeAdminCursorJson(value).pipe(Effect.orDie, Effect.map(btoa))
-}
-
-function adminCursorCondition(
-  createdAt: Parameters<typeof eq>[0],
-  id: Parameters<typeof eq>[0],
-  cursor: (typeof adminCursor)["Type"] | undefined,
-  direction: "asc" | "desc",
-): SQL | undefined {
-  if (!cursor) return undefined
-  const compareDate =
-    direction === "desc" ? lt(createdAt, cursor.createdAt) : gt(createdAt, cursor.createdAt)
-  const compareId = direction === "desc" ? lt(id, cursor.id) : gt(id, cursor.id)
-  return or(compareDate, and(eq(createdAt, cursor.createdAt), compareId))
-}
-
 const adminPage = Effect.fn("adminPage")(function* <T extends { createdAt: Date; id: string }>(
   rows: T[],
 ) {
