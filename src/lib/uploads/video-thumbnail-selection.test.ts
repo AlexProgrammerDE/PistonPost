@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { Effect } from "effect"
+
 import {
   scoreVideoThumbnailFrame,
   selectBestVideoThumbnailCandidate,
@@ -23,6 +25,10 @@ function frame(width: number, height: number, pixel: (x: number, y: number) => r
   return { data, width, height } satisfies VideoThumbnailFrame
 }
 
+function durationFailure(seconds: number) {
+  return Effect.runSync(validateVideoDuration(seconds).pipe(Effect.flip)).message
+}
+
 describe("video thumbnail selection", () => {
   test("prefers a visible detailed frame over black and blank frames", () => {
     const black = frame(8, 8, () => [0, 0, 0])
@@ -44,11 +50,13 @@ describe("video thumbnail selection", () => {
   })
 
   test("rejects unreadable and overlong videos before upload", () => {
-    expect(validateVideoDuration(MAX_VIDEO_DURATION_SECONDS)).toBe(MAX_VIDEO_DURATION_SECONDS)
-    expect(() => validateVideoDuration(MAX_VIDEO_DURATION_SECONDS + 0.001)).toThrow(
+    expect(Effect.runSync(validateVideoDuration(MAX_VIDEO_DURATION_SECONDS))).toBe(
+      MAX_VIDEO_DURATION_SECONDS,
+    )
+    expect(durationFailure(MAX_VIDEO_DURATION_SECONDS + 0.001)).toContain(
       "no longer than 10 minutes",
     )
-    expect(() => validateVideoDuration(Number.POSITIVE_INFINITY)).toThrow("could not be read")
-    expect(() => validateVideoDuration(0)).toThrow("could not be read")
+    expect(durationFailure(Number.POSITIVE_INFINITY)).toContain("could not be read")
+    expect(durationFailure(0)).toContain("could not be read")
   })
 })

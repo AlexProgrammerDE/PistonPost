@@ -1,14 +1,29 @@
 import { getDominantColor, rgbColorToCssString } from "@unpic/placeholder"
+import { Effect } from "effect"
 import { decode } from "fast-png"
 
-// Only decode the tiny PNG produced by Images, never the full user upload.
-export async function createImagePlaceholder(images: ImagesBinding, bytes: ArrayBuffer) {
-  const thumbnail = await images
-    .input(new Blob([bytes]).stream())
-    .transform({ width: 16, height: 16, fit: "scale-down" })
-    .output({ format: "image/png", anim: false })
-  return placeholderColorFromPng(await thumbnail.response().arrayBuffer())
-}
+import { bindingOperation, OperationError } from "@/server/operation"
+
+const OPERATION = "image-upload.placeholder"
+
+/** The dominant color of an image, for its loading background. Null when the image has no opaque one. */
+export const createImagePlaceholder = Effect.fn("ImagePlaceholder.create")(function* (
+  images: ImagesBinding,
+  bytes: ArrayBuffer,
+) {
+  // Only decode the tiny PNG produced by Images, never the full user upload.
+  const thumbnail = yield* bindingOperation(OPERATION, () =>
+    images
+      .input(new Blob([bytes]).stream())
+      .transform({ width: 16, height: 16, fit: "scale-down" })
+      .output({ format: "image/png", anim: false }),
+  )
+  const png = yield* bindingOperation(OPERATION, () => thumbnail.response().arrayBuffer())
+  return yield* Effect.try({
+    try: () => placeholderColorFromPng(png),
+    catch: (cause) => OperationError.make({ operation: OPERATION, cause }),
+  })
+})
 
 export function placeholderColorFromPng(bytes: ArrayBuffer | Uint8Array) {
   const png = decode(bytes)

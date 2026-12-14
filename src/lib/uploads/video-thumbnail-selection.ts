@@ -1,4 +1,4 @@
-import { Number as EffectNumber } from "effect"
+import { Clock, Duration, Effect, Fiber, Number as EffectNumber, Option, Schema } from "effect"
 
 import { DEFAULT_VIDEO_THUMBNAIL_TIMESTAMP_PCT } from "@/lib/video-thumbnail"
 
@@ -8,9 +8,16 @@ const VIDEO_THUMBNAIL_CANDIDATE_PERCENTAGES = [0.1, 0.25, 0.5, 0.7, 0.85] as con
 const VIDEO_THUMBNAIL_SAMPLE_WIDTH = 160
 const VIDEO_THUMBNAIL_ANALYSIS_TIMEOUT_MS = 8000
 
-// oxlint-disable-next-line effecttsgo/extends-native-error -- This error crosses a browser Promise boundary outside Effect.
-export class VideoPreparationError extends Error {
-  override name = "VideoPreparationError"
+/** The video could not be prepared. The message tells the author what to do. */
+export class VideoPreparationError extends Schema.TaggedError<
+  VideoPreparationError,
+  { readonly brand: unique symbol }
+>()("VideoPreparationError", { message: Schema.String }) {}
+
+const UNREADABLE = "This video could not be read. Try exporting it again."
+
+function preparationFailed(message: string) {
+  return VideoPreparationError.make({ message })
 }
 
 export type VideoThumbnailFrame = {
@@ -107,69 +114,92 @@ export function selectBestVideoThumbnailCandidate(candidates: readonly VideoThum
 
 export function validateVideoDuration(durationSeconds: number) {
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
-    throw new VideoPreparationError("This video could not be read. Try exporting it again.")
+    return Effect.fail(preparationFailed(UNREADABLE))
   }
   if (durationSeconds > MAX_VIDEO_DURATION_SECONDS) {
-    throw new VideoPreparationError("Choose a video no longer than 10 minutes.")
+    return Effect.fail(preparationFailed("Choose a video no longer than 10 minutes."))
   }
-
-  return durationSeconds
+  return Effect.succeed(durationSeconds)
 }
 
+/** Waits for a video element event. It fails on a media error or after `timeoutMs`. */
 function waitForVideoEvent(
   video: HTMLVideoElement,
   eventName: "loadedmetadata" | "seeked",
   timeoutMs: number,
 ) {
-  // oxlint-disable-next-line effecttsgo/new-promise -- adapts video element events with a timeout.
-  return new Promise<void>((resolve, reject) => {
-    const cleanup = () => {
-      clearTimeout(timeout)
-      video.removeEventListener(eventName, handleEvent)
-      video.removeEventListener("error", handleError)
-    }
+  return Effect.callback<undefined, VideoPreparationError>((resume) => {
     const handleEvent = () => {
-      cleanup()
-      resolve()
+      resume(Effect.undefined)
     }
     const handleError = () => {
-      cleanup()
-      reject(new Error("The browser could not inspect this video."))
+      resume(Effect.fail(preparationFailed("The browser could not inspect this video.")))
     }
-    const timeout = setTimeout(() => {
-      cleanup()
-      reject(new Error("Video thumbnail analysis timed out."))
-    }, timeoutMs)
-
     video.addEventListener(eventName, handleEvent)
     video.addEventListener("error", handleError)
+    return Effect.sync(() => {
+      video.removeEventListener(eventName, handleEvent)
+      video.removeEventListener("error", handleError)
+    })
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.millis(timeoutMs),
+      orElse: () => Effect.fail(preparationFailed("Video thumbnail analysis timed out.")),
+    }),
+  )
+}
+
+function seekVideo(video: HTMLVideoElement, time: number, timeoutMs: number) {
+  return Effect.suspend(() => {
+    if (Math.abs(video.currentTime - time) < 0.001 && video.readyState >= 2) return Effect.void
+    // Listen before seeking, so a fast seek is not missed.
+    return waitForVideoEvent(video, "seeked", timeoutMs).pipe(
+      Effect.forkScoped,
+      Effect.tap(() =>
+        Effect.sync(() => {
+          video.currentTime = time
+        }),
+      ),
+      Effect.flatMap(Fiber.join),
+      Effect.scoped,
+    )
   })
 }
 
-async function seekVideo(video: HTMLVideoElement, time: number, timeoutMs: number) {
-  if (Math.abs(video.currentTime - time) < 0.001 && video.readyState >= 2) return
-  const seeked = waitForVideoEvent(video, "seeked", timeoutMs)
-  video.currentTime = time
-  await seeked
+/** A detached video element that plays the file, removed again when the scope closes. */
+function openVideo(file: File) {
+  return Effect.acquireRelease(
+    Effect.sync(() => {
+      const video = document.createElement("video")
+      const objectUrl = URL.createObjectURL(file)
+      video.preload = "auto"
+      video.muted = true
+      video.playsInline = true
+      video.src = objectUrl
+      return { video, objectUrl }
+    }),
+    ({ video, objectUrl }) =>
+      Effect.sync(() => {
+        video.removeAttribute("src")
+        video.load()
+        URL.revokeObjectURL(objectUrl)
+      }),
+  )
 }
 
-export async function prepareVideoForUpload(file: File) {
-  const video = document.createElement("video")
-  const objectUrl = URL.createObjectURL(file)
-  const deadline = performance.now() + VIDEO_THUMBNAIL_ANALYSIS_TIMEOUT_MS
-
-  try {
-    video.preload = "auto"
-    video.muted = true
-    video.playsInline = true
-    video.src = objectUrl
+/** Reads the video's duration and picks a thumbnail time from a few sampled frames. */
+export const prepareVideoForUpload = Effect.fn("VideoPreparation.prepare")(
+  function* (file: File) {
+    const { video } = yield* openVideo(file)
+    const startedAt = yield* Clock.currentTimeMillis
+    const deadline = startedAt + VIDEO_THUMBNAIL_ANALYSIS_TIMEOUT_MS
     if (video.readyState < 1) {
-      await waitForVideoEvent(video, "loadedmetadata", VIDEO_THUMBNAIL_ANALYSIS_TIMEOUT_MS)
+      yield* waitForVideoEvent(video, "loadedmetadata", VIDEO_THUMBNAIL_ANALYSIS_TIMEOUT_MS)
     }
 
-    const durationSeconds = validateVideoDuration(video.duration)
+    const durationSeconds = yield* validateVideoDuration(video.duration)
     if (video.videoWidth <= 0 || video.videoHeight <= 0) {
-      throw new VideoPreparationError("This video could not be read. Try exporting it again.")
+      return yield* preparationFailed(UNREADABLE)
     }
 
     const scale = Math.min(1, VIDEO_THUMBNAIL_SAMPLE_WIDTH / video.videoWidth)
@@ -186,32 +216,32 @@ export async function prepareVideoForUpload(file: File) {
 
     const candidates: VideoThumbnailCandidate[] = []
     for (const timestampPct of VIDEO_THUMBNAIL_CANDIDATE_PERCENTAGES) {
-      const remainingTime = deadline - performance.now()
+      const remainingTime = deadline - (yield* Clock.currentTimeMillis)
       if (remainingTime <= 0) break
-      try {
-        const time = Math.min(durationSeconds - 0.001, durationSeconds * timestampPct)
-        // Frame sampling stays ordered so browsers can seek through the local file efficiently.
-        await seekVideo(video, Math.max(0, time), remainingTime)
-        context.drawImage(video, 0, 0, canvas.width, canvas.height)
-        candidates.push({
-          timestampPct,
-          frame: context.getImageData(0, 0, canvas.width, canvas.height),
-        })
-      } catch {
-        break
-      }
+      const time = Math.min(durationSeconds - 0.001, durationSeconds * timestampPct)
+      // Frame sampling stays ordered so browsers can seek through the local file efficiently.
+      const sampled = yield* seekVideo(video, Math.max(0, time), remainingTime).pipe(
+        Effect.andThen(
+          Effect.try({
+            try: () => {
+              context.drawImage(video, 0, 0, canvas.width, canvas.height)
+              return context.getImageData(0, 0, canvas.width, canvas.height)
+            },
+            catch: () => preparationFailed(UNREADABLE),
+          }),
+        ),
+        Effect.option,
+      )
+      if (Option.isNone(sampled)) break
+      candidates.push({ timestampPct, frame: sampled.value })
     }
 
     return {
       durationSeconds,
       thumbnailTimestampPct: selectBestVideoThumbnailCandidate(candidates),
     }
-  } catch (error) {
-    if (error instanceof VideoPreparationError) throw error
-    throw new VideoPreparationError("This video could not be read. Try exporting it again.")
-  } finally {
-    video.removeAttribute("src")
-    video.load()
-    URL.revokeObjectURL(objectUrl)
-  }
-}
+  },
+  Effect.scoped,
+  // Any other failure reads as an unreadable video.
+  Effect.catchDefect(() => Effect.fail(preparationFailed(UNREADABLE))),
+)

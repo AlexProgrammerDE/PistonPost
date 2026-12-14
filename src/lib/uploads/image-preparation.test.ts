@@ -1,4 +1,7 @@
-import { afterAll, beforeAll, describe, expect, jest, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+
+import { Effect, Fiber } from "effect"
+import { TestClock } from "effect/testing"
 
 import { prepareImageForUpload } from "./image-preparation"
 import type {
@@ -54,11 +57,9 @@ const originalWorker = globalThis.Worker
 beforeAll(() => {
   // @ts-expect-error The fake implements only the members image preparation uses.
   globalThis.Worker = FakeWorker
-  jest.useFakeTimers()
 })
 
 afterAll(() => {
-  jest.useRealTimers()
   globalThis.Worker = originalWorker
 })
 
@@ -66,27 +67,26 @@ function pngFile(name: string) {
   return new File([PNG_BYTES], name, { type: "image/png" })
 }
 
-async function settle<T>(promise: Promise<T>) {
-  return promise
-    .then((value) => ({ ok: true as const, value }))
-    .catch((error: unknown) => ({ ok: false as const, error }))
-}
-
 describe("prepareImageForUpload", () => {
   test("replaces a timed-out cleaner so later images do not wait behind it", async () => {
-    const stuck = settle(prepareImageForUpload(pngFile("stuck.png")))
-    // Let the request reach the worker before its timeout starts counting.
-    for (let turn = 0; turn < 1000 && (FakeWorker.instances[0]?.requests ?? 0) === 0; turn += 1)
-      await Promise.resolve()
-    expect(FakeWorker.instances[0]?.requests).toBe(1)
-    jest.advanceTimersByTime(90_000)
-
-    const stuckResult = await stuck
-    expect(stuckResult.ok).toBe(false)
+    const stuck = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* prepareImageForUpload(pngFile("stuck.png")).pipe(
+          Effect.flip,
+          Effect.forkChild,
+        )
+        // Let the request reach the worker before its timeout starts counting.
+        for (let turn = 0; turn < 1000 && (FakeWorker.instances[0]?.requests ?? 0) === 0; turn++)
+          yield* Effect.yieldNow
+        expect(FakeWorker.instances[0]?.requests).toBe(1)
+        yield* TestClock.adjust("90 seconds")
+        return yield* Fiber.join(fiber)
+      }).pipe(Effect.provide(TestClock.layer())),
+    )
+    expect(stuck.message).toBe("Cleaning this image took too long. Try a smaller file.")
     expect(FakeWorker.instances[0]?.terminated).toBe(true)
 
-    const next = await settle(prepareImageForUpload(pngFile("next.png")))
-    expect(next.ok).toBe(true)
-    expect(next.ok && next.value.file.name).toBe("next.png")
+    const next = await Effect.runPromise(prepareImageForUpload(pngFile("next.png")))
+    expect(next.file.name).toBe("next.png")
   })
 })

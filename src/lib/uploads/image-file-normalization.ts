@@ -1,3 +1,5 @@
+import { Effect, Schema } from "effect"
+
 import type { ImageUploadMimeType } from "./image-upload-policy"
 
 const SIGNATURE_BYTES = 512
@@ -69,16 +71,28 @@ export type ImageUploadMetadata = {
   mimeType: string
 }
 
-export async function normalizeImageUploadMetadata(file: File): Promise<ImageUploadMetadata> {
-  const bytes = new Uint8Array(await file.slice(0, SIGNATURE_BYTES).arrayBuffer())
-  const detectedMimeType = detectImageMimeType(bytes)
+/** The image file could not be read. */
+export class ImageReadError extends Schema.TaggedError<
+  ImageReadError,
+  { readonly brand: unique symbol }
+>()("ImageReadError", { cause: Schema.Unknown }) {}
+
+/** Names the file and its type after its actual bytes instead of the browser's guess. */
+export const normalizeImageUploadMetadata = Effect.fn("ImageFile.normalizeMetadata")(function* (
+  file: File,
+) {
+  const signature = yield* Effect.tryPromise({
+    try: () => file.slice(0, SIGNATURE_BYTES).arrayBuffer(),
+    catch: (cause) => ImageReadError.make({ cause }),
+  })
+  const detectedMimeType = detectImageMimeType(new Uint8Array(signature))
 
   if (!detectedMimeType) {
-    return { filename: file.name, mimeType: file.type }
+    return { filename: file.name, mimeType: file.type } satisfies ImageUploadMetadata
   }
 
   return {
     filename: filenameForMimeType(file.name, detectedMimeType),
     mimeType: detectedMimeType,
-  }
-}
+  } satisfies ImageUploadMetadata
+})

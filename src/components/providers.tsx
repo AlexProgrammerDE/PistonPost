@@ -68,7 +68,7 @@ const uploadAvatarAtom = appRuntime
       readonly file: File
       readonly queryClient: QueryClient
     }) {
-      const image = yield* attempt(() => uploadManagedAvatar(file))
+      const image = yield* uploadManagedAvatar(file)
       yield* invalidateAvatarQueries(queryClient)
       return image
     }),
@@ -79,7 +79,7 @@ const uploadAvatarAtom = appRuntime
 const deleteAvatarAtom = appRuntime
   .fn(
     Effect.fn("AuthenticationProvider.deleteAvatar")(function* (queryClient: QueryClient) {
-      yield* attempt(removeManagedAvatar)
+      yield* removeManagedAvatar
       yield* invalidateAvatarQueries(queryClient)
     }),
   )

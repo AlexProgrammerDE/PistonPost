@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { Effect } from "effect"
+
 import { createUploadItem, mediaUploadReducer, type UploadItem } from "./media-upload-state"
 
 function item(clientId: string): UploadItem {
@@ -60,10 +62,10 @@ describe("mediaUploadReducer", () => {
   })
 
   test("keeps prepared video metadata for the eventual upload", () => {
-    const video = createUploadItem(
-      new File(["video"], "clip.mp4", { type: "video/mp4" }),
-      "video",
-      { thumbnailTimestampPct: 0.7 },
+    const video = Effect.runSync(
+      createUploadItem(new File(["video"], "clip.mp4", { type: "video/mp4" }), "video", {
+        thumbnailTimestampPct: 0.7,
+      }),
     )
 
     expect(video).toMatchObject({

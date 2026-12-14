@@ -1,3 +1,7 @@
+import { Effect } from "effect"
+
+import { bindingOperation, OperationError } from "@/server/operation"
+
 import initImageSanitizer, {
   sanitize_image,
 } from "./image-sanitizer-wasm/pistonpost_image_sanitizer"
@@ -10,12 +14,18 @@ function bytesEqual(first: Uint8Array, second: Uint8Array) {
   return first.every((byte, index) => byte === second[index])
 }
 
-export async function isSanitizedImage(bytes: ArrayBuffer, mimeType: string) {
-  try {
-    await sanitizerReady
-    const input = new Uint8Array(bytes)
-    return bytesEqual(input, sanitize_image(input, mimeType))
-  } catch {
-    return false
-  }
+/** Whether the sanitizer leaves the image unchanged. A sanitizer failure counts as not sanitized. */
+export function isSanitizedImage(bytes: ArrayBuffer, mimeType: string) {
+  return bindingOperation("image-upload.sanitized", () => sanitizerReady).pipe(
+    Effect.andThen(
+      Effect.try({
+        try: () => {
+          const input = new Uint8Array(bytes)
+          return bytesEqual(input, sanitize_image(input, mimeType))
+        },
+        catch: (cause) => OperationError.make({ operation: "image-upload.sanitized", cause }),
+      }),
+    ),
+    Effect.orElseSucceed(() => false),
+  )
 }

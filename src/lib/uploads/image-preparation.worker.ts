@@ -1,5 +1,7 @@
 /// <reference lib="webworker" />
 
+import { Effect, Schema } from "effect"
+
 import {
   imagePreparationStrategy,
   imageTranscodePlan,
@@ -37,13 +39,25 @@ type PrepareImageFailure = {
 const workerScope = globalThis as unknown as DedicatedWorkerGlobalScope
 const sanitizerReady = initImageSanitizer()
 
+/** A preparation step failed. The message goes back to the page. */
+class PreparationError extends Schema.TaggedError<
+  PreparationError,
+  { readonly brand: unique symbol }
+>()("PreparationError", { message: Schema.String }) {}
+
+function failed(message: string) {
+  return PreparationError.make({ message })
+}
+
 function exactArrayBuffer(bytes: Uint8Array) {
   const copy = new Uint8Array(bytes.byteLength)
   copy.set(bytes)
   return copy.buffer
 }
 
-async function transcodeToWebp(
+const conversionFailed = () => failed("The image could not be converted.")
+
+const transcodeToWebp = Effect.fn("ImageWorker.transcodeToWebp")(function* (
   bytes: Uint8Array,
   sourceMimeType: ImageUploadMimeType,
   sourceByteSize: number,
@@ -52,40 +66,63 @@ async function transcodeToWebp(
 
   const blob = new Blob([exactArrayBuffer(bytes)], { type: sourceMimeType })
   // Bake EXIF orientation into the pixels. The WebP output has no metadata to carry it.
-  const bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" })
+  const bitmap = yield* Effect.acquireRelease(
+    Effect.tryPromise({
+      try: () => createImageBitmap(blob, { imageOrientation: "from-image" }),
+      catch: conversionFailed,
+    }),
+    (opened) =>
+      Effect.sync(() => {
+        opened.close()
+      }),
+  )
+  const plan = imageTranscodePlan({
+    mimeType: sourceMimeType,
+    byteSize: sourceByteSize,
+    width: bitmap.width,
+    height: bitmap.height,
+  })
+  if (!plan) return null
 
-  try {
-    const plan = imageTranscodePlan({
-      mimeType: sourceMimeType,
-      byteSize: sourceByteSize,
-      width: bitmap.width,
-      height: bitmap.height,
+  const canvas = new OffscreenCanvas(plan.width, plan.height)
+  const context = canvas.getContext("2d", { alpha: true })
+  if (!context) return yield* failed("Canvas rendering is unavailable.")
+  context.drawImage(bitmap, 0, 0, plan.width, plan.height)
+  const output = yield* Effect.tryPromise({
+    try: () => canvas.convertToBlob({ type: "image/webp", quality: 0.88 }),
+    catch: conversionFailed,
+  })
+
+  if (
+    !shouldUseImageTranscode({
+      sourceByteSize: bytes.byteLength,
+      transcodedByteSize: output.size,
+      required: plan.required,
     })
-    if (!plan) return null
-
-    const canvas = new OffscreenCanvas(plan.width, plan.height)
-    const context = canvas.getContext("2d", { alpha: true })
-    if (!context) throw new Error("Canvas rendering is unavailable.")
-    context.drawImage(bitmap, 0, 0, plan.width, plan.height)
-    const output = await canvas.convertToBlob({ type: "image/webp", quality: 0.88 })
-
-    if (
-      !shouldUseImageTranscode({
-        sourceByteSize: bytes.byteLength,
-        transcodedByteSize: output.size,
-        required: plan.required,
-      })
-    ) {
-      return null
-    }
-
-    return new Uint8Array(await output.arrayBuffer())
-  } finally {
-    bitmap.close()
+  ) {
+    return null
   }
+
+  const converted = yield* Effect.tryPromise({
+    try: () => output.arrayBuffer(),
+    catch: conversionFailed,
+  })
+  return new Uint8Array(converted)
+}, Effect.scoped)
+
+/** Converts to WebP when that helps. A failed conversion gives null. */
+function tryTranscodeToWebp(
+  bytes: Uint8Array,
+  sourceMimeType: ImageUploadMimeType,
+  sourceByteSize: number,
+) {
+  return transcodeToWebp(bytes, sourceMimeType, sourceByteSize).pipe(
+    Effect.catchDefect(() => Effect.succeed(null)),
+    Effect.orElseSucceed(() => null),
+  )
 }
 
-async function prepareImage(request: PrepareImageRequest): Promise<PrepareImageSuccess> {
+const prepareImage = Effect.fn("ImageWorker.prepare")(function* (request: PrepareImageRequest) {
   const input = new Uint8Array(request.bytes)
   const strategy = imagePreparationStrategy(
     request.mimeType,
@@ -93,16 +130,12 @@ async function prepareImage(request: PrepareImageRequest): Promise<PrepareImageS
   )
 
   if (strategy === "too-large") {
-    throw new Error("The image must be no larger than 80 megapixels.")
+    return yield* failed("The image must be no larger than 80 megapixels.")
   }
   if (strategy === "transcode") {
-    const transcoded = await transcodeToWebp(
-      input,
-      request.mimeType,
-      request.bytes.byteLength,
-    ).catch(() => null)
+    const transcoded = yield* tryTranscodeToWebp(input, request.mimeType, request.bytes.byteLength)
     if (!transcoded) {
-      throw new Error(
+      return yield* failed(
         request.mimeType === "image/avif"
           ? "This browser could not convert the AVIF image."
           : "This browser could not convert the large JPEG image.",
@@ -113,16 +146,22 @@ async function prepareImage(request: PrepareImageRequest): Promise<PrepareImageS
       id: request.id,
       bytes: exactArrayBuffer(transcoded),
       mimeType: "image/webp",
-    }
+    } satisfies PrepareImageSuccess
   }
 
-  await sanitizerReady
-  const sanitized = sanitize_image(input, request.mimeType)
-  const transcoded = await transcodeToWebp(
+  yield* Effect.tryPromise({
+    try: () => sanitizerReady,
+    catch: () => failed("Image preparation failed."),
+  })
+  const sanitized = yield* Effect.try({
+    try: () => sanitize_image(input, request.mimeType),
+    catch: (error) => failed(error instanceof Error ? error.message : "Image preparation failed."),
+  })
+  const transcoded = yield* tryTranscodeToWebp(
     sanitized,
     request.mimeType,
     request.bytes.byteLength,
-  ).catch(() => null)
+  )
   const output = transcoded ?? sanitized
 
   return {
@@ -130,27 +169,28 @@ async function prepareImage(request: PrepareImageRequest): Promise<PrepareImageS
     id: request.id,
     bytes: exactArrayBuffer(output),
     mimeType: transcoded ? "image/webp" : request.mimeType,
-  }
-}
+  } satisfies PrepareImageSuccess
+})
 
-async function respond(request: PrepareImageRequest) {
-  try {
-    const response = await prepareImage(request)
-    workerScope.postMessage(response, [response.bytes])
-  } catch (error: unknown) {
-    const response: PrepareImageFailure = {
-      type: "failed",
-      id: request.id,
-      message: error instanceof Error ? error.message : "Image preparation failed.",
-    }
-    // WorkerGlobalScope.postMessage has no target origin because it cannot navigate.
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin
-    workerScope.postMessage(response)
-  }
-}
+/** Prepares one image and posts the result or the failure back to the page. */
+const respond = (request: PrepareImageRequest) =>
+  prepareImage(request).pipe(
+    Effect.match({
+      onSuccess: (response) => {
+        workerScope.postMessage(response, [response.bytes])
+      },
+      onFailure: ({ message }) => {
+        const response: PrepareImageFailure = { type: "failed", id: request.id, message }
+        // WorkerGlobalScope.postMessage has no target origin because it cannot navigate.
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        workerScope.postMessage(response)
+      },
+    }),
+  )
 
+// The worker entry point: each request runs as one Effect.
 workerScope.addEventListener("message", (event: MessageEvent<PrepareImageRequest>) => {
-  void respond(event.data)
+  Effect.runFork(respond(event.data))
 })
 
 export type ImagePreparationWorkerResponse = PrepareImageSuccess | PrepareImageFailure

@@ -1,8 +1,9 @@
+import { Effect } from "effect"
 import { DetailedError, Upload } from "tus-js-client"
 
-import { UploadClientError } from "./image-upload-client"
+import { sendWithProgress, uploadClientError } from "./image-upload-client"
 
-export { UploadClientError, uploadImage } from "./image-upload-client"
+export { cancelOnAbort, UploadClientError, uploadImage } from "./image-upload-client"
 
 export type VideoUploadProtocol = "multipart" | "tus"
 
@@ -15,46 +16,35 @@ function rejectedUploadMessage(status: number) {
   return "The video upload was rejected. Try again."
 }
 
+const INTERRUPTED = "The video upload was interrupted. Try again."
+
+/**
+ * Uploads a video to Stream. Interrupting the effect cancels the upload, and a tus upload also asks
+ * Stream to delete the partial upload.
+ */
 export function uploadVideo(
   uploadUrl: string,
   protocol: VideoUploadProtocol,
   file: File,
   onProgress: (percentage: number) => void,
-  signal?: AbortSignal,
 ) {
   if (protocol === "multipart") {
-    // oxlint-disable-next-line effecttsgo/new-promise -- adapts XMLHttpRequest events, which report upload progress that fetch cannot.
-    return new Promise<void>((resolve, reject) => {
-      const request = new XMLHttpRequest()
-      const form = new FormData()
-      form.append("file", file, file.name)
-      request.open("POST", uploadUrl)
-      request.upload.addEventListener("progress", (event) => {
-        if (event.lengthComputable) onProgress((event.loaded / event.total) * 100)
-      })
-      request.addEventListener("load", () => {
-        if (request.status >= 200 && request.status < 300) resolve()
-        else reject(new UploadClientError(rejectedUploadMessage(request.status)))
-      })
-      request.addEventListener("error", () => {
-        reject(new UploadClientError("The video upload was interrupted. Try again."))
-      })
-      request.addEventListener("abort", () => {
-        reject(new UploadClientError("The video upload was cancelled."))
-      })
-      signal?.addEventListener(
-        "abort",
-        () => {
-          request.abort()
-        },
-        { once: true },
-      )
-      request.send(form)
-    })
+    return sendWithProgress(
+      (request) => {
+        const form = new FormData()
+        form.append("file", file, file.name)
+        request.open("POST", uploadUrl)
+        return form
+      },
+      {
+        onProgress,
+        rejected: (request) => uploadClientError(rejectedUploadMessage(request.status)),
+        interrupted: INTERRUPTED,
+      },
+    )
   }
 
-  // oxlint-disable-next-line effecttsgo/new-promise -- adapts the tus upload callbacks.
-  return new Promise<void>((resolve, reject) => {
+  return Effect.callback<undefined, ReturnType<typeof uploadClientError>>((resume) => {
     const upload = new Upload(file, {
       uploadUrl,
       chunkSize: 50 * 1024 * 1024,
@@ -65,32 +55,24 @@ export function uploadVideo(
       onError: (error) => {
         const status =
           error instanceof DetailedError ? (error.originalResponse?.getStatus() ?? null) : null
-        reject(
-          status === null
-            ? new UploadClientError("The video upload was interrupted. Try again.")
-            : new UploadClientError(rejectedUploadMessage(status)),
+        resume(
+          Effect.fail(
+            uploadClientError(status === null ? INTERRUPTED : rejectedUploadMessage(status)),
+          ),
         )
       },
       onProgress: (uploaded, total) => {
         onProgress(total > 0 ? (uploaded / total) * 100 : 0)
       },
       onSuccess: () => {
-        resolve()
+        resume(Effect.undefined)
       },
     })
-    signal?.addEventListener(
-      "abort",
-      () => {
-        // Cancellation still rejects when Stream fails to delete the partial upload.
-        void upload
-          .abort(true)
-          .catch(() => undefined)
-          .finally(() => {
-            reject(new UploadClientError("The video upload was cancelled."))
-          })
-      },
-      { once: true },
-    )
     upload.start()
+    // A failed delete of the partial upload does not stop the cancellation.
+    return Effect.tryPromise({
+      try: () => upload.abort(true),
+      catch: () => uploadClientError(INTERRUPTED),
+    }).pipe(Effect.ignore)
   })
 }

@@ -1,4 +1,6 @@
-import { Number } from "effect"
+import { Effect, Number } from "effect"
+
+import { randomUuid } from "@/lib/server-uuid"
 
 export type UploadKind = "image" | "video"
 
@@ -104,13 +106,14 @@ export function mediaUploadReducer(items: UploadItem[], action: UploadAction): U
   return exhaustiveAction
 }
 
+/** A queued upload for a chosen file, with a fresh client id and an image preview. */
 export function createUploadItem(
   file: File,
   kind: UploadKind,
   metadata: { filename?: string; mimeType?: string; thumbnailTimestampPct?: number } = {},
-): UploadItem {
-  return {
-    clientId: crypto.randomUUID(),
+): Effect.Effect<UploadItem> {
+  return Effect.map(randomUuid, (clientId) => ({
+    clientId,
     file,
     filename: metadata.filename ?? file.name,
     mimeType: metadata.mimeType ?? file.type,
@@ -120,9 +123,9 @@ export function createUploadItem(
     altText: "",
     progress: 0,
     thumbnailTimestampPct: metadata.thumbnailTimestampPct ?? null,
-    status: "queued",
+    status: "queued" as const,
     error: null,
-  }
+  }))
 }
 
 export function releaseUploadPreviews(items: UploadItem[]) {

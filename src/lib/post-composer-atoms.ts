@@ -11,7 +11,7 @@ import { ownedMediaStatusQueryOptions } from "@/lib/queries/media"
 import { markPostFeedsStale } from "@/lib/queries/posts"
 import { userFacingServerMessage } from "@/lib/server-function-error"
 import { HUMAN_VERIFICATION_ERROR_MESSAGE } from "@/lib/turnstile"
-import { ImagePreparationError, prepareImageForUpload } from "@/lib/uploads/image-preparation"
+import { prepareImageForUpload } from "@/lib/uploads/image-preparation"
 import {
   IMAGE_UPLOAD_MIME_TYPES,
   createImageUploadBatches,
@@ -22,12 +22,14 @@ import {
   type UploadAction,
   type UploadItem,
 } from "@/lib/uploads/media-upload-state"
-import { UploadClientError, uploadImage, uploadVideo } from "@/lib/uploads/upload-client"
-import { waitForVideoProcessing } from "@/lib/uploads/video-processing"
 import {
-  prepareVideoForUpload,
-  VideoPreparationError,
-} from "@/lib/uploads/video-thumbnail-selection"
+  cancelOnAbort,
+  UploadClientError,
+  uploadImage,
+  uploadVideo,
+} from "@/lib/uploads/upload-client"
+import { waitForVideoProcessing } from "@/lib/uploads/video-processing"
+import { prepareVideoForUpload } from "@/lib/uploads/video-thumbnail-selection"
 import { MAX_VIDEO_UPLOAD_BYTES } from "@/lib/uploads/video-upload-policy"
 import { DEFAULT_VIDEO_THUMBNAIL_TIMESTAMP_PCT } from "@/lib/video-thumbnail"
 import {
@@ -75,6 +77,8 @@ const composerMessages = new Set([
   HUMAN_VERIFICATION_ERROR_MESSAGE,
 ])
 
+const isUploadClientError = Schema.is(UploadClientError)
+
 /** The message the composer shows for a failed post or upload. */
 function readableComposerError(error: unknown) {
   if (error instanceof Schema.SchemaError)
@@ -82,7 +86,7 @@ function readableComposerError(error: unknown) {
       SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues[0]?.message ??
       "Check the post details."
     )
-  if (error instanceof UploadClientError) return error.message
+  if (isUploadClientError(error)) return error.message
   const serverMessage = userFacingServerMessage(error)
   if (serverMessage) return serverMessage
   if (error instanceof Error && composerMessages.has(error.message)) return error.message
@@ -199,7 +203,7 @@ const uploadImages = Effect.fn("PostComposer.uploadImages")(function* (
       page.media.dispatch({ type: "uploading", clientId: item.clientId, assetId: intent.assetId })
       // Uploads are ordered to preserve media order without D1 writer races.
       yield* trackedUpload(page, item, (signal) =>
-        attempt(() =>
+        cancelOnAbort(
           uploadImage(
             intent.uploadUrl,
             item.file,
@@ -207,9 +211,10 @@ const uploadImages = Effect.fn("PostComposer.uploadImages")(function* (
             (progress) => {
               page.media.dispatch({ type: "progress", clientId: item.clientId, progress })
             },
-            signal,
           ),
-        ),
+          signal,
+          "The image upload was cancelled.",
+        ).pipe(Effect.mapError((cause) => ComposerError.make({ cause }))),
       )
     }
   }
@@ -237,30 +242,28 @@ const uploadPostVideo = Effect.fn("PostComposer.uploadVideo")(function* (
   page.setMediaId(intent.assetId)
   page.media.dispatch({ type: "uploading", clientId: item.clientId, assetId: intent.assetId })
   return yield* trackedUpload(page, item, (signal) =>
-    Effect.gen(function* () {
-      yield* attempt(() =>
-        uploadVideo(
-          intent.uploadUrl,
-          intent.uploadProtocol,
-          item.file,
-          (progress) => {
-            page.media.dispatch({ type: "progress", clientId: item.clientId, progress })
-          },
-          signal,
-        ),
-      )
-      page.media.dispatch({ type: "processing", clientId: item.clientId })
-      // The same signal stays registered, so canceling during processing stops the wait.
-      yield* attempt(() =>
-        waitForVideoProcessing(
-          () =>
-            page.queryClient
-              .query(ownedMediaStatusQueryOptions([intent.assetId]))
-              .then(([asset]) => asset),
-          signal,
-        ),
-      )
-    }),
+    cancelOnAbort(
+      Effect.gen(function* () {
+        yield* uploadVideo(intent.uploadUrl, intent.uploadProtocol, item.file, (progress) => {
+          page.media.dispatch({ type: "progress", clientId: item.clientId, progress })
+        })
+        page.media.dispatch({ type: "processing", clientId: item.clientId })
+        // The same signal stays registered, so canceling during processing stops the wait.
+        yield* waitForVideoProcessing(
+          Effect.tryPromise({
+            try: () => page.queryClient.query(ownedMediaStatusQueryOptions([intent.assetId])),
+            catch: (cause) => ComposerError.make({ cause }),
+          }).pipe(Effect.map(([asset]) => asset)),
+        )
+      }),
+      signal,
+      "The video upload was cancelled.",
+    ).pipe(
+      Effect.catchTags({
+        UploadClientError: (cause) => Effect.fail(ComposerError.make({ cause })),
+        VideoProcessingError: (cause) => Effect.fail(ComposerError.make({ cause })),
+      }),
+    ),
   )
 })
 
@@ -366,15 +369,6 @@ const publish = Effect.fn("PostComposer.publish")(function* ({
  */
 export const publishPostAtom = appRuntime.fn(publish).pipe(Atom.keepAlive)
 
-class MediaPreparationError extends Schema.TaggedError<
-  MediaPreparationError,
-  { readonly brand: unique symbol }
->()("MediaPreparationError", { cause: Schema.Unknown }) {}
-
-function prepare<A>(run: () => Promise<A>) {
-  return Effect.tryPromise({ try: run, catch: (cause) => MediaPreparationError.make({ cause }) })
-}
-
 const selectVideo = Effect.fn("PostComposer.selectVideo")(function* (
   media: ComposerMedia,
   selected: File[],
@@ -390,28 +384,25 @@ const selectVideo = Effect.fn("PostComposer.selectVideo")(function* (
 
   const preparationGeneration = ++media.generation.current
   media.setIsInspectingVideo(true)
-  yield* prepare(() => prepareVideoForUpload(video)).pipe(
-    Effect.match({
-      onSuccess: (prepared) => {
-        if (media.generation.current !== preparationGeneration) return
-        media.dispatch({
-          type: "add",
-          items: [
-            createUploadItem(video, "video", {
-              thumbnailTimestampPct: prepared.thumbnailTimestampPct,
-            }),
-          ],
-        })
-      },
-      onFailure: ({ cause }) => {
-        toast.error(`Couldn’t add ${video.name}`, {
-          description:
-            cause instanceof VideoPreparationError
-              ? cause.message
-              : "This video could not be read. Try exporting it again.",
-        })
-      },
-    }),
+  yield* prepareVideoForUpload(video).pipe(
+    Effect.flatMap((prepared) =>
+      media.generation.current === preparationGeneration
+        ? createUploadItem(video, "video", {
+            thumbnailTimestampPct: prepared.thumbnailTimestampPct,
+          }).pipe(
+            Effect.tap((item) =>
+              Effect.sync(() => {
+                media.dispatch({ type: "add", items: [item] })
+              }),
+            ),
+          )
+        : Effect.void,
+    ),
+    Effect.catchTag("VideoPreparationError", ({ message }) =>
+      Effect.sync(() => {
+        toast.error(`Couldn’t add ${video.name}`, { description: message })
+      }),
+    ),
     Effect.ensuring(
       Effect.sync(() => {
         if (media.generation.current === preparationGeneration) media.setIsInspectingVideo(false)
@@ -420,6 +411,11 @@ const selectVideo = Effect.fn("PostComposer.selectVideo")(function* (
   )
   return 0
 })
+
+function failedImage(file: File, description: string) {
+  toast.error(`Couldn’t prepare ${file.name}`, { description })
+  return null
+}
 
 const selectImages = Effect.fn("PostComposer.selectImages")(function* (
   media: ComposerMedia,
@@ -430,18 +426,14 @@ const selectImages = Effect.fn("PostComposer.selectImages")(function* (
   const prepared = []
   for (const file of selected) {
     // Preparation stays ordered to cap peak browser memory for large image dumps.
-    const image = yield* prepare(() => prepareImageForUpload(file)).pipe(
-      Effect.catchTag("MediaPreparationError", ({ cause }) =>
-        Effect.sync(() => {
-          toast.error(`Couldn’t prepare ${file.name}`, {
-            description:
-              cause instanceof ImagePreparationError
-                ? cause.message
-                : "This image could not be cleaned safely. Try exporting it again.",
-          })
-          return null
-        }),
-      ),
+    const image = yield* prepareImageForUpload(file).pipe(
+      Effect.catchTags({
+        ImagePreparationError: ({ message }) => Effect.sync(() => failedImage(file, message)),
+        ImageReadError: () =>
+          Effect.sync(() =>
+            failedImage(file, "This image could not be cleaned safely. Try exporting it again."),
+          ),
+      }),
       Effect.ensuring(
         Effect.sync(() => {
           media.setPreparingImageCount((count) => Math.max(0, count - 1))
@@ -451,10 +443,12 @@ const selectImages = Effect.fn("PostComposer.selectImages")(function* (
     if (image) prepared.push(image)
   }
   if (media.generation.current !== preparationGeneration) return 0
-  media.dispatch({
-    type: "add",
-    items: prepared.map(({ file, metadata }) => createUploadItem(file, "image", metadata)),
-  })
+  const items = yield* Effect.forEach(
+    prepared,
+    ({ file, metadata }) => createUploadItem(file, "image", metadata),
+    { concurrency: "unbounded" },
+  )
+  media.dispatch({ type: "add", items })
   return prepared.length
 })
 

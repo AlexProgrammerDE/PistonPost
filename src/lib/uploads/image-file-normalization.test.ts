@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test"
 
-import { normalizeImageUploadMetadata } from "./image-file-normalization"
+import { Effect } from "effect"
+
+import { normalizeImageUploadMetadata as normalize } from "./image-file-normalization"
+
+const normalizeImageUploadMetadata = (file: File) => Effect.runPromise(normalize(file))
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 

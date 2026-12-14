@@ -6,7 +6,11 @@ import { toast } from "sonner"
 import { appRuntime } from "@/lib/atom-runtime"
 import { refreshAfterPostChange } from "@/lib/queries/posts"
 import { ServerFunctionClientError } from "@/lib/server-function-error"
-import { uploadPostEditImages, type EditablePostImage } from "@/lib/uploads/post-edit-images"
+import {
+  PostEditImagesError,
+  uploadPostEditImages,
+  type EditablePostImage,
+} from "@/lib/uploads/post-edit-images"
 import { UploadClientError } from "@/lib/uploads/upload-client"
 import type { getOwnedPostForEditing } from "@/server/composer"
 import { deletePost, updatePost } from "@/server/composer"
@@ -30,8 +34,12 @@ function attempt<A>(run: () => Promise<A>) {
   return Effect.tryPromise({ try: run, catch: (cause) => PostEditError.make({ cause }) })
 }
 
-function saveErrorMessage(cause: unknown) {
-  return cause instanceof ServerFunctionClientError || cause instanceof UploadClientError
+const isPostEditImagesError = Schema.is(PostEditImagesError)
+const isUploadClientError = Schema.is(UploadClientError)
+
+function saveErrorMessage(error: unknown): string {
+  const cause = isPostEditImagesError(error) ? error.cause : error
+  return cause instanceof ServerFunctionClientError || isUploadClientError(cause)
     ? cause.message
     : "The post could not be updated. Reload the page and try again."
 }
@@ -74,14 +82,12 @@ const savePost = Effect.fn("PostEdit.save")(function* ({
   yield* Effect.gen(function* () {
     const images =
       post.type === "images"
-        ? yield* attempt(() =>
-            uploadPostEditImages(post.id, values.images, {
-              onReady: onImageReady,
-              onProgress: (filename, progress) => {
-                setUploadProgress({ filename, progress })
-              },
-            }),
-          )
+        ? yield* uploadPostEditImages(post.id, values.images, {
+            onReady: onImageReady,
+            onProgress: (filename, progress) => {
+              setUploadProgress({ filename, progress })
+            },
+          }).pipe(Effect.mapError((cause) => PostEditError.make({ cause })))
         : undefined
     yield* attempt(() =>
       updatePost({

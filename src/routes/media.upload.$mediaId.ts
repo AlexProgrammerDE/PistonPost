@@ -165,9 +165,7 @@ const uploadImage = Effect.fn("Route.uploadImage")(function* ({
           }
         }
         const format = info.format
-        const sanitized = yield* bindingOperation("image-upload.sanitized", () =>
-          isSanitizedImage(body, format),
-        )
+        const sanitized = yield* isSanitizedImage(body, format)
         if (!sanitized) return yield* rejectUpload("Image metadata was not sanitized")
 
         const digest = yield* bindingOperation("image-upload.digest", () =>
@@ -199,9 +197,9 @@ const uploadImage = Effect.fn("Route.uploadImage")(function* ({
         // since image backgrounds remain visible after loading.
         const placeholderColor =
           asset.kind === "image" && format === "image/jpeg"
-            ? yield* bindingOperation("image-upload.placeholder", () =>
-                createImagePlaceholder(context.env.IMAGES, body),
-              ).pipe(Effect.orElseSucceed(() => null))
+            ? yield* createImagePlaceholder(context.env.IMAGES, body).pipe(
+                Effect.orElseSucceed(() => null),
+              )
             : null
 
         const finalized = {

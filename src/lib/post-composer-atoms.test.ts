@@ -14,6 +14,7 @@ import {
   type ComposerPage,
 } from "@/lib/post-composer-atoms"
 import { HUMAN_VERIFICATION_ERROR_MESSAGE } from "@/lib/turnstile"
+import * as imageFileNormalization from "@/lib/uploads/image-file-normalization"
 import * as imagePreparation from "@/lib/uploads/image-preparation"
 import * as imageUploadClient from "@/lib/uploads/image-upload-client"
 import {
@@ -76,7 +77,9 @@ const imageValues = {
 }
 
 function imageItem() {
-  return createUploadItem(new File(["cat"], "cat.png", { type: "image/png" }), "image")
+  return Effect.runSync(
+    createUploadItem(new File(["cat"], "cat.png", { type: "image/png" }), "image"),
+  )
 }
 
 describe("post composer atoms", () => {
@@ -118,7 +121,9 @@ describe("post composer atoms", () => {
     createImageUploadIntents.mockResolvedValue([
       { assetId: "asset-1", uploadUrl: "https://upload.test/1" },
     ] as never)
-    uploadImage.mockRejectedValue(new imageUploadClient.UploadClientError("The upload failed."))
+    uploadImage.mockReturnValue(
+      Effect.fail(imageUploadClient.UploadClientError.make({ message: "The upload failed." })),
+    )
 
     const registry = AtomRegistry.make()
     registry.mount(publishPostAtom)
@@ -178,7 +183,7 @@ describe("post composer atoms", () => {
     prepareImageForUpload.mockImplementation(() => {
       // The author clears the post while the image is being cleaned.
       media.generation.current += 1
-      return Promise.resolve({ file, metadata: { filename: "cat.png", mimeType: "image/png" } })
+      return Effect.succeed({ file, metadata: { filename: "cat.png", mimeType: "image/png" } })
     })
     const registry = AtomRegistry.make()
     registry.mount(selectComposerFilesAtom)
@@ -193,7 +198,9 @@ describe("post composer atoms", () => {
   })
 
   test("keeps a share on the device when its images could not be prepared", async () => {
-    prepareImageForUpload.mockRejectedValue(new Error("broken"))
+    prepareImageForUpload.mockReturnValue(
+      Effect.fail(imageFileNormalization.ImageReadError.make({ cause: "broken" })),
+    )
     const media = testMedia()
     const startFrom = mock(() => undefined)
     const registry = AtomRegistry.make()

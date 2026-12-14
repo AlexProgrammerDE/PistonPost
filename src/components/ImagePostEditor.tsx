@@ -15,7 +15,7 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { useAtomSet } from "@effect/atom-react"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { GripVertical, Trash2, Upload } from "lucide-react"
 import { useEffect, useId, useRef, type CSSProperties } from "react"
 import { toast } from "sonner"
@@ -44,7 +44,7 @@ import {
 import { MAX_IMAGES_PER_POST } from "@/domain/validation"
 import { appRuntime } from "@/lib/atom-runtime"
 import { randomUuid } from "@/lib/server-uuid"
-import { ImagePreparationError, prepareImageForUpload } from "@/lib/uploads/image-preparation"
+import { prepareImageForUpload } from "@/lib/uploads/image-preparation"
 import { IMAGE_UPLOAD_ACCEPT, MAX_IMAGE_UPLOAD_BYTES } from "@/lib/uploads/image-upload-policy"
 import type { EditablePostImage } from "@/lib/uploads/post-edit-images"
 import { cn } from "@/lib/utils"
@@ -55,28 +55,21 @@ function fileRejectionMessage(message: string) {
     : "Images must be JPG, PNG, GIF, WebP, or AVIF files no larger than 15 MB."
 }
 
-class ImagePreparationFailed extends Schema.TaggedError<
-  ImagePreparationFailed,
-  { readonly brand: unique symbol }
->()("ImagePreparationFailed", { cause: Schema.Unknown }) {}
+function preparationFailed(file: File, description: string) {
+  toast.error(`Couldn’t add ${file.name}`, { description })
+  return null
+}
 
 /** Cleans one image for upload. A failure names the file in a toast and gives null. */
 const prepareImage = Effect.fn("ImagePostEditor.prepareImage")(function* (file: File) {
-  return yield* Effect.tryPromise({
-    try: () => prepareImageForUpload(file),
-    catch: (cause) => ImagePreparationFailed.make({ cause }),
-  }).pipe(
-    Effect.catchTag("ImagePreparationFailed", ({ cause }) =>
-      Effect.sync(() => {
-        toast.error(`Couldn’t add ${file.name}`, {
-          description:
-            cause instanceof ImagePreparationError
-              ? cause.message
-              : "This image could not be cleaned. Try exporting it again.",
-        })
-        return null
-      }),
-    ),
+  return yield* prepareImageForUpload(file).pipe(
+    Effect.catchTags({
+      ImagePreparationError: ({ message }) => Effect.sync(() => preparationFailed(file, message)),
+      ImageReadError: () =>
+        Effect.sync(() =>
+          preparationFailed(file, "This image could not be cleaned. Try exporting it again."),
+        ),
+    }),
   )
 })
 

@@ -767,6 +767,14 @@
         "src/lib/social-card-fonts.ts",
         "src/lib/social-panel-atoms.ts",
         "src/lib/turnstile-challenge-atom.ts",
+        "src/lib/uploads/avatar-upload.ts",
+        "src/lib/uploads/image-file-normalization.ts",
+        "src/lib/uploads/image-preparation.ts",
+        "src/lib/uploads/image-preparation.worker.ts",
+        "src/lib/uploads/image-upload-client.ts",
+        "src/lib/uploads/post-edit-images.ts",
+        "src/lib/uploads/video-processing.ts",
+        "src/lib/uploads/video-thumbnail-selection.ts",
         "src/push/transport.ts",
         "src/routes/media.upload.$mediaId.ts",
         "src/server/account-deletion-steps.ts",
@@ -868,11 +876,6 @@
       }
     },
     {
-      // This module adapts IndexedDB request and transaction events to Promises.
-      "files": ["src/lib/pwa/local-store.ts"],
-      "rules": { "effecttsgo/new-promise": "off" }
-    },
-    {
       // Tests and their fixtures build plain Promises to drive Promise-based APIs.
       "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.testing.ts", "tests/**"],
       "rules": { "effecttsgo/new-promise": "off" }
@@ -883,14 +886,6 @@
         "src/components/**/*.tsx",
         "src/hooks/**",
         "src/lib/clock-store.ts",
-        "src/lib/pwa/local-store.ts",
-        "src/lib/pwa/native-share.ts",
-        "src/lib/pwa/push-sw.ts",
-        "src/lib/pwa/registration.ts",
-        "src/lib/pwa/push-sw.ts",
-        "src/lib/uploads/image-preparation.ts",
-        "src/lib/uploads/video-processing.ts",
-        "src/lib/uploads/video-thumbnail-selection.ts",
         "src/routes/admin.$section.tsx"
       ],
       "rules": {

@@ -1,4 +1,12 @@
-import { normalizeImageUploadMetadata, type ImageUploadMetadata } from "./image-file-normalization"
+import { Effect, Schema, Semaphore } from "effect"
+
+import { randomUuid } from "@/lib/server-uuid"
+
+import {
+  ImageReadError,
+  normalizeImageUploadMetadata,
+  type ImageUploadMetadata,
+} from "./image-file-normalization"
 import type {
   ImagePreparationWorkerResponse,
   PrepareImageRequest,
@@ -9,40 +17,38 @@ import {
   type ImageUploadMimeType,
 } from "./image-upload-policy"
 
-const IMAGE_PREPARATION_TIMEOUT_MS = 90_000
-
-type PendingPreparation = {
-  resolve: (response: ImagePreparationWorkerResponse) => void
-  reject: (error: Error) => void
-  timeout: ReturnType<typeof setTimeout>
-}
+const IMAGE_PREPARATION_TIMEOUT = "90 seconds"
 
 export type PreparedImageUpload = {
   file: File
   metadata: ImageUploadMetadata & { mimeType: ImageUploadMimeType }
 }
 
-// oxlint-disable-next-line effecttsgo/extends-native-error -- This error crosses a browser Promise boundary outside Effect.
-export class ImagePreparationError extends Error {
-  override name = "ImagePreparationError"
+/** The image could not be prepared. The message tells the author what to do. */
+export class ImagePreparationError extends Schema.TaggedError<
+  ImagePreparationError,
+  { readonly brand: unique symbol }
+>()("ImagePreparationError", { message: Schema.String }) {}
+
+function preparationFailed(message: string) {
+  return ImagePreparationError.make({ message })
 }
+
+type PendingPreparation = (
+  response: Effect.Effect<ImagePreparationWorkerResponse, ImagePreparationError>,
+) => void
 
 let imagePreparationWorker: Worker | null = null
 const pendingPreparations = new Map<string, PendingPreparation>()
-let preparationQueue = Promise.resolve()
+// Preparation runs one image at a time to cap peak memory.
+const preparationQueue = Semaphore.makeUnsafe(1)
 
-function rejectPendingPreparations(error: Error) {
-  for (const pending of pendingPreparations.values()) {
-    clearTimeout(pending.timeout)
-    pending.reject(error)
-  }
-  pendingPreparations.clear()
-}
-
-function discardWorker(worker: Worker, error: Error) {
+function discardWorker(worker: Worker, error: ImagePreparationError) {
   worker.terminate()
   if (imagePreparationWorker === worker) imagePreparationWorker = null
-  rejectPendingPreparations(error)
+  const failed = Effect.fail(error)
+  for (const resume of pendingPreparations.values()) resume(failed)
+  pendingPreparations.clear()
 }
 
 function getImagePreparationWorker() {
@@ -53,68 +59,70 @@ function getImagePreparationWorker() {
     name: "pistonpost-image-preparation",
   })
   worker.addEventListener("message", (event: MessageEvent<ImagePreparationWorkerResponse>) => {
-    const pending = pendingPreparations.get(event.data.id)
-    if (!pending) return
-    clearTimeout(pending.timeout)
+    const resume = pendingPreparations.get(event.data.id)
+    if (!resume) return
     pendingPreparations.delete(event.data.id)
-    pending.resolve(event.data)
+    resume(Effect.succeed(event.data))
   })
   worker.addEventListener("error", () => {
-    discardWorker(
-      worker,
-      new ImagePreparationError("The image cleaner stopped unexpectedly. Try again."),
-    )
+    discardWorker(worker, preparationFailed("The image cleaner stopped unexpectedly. Try again."))
   })
   imagePreparationWorker = worker
   return worker
 }
 
-function runPreparation(
+/** Sends the bytes to the image cleaner worker and waits for its answer. */
+const runPreparation = Effect.fn("ImagePreparation.run")(function* (
   bytes: ArrayBuffer,
   mimeType: ImageUploadMimeType,
-): Promise<ImagePreparationWorkerResponse> {
-  const id = crypto.randomUUID()
+) {
+  const id = yield* randomUuid
   const worker = getImagePreparationWorker()
-
-  // oxlint-disable-next-line effecttsgo/new-promise -- resolved by the worker message handler through pendingPreparations.
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      // The worker is still busy with this image, so later images would queue behind it.
-      discardWorker(
-        worker,
-        new ImagePreparationError("Cleaning this image took too long. Try a smaller file."),
-      )
-    }, IMAGE_PREPARATION_TIMEOUT_MS)
-    pendingPreparations.set(id, { resolve, reject, timeout })
+  return yield* Effect.callback<ImagePreparationWorkerResponse, ImagePreparationError>((resume) => {
+    pendingPreparations.set(id, resume)
     const request: PrepareImageRequest = { type: "prepare", id, bytes, mimeType }
     worker.postMessage(request, [bytes])
-  })
-}
+    return Effect.sync(() => {
+      pendingPreparations.delete(id)
+    })
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: IMAGE_PREPARATION_TIMEOUT,
+      orElse: () => {
+        // The worker is still busy with this image, so later images would queue behind it.
+        const error = preparationFailed("Cleaning this image took too long. Try a smaller file.")
+        return Effect.sync(() => {
+          discardWorker(worker, error)
+        }).pipe(Effect.andThen(Effect.fail(error)))
+      },
+    }),
+  )
+})
 
-function enqueuePreparation<T>(task: () => Promise<T>) {
-  // The queue never rejects, so each task starts after the previous one settles.
-  const result = preparationQueue.then(task)
-  preparationQueue = result.then(() => undefined).catch(() => undefined)
-  return result
-}
-
-export async function prepareImageForUpload(file: File): Promise<PreparedImageUpload> {
+/**
+ * Cleans an image in a worker and checks the result. Expected problems fail with
+ * ImagePreparationError, whose message tells the author what to do. A file the browser cannot read
+ * fails with ImageReadError.
+ */
+export const prepareImageForUpload = Effect.fn("ImagePreparation.prepare")(function* (file: File) {
   if (file.size === 0 || file.size > MAX_IMAGE_UPLOAD_BYTES) {
-    throw new ImagePreparationError("The image must be no larger than 15 MB.")
+    return yield* preparationFailed("The image must be no larger than 15 MB.")
   }
 
-  const sourceMetadata = await normalizeImageUploadMetadata(file)
+  const sourceMetadata = yield* normalizeImageUploadMetadata(file)
   const sourceMimeType = sourceMetadata.mimeType
   if (!isImageUploadMimeType(sourceMimeType)) {
-    throw new ImagePreparationError("Choose a JPEG, PNG, GIF, WebP, or AVIF image.")
+    return yield* preparationFailed("Choose a JPEG, PNG, GIF, WebP, or AVIF image.")
   }
 
-  const response = await enqueuePreparation(async () => {
-    const bytes = await file.arrayBuffer()
-    return runPreparation(bytes, sourceMimeType)
-  })
+  const response = yield* preparationQueue.withPermit(
+    Effect.tryPromise({
+      try: () => file.arrayBuffer(),
+      catch: (cause) => ImageReadError.make({ cause }),
+    }).pipe(Effect.flatMap((bytes) => runPreparation(bytes, sourceMimeType))),
+  )
   if (response.type === "failed") {
-    throw new ImagePreparationError(
+    return yield* preparationFailed(
       response.message || "This image could not be cleaned safely. Try exporting it again.",
     )
   }
@@ -124,13 +132,16 @@ export async function prepareImageForUpload(file: File): Promise<PreparedImageUp
     lastModified: file.lastModified,
   })
   if (preparedFile.size === 0 || preparedFile.size > MAX_IMAGE_UPLOAD_BYTES) {
-    throw new ImagePreparationError("The cleaned image is still larger than 15 MB.")
+    return yield* preparationFailed("The cleaned image is still larger than 15 MB.")
   }
 
-  const metadata = await normalizeImageUploadMetadata(preparedFile)
+  const metadata = yield* normalizeImageUploadMetadata(preparedFile)
   if (!isImageUploadMimeType(metadata.mimeType)) {
-    throw new ImagePreparationError("The cleaned image has an unsupported format.")
+    return yield* preparationFailed("The cleaned image has an unsupported format.")
   }
 
-  return { file: preparedFile, metadata: { ...metadata, mimeType: metadata.mimeType } }
-}
+  return {
+    file: preparedFile,
+    metadata: { ...metadata, mimeType: metadata.mimeType },
+  } satisfies PreparedImageUpload
+})

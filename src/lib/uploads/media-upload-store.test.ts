@@ -1,14 +1,15 @@
 import { expect, test } from "bun:test"
 
 import { createAtom } from "@tanstack/react-store"
+import { Effect } from "effect"
 
 import { createUploadItem } from "./media-upload-state"
 import { createMediaUploadStore } from "./media-upload-store"
 
 test("upload progress only notifies the affected row, while picker edits remain reactive", () => {
   const store = createMediaUploadStore()
-  const first = createUploadItem(new File([], "first.mp4"), "video")
-  const second = createUploadItem(new File([], "second.mp4"), "video")
+  const first = Effect.runSync(createUploadItem(new File([], "first.mp4"), "video"))
+  const second = Effect.runSync(createUploadItem(new File([], "second.mp4"), "video"))
   store.dispatch({ type: "add", items: [first, second] })
   const row = createAtom(() => store.uploads.get().find((item) => item.clientId === first.clientId))
   const otherRow = createAtom(() =>
