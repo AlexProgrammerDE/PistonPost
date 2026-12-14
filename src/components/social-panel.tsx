@@ -1,6 +1,7 @@
 "use client"
 
 import { useSession } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
 import {
   useMutation,
   useQuery,
@@ -51,28 +52,26 @@ import { Spinner } from "@/components/ui/spinner"
 import { Toggle } from "@/components/ui/toggle"
 import { avatarInitials } from "@/lib/avatar-initials"
 import { useAppForm } from "@/lib/forms/app-form"
-import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
 import {
   observedVerticalPosition,
   shouldShowPostActionDock,
   type ObservedVerticalPosition,
 } from "@/lib/post-action-dock"
 import { postQueryOptions } from "@/lib/queries/posts"
+import { discussionQueryOptions, discussionViewerQueryOptions } from "@/lib/queries/social"
 import {
-  applyConfirmedHeart,
-  discussionQueryOptions,
-  discussionViewerQueryOptions,
-  refreshAfterCommentChange,
-} from "@/lib/queries/social"
-import { userFacingServerMessage } from "@/lib/server-function-error"
+  createCommentAtom,
+  deleteCommentAtom,
+  saveHeartAtom,
+  socialActionMessage,
+  submitCommentAtom,
+  type CommentPage,
+  type DiscussionComment,
+} from "@/lib/social-panel-atoms"
 import { heartCountLabel, optimisticHeartCount } from "@/lib/social-state"
 import { threadComments } from "@/lib/thread-comments"
 import { cn } from "@/lib/utils"
-import type { getDiscussion } from "@/server/social"
-import { createComment, deleteComment, setHeart } from "@/server/social"
 
-type DiscussionComment = Awaited<ReturnType<typeof getDiscussion>>["comments"][number]
-type CommentPage = DiscussionComment & { optimistic?: boolean }
 const quickActionTransition = {
   duration: 0.16,
   ease: [0.22, 1, 0.36, 1],
@@ -313,75 +312,41 @@ export function SocialPanel({
     }
   }, [postId])
 
+  const saveHeart = useAtomSet(saveHeartAtom(postId), { mode: "promise" })
   const heartMutation = useMutation({
-    mutationFn: (active: boolean) => setHeart({ data: { postId, active } }),
-    onSuccess: async ({ heartCount: nextHeartCount }, active) => {
-      if (active) captureAnalyticsEvent("post_hearted", { placement: "post" })
-      if (!sessionUserId) return
-      await applyConfirmedHeart(queryClient, {
-        viewerId: sessionUserId,
-        postId,
-        active,
-        heartCount: nextHeartCount,
-      })
-    },
-    onError: (error) =>
-      toast.error(userFacingServerMessage(error) ?? "The heart could not be saved."),
+    mutationFn: (active: boolean) => saveHeart({ active, viewerId: sessionUserId, queryClient }),
+    onError: (error) => toast.error(socialActionMessage(error) ?? "The heart could not be saved."),
   })
 
+  const createCommentRequest = useAtomSet(createCommentAtom(postId), { mode: "promise" })
   const commentMutation = useMutation({
     mutationFn: (input: { content: string; parentCommentId?: string }) =>
-      createComment({ data: { postId, ...input } }),
-    onSuccess: (_comment, input) => {
-      captureAnalyticsEvent("comment_created", { is_reply: input.parentCommentId !== undefined })
-      return refreshAfterCommentChange(queryClient, postId)
-    },
+      createCommentRequest({ ...input, queryClient }),
   })
 
+  const deleteCommentRequest = useAtomSet(deleteCommentAtom(postId), { mode: "promise" })
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteComment({ data: { id } }),
-    onSuccess: async () => {
-      toast.success("Comment deleted.")
-      await refreshAfterCommentChange(queryClient, postId)
-    },
+    mutationFn: (id: string) => deleteCommentRequest({ id, queryClient }),
     onError: (error) =>
-      toast.error(userFacingServerMessage(error) ?? "The comment could not be deleted."),
+      toast.error(socialActionMessage(error) ?? "The comment could not be deleted."),
   })
 
+  const submitComment = useAtomSet(submitCommentAtom(postId), { mode: "promise" })
   const form = useAppForm({
     defaultValues: { content: "" },
-    onSubmit: async ({ value }) => {
+    onSubmit: ({ value }) => {
       const content = value.content.trim()
-      if (!content || !viewerId) return
-      const parentCommentId = replyingTo?.id
-      const pendingId = `pending-${crypto.randomUUID()}`
-      // Keep the form submitting until the comment settles so a second click cannot post it twice.
-      // oxlint-disable-next-line effecttsgo/new-promise -- waits for the React transition so the form stays submitting until the comment settles.
-      await new Promise<void>((resolve) => {
-        startTransition(async () => {
-          addOptimisticComment({
-            id: pendingId,
-            content,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-            authorId: viewerId,
-            parentId: parentCommentId ?? null,
-            authorName: "You",
-            // The handle is unknown until the comment saves, so the row shows no handle.
-            authorUsername: "",
-            authorImage: null,
-            optimistic: true,
-          })
-          try {
-            await commentMutation.mutateAsync({ content, parentCommentId })
-            form.reset()
-            setReplyingTo(null)
-          } catch (error) {
-            toast.error(userFacingServerMessage(error) ?? "The comment could not be posted.")
-          } finally {
-            resolve()
-          }
-        })
+      if (!content || !viewerId) return undefined
+      return submitComment({
+        content,
+        parentCommentId: replyingTo?.id,
+        viewerId,
+        addOptimisticComment,
+        postComment: commentMutation.mutateAsync,
+        onPosted: () => {
+          form.reset()
+          setReplyingTo(null)
+        },
       })
     },
   })
@@ -394,13 +359,10 @@ export function SocialPanel({
 
   function updateHeart(nextHasHeart: boolean) {
     if (!viewerId || heartMutation.isPending) return
-    startTransition(async () => {
+    startTransition(() => {
       setOptimisticHasHeart(nextHasHeart)
-      try {
-        await heartMutation.mutateAsync(nextHasHeart)
-      } catch {
-        // React restores the confirmed state when this transition settles.
-      }
+      // The mutation reports a failure. React restores the confirmed state when this settles.
+      return heartMutation.mutateAsync(nextHasHeart).catch(() => undefined)
     })
   }
 

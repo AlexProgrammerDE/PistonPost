@@ -1,9 +1,9 @@
 "use client"
 
-import { Number } from "effect"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
 import { Check, Copy, Link2, Share2 } from "lucide-react"
-import { type ComponentProps, type ReactElement, useEffect, useState } from "react"
-import { toast } from "sonner"
+import { type ComponentProps, type ReactElement, type ReactNode, useId } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -15,24 +15,12 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useNativeSharing } from "@/hooks/use-native-sharing"
+import { copyPostLinkAtom, copyShareLinksAtom, sharePostLinkAtom } from "@/lib/post-share-atoms"
 import { createPostShareLinks } from "@/lib/post-share-links"
-import { shareNatively } from "@/lib/pwa/native-share"
 import { cn } from "@/lib/utils"
 
-const COPY_CONFIRMATION_DURATION_MS = 2000
-
-async function copyToClipboard(value: string, failureMessage = "The link could not be copied.") {
-  try {
-    await navigator.clipboard.writeText(value)
-    return true
-  } catch {
-    toast.error(failureMessage)
-    return false
-  }
-}
-
-async function copyFromMenu(value: string, successMessage: string, failureMessage: string) {
-  if (await copyToClipboard(value, failureMessage)) toast.success(successMessage)
+function postUrl(postId: string) {
+  return createPostShareLinks(postId, 0, globalThis.location.origin).postUrl
 }
 
 export function PostShareActions({
@@ -61,50 +49,60 @@ export function PostShareActions({
       <DropdownMenuContent align="start">
         <DropdownMenuGroup>
           <NativeShareMenuItem postId={postId} />
-          <DropdownMenuItem
-            onClick={() =>
-              void copyFromMenu(
-                shareLinks().postUrl,
-                "Post link copied.",
-                "The link could not be copied.",
-              )
-            }
+          <CopyLinksMenuItem
+            links={() => shareLinks().postUrl}
+            successMessage="Post link copied."
+            failureMessage="The link could not be copied."
           >
             <Link2 aria-hidden="true" />
             Copy post link
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() =>
-              void copyFromMenu(
-                shareLinks().imageUrls.join("\n"),
-                `${imageCount} image links copied.`,
-                "The image links could not be copied.",
-              )
-            }
+          </CopyLinksMenuItem>
+          <CopyLinksMenuItem
+            links={() => shareLinks().imageUrls.join("\n")}
+            successMessage={`${imageCount} image links copied.`}
+            failureMessage="The image links could not be copied."
           >
             <Copy aria-hidden="true" />
             Copy image links
-          </DropdownMenuItem>
+          </CopyLinksMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
-async function sharePost(postId: string) {
-  try {
-    await shareNatively({
-      url: createPostShareLinks(postId, 0, globalThis.location.origin).postUrl,
-    })
-  } catch {
-    toast.error("The post could not be shared. Copy the link instead.")
-  }
+function CopyLinksMenuItem({
+  links,
+  successMessage,
+  failureMessage,
+  children,
+}: {
+  readonly links: () => string
+  readonly successMessage: string
+  readonly failureMessage: string
+  readonly children: ReactNode
+}) {
+  const copyLinks = useAtomSet(copyShareLinksAtom)
+  return (
+    <DropdownMenuItem
+      onClick={() => {
+        copyLinks({ value: links(), successMessage, failureMessage })
+      }}
+    >
+      {children}
+    </DropdownMenuItem>
+  )
 }
 
 function NativeShareMenuItem({ postId }: { postId: string }) {
   const supported = useNativeSharing()
+  const sharePost = useAtomSet(sharePostLinkAtom)
   return supported ? (
-    <DropdownMenuItem onClick={() => void sharePost(postId)}>
+    <DropdownMenuItem
+      onClick={() => {
+        sharePost(postUrl(postId))
+      }}
+    >
       <Share2 aria-hidden="true" />
       Share to another app
     </DropdownMenuItem>
@@ -132,6 +130,7 @@ function IconOnlyTooltip({
 
 export function PostLinkActions(props: ComponentProps<typeof CopyPostLinkButton>) {
   const supported = useNativeSharing()
+  const sharePost = useAtomSet(sharePostLinkAtom)
   const iconOnly = props.iconOnly ?? false
   return (
     <div className="inline-flex items-center gap-1">
@@ -142,7 +141,9 @@ export function PostLinkActions(props: ComponentProps<typeof CopyPostLinkButton>
             variant={props.variant ?? "ghost"}
             size="sm"
             className={props.className}
-            onClick={() => void sharePost(props.postId)}
+            onClick={() => {
+              sharePost(postUrl(props.postId))
+            }}
           >
             <Share2 aria-hidden="true" data-icon={iconOnly ? undefined : "inline-start"} />
             <span className={cn(iconOnly && "sr-only")}>Share</span>
@@ -165,26 +166,10 @@ function CopyPostLinkButton({
   readonly iconOnly?: boolean
   readonly variant?: ComponentProps<typeof Button>["variant"]
 }) {
-  const [copyConfirmationVersion, setCopyConfirmationVersion] = useState(0)
-  const copied = copyConfirmationVersion > 0
-
-  useEffect(() => {
-    if (copyConfirmationVersion === 0) return undefined
-
-    const timeout = globalThis.setTimeout(() => {
-      setCopyConfirmationVersion(0)
-    }, COPY_CONFIRMATION_DURATION_MS)
-    return () => {
-      globalThis.clearTimeout(timeout)
-    }
-  }, [copyConfirmationVersion])
-
-  async function copyPostLink() {
-    const postUrl = createPostShareLinks(postId, 0, globalThis.location.origin).postUrl
-    if (await copyToClipboard(postUrl)) {
-      setCopyConfirmationVersion(Number.increment)
-    }
-  }
+  const copyAtom = copyPostLinkAtom(useId())
+  const copyResult = useAtomValue(copyAtom)
+  const copyPostLink = useAtomSet(copyAtom)
+  const copied = AsyncResult.isSuccess(copyResult) && copyResult.value
 
   return (
     <>
@@ -195,7 +180,9 @@ function CopyPostLinkButton({
           size="sm"
           className={cn("rounded-md", className)}
           data-copied={copied ? "true" : undefined}
-          onClick={() => void copyPostLink()}
+          onClick={() => {
+            copyPostLink(postUrl(postId))
+          }}
         >
           {copied ? (
             <Check aria-hidden="true" data-icon={iconOnly ? undefined : "inline-start"} />

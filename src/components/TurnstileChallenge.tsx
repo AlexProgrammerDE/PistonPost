@@ -1,17 +1,11 @@
 "use client"
 
+import { useAtomSet } from "@effect/atom-react"
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile"
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, type Ref } from "react"
 
-import {
-  HUMAN_VERIFICATION_ERROR_MESSAGE,
-  isTurnstileTestSiteKey,
-  TURNSTILE_TEST_TOKEN,
-  type TurnstileAction,
-} from "@/lib/turnstile"
-
-const WIDGET_READY_TIMEOUT_MS = 10_000
-const CHALLENGE_TIMEOUT_MS = 60_000
+import { isTurnstileTestSiteKey, TURNSTILE_TEST_TOKEN, type TurnstileAction } from "@/lib/turnstile"
+import { challengeError, runChallengeAtom } from "@/lib/turnstile-challenge-atom"
 
 export type TurnstileChallengeHandle = {
   readonly execute: () => Promise<string>
@@ -24,31 +18,10 @@ type TurnstileChallengeProps = {
   readonly siteKey: string
 }
 
-function challengeError() {
-  return new Error(HUMAN_VERIFICATION_ERROR_MESSAGE)
-}
-
-function waitForWidget(instance: { readonly current: TurnstileInstance | null }) {
-  if (instance.current) return Promise.resolve(instance.current)
-
-  // oxlint-disable-next-line effecttsgo/new-promise -- polls the Turnstile ref for the widget's Promise-based execute handler.
-  return new Promise<TurnstileInstance>((resolve, reject) => {
-    const interval = setInterval(() => {
-      if (!instance.current) return
-      clearInterval(interval)
-      clearTimeout(timeout)
-      resolve(instance.current)
-    }, 100)
-    const timeout = setTimeout(() => {
-      clearInterval(interval)
-      reject(challengeError())
-    }, WIDGET_READY_TIMEOUT_MS)
-  })
-}
-
 export function TurnstileChallenge({ action, ref, siteKey }: TurnstileChallengeProps) {
   const turnstile = useRef<TurnstileInstance>(null)
-  const rejectPending = useRef<((error: Error) => void) | null>(null)
+  const rejectPending = useRef<(() => void) | null>(null)
+  const runChallenge = useAtomSet(runChallengeAtom(action), { mode: "promise" })
   const testSiteKey = isTurnstileTestSiteKey(siteKey)
   const options = useMemo(
     () => ({
@@ -64,7 +37,7 @@ export function TurnstileChallenge({ action, ref, siteKey }: TurnstileChallengeP
   )
 
   const failPendingChallenge = useCallback(() => {
-    rejectPending.current?.(challengeError())
+    rejectPending.current?.()
     rejectPending.current = null
   }, [])
 
@@ -78,35 +51,18 @@ export function TurnstileChallenge({ action, ref, siteKey }: TurnstileChallengeP
   useImperativeHandle(
     ref,
     () => ({
-      execute: async () => {
-        if (testSiteKey) return TURNSTILE_TEST_TOKEN
-        if (rejectPending.current) throw challengeError()
-        const instance = await waitForWidget(turnstile)
-        // oxlint-disable-next-line effecttsgo/new-promise -- exposes a reject handle so the widget error callback can cancel the race.
-        const failed = new Promise<never>((_resolve, reject) => {
-          rejectPending.current = reject
-        })
-
-        try {
-          instance.reset()
-          instance.execute()
-          return await Promise.race([
-            instance.getResponsePromise(CHALLENGE_TIMEOUT_MS, 250),
-            failed,
-          ])
-        } catch {
-          instance.reset()
-          throw challengeError()
-        } finally {
-          rejectPending.current = null
-        }
+      execute: () => {
+        if (testSiteKey) return Promise.resolve(TURNSTILE_TEST_TOKEN)
+        // A second run would replace this one, so it fails while one is pending.
+        if (rejectPending.current) return Promise.reject(challengeError())
+        return runChallenge({ widget: turnstile, pending: rejectPending })
       },
       reset: () => {
         failPendingChallenge()
         turnstile.current?.reset()
       },
     }),
-    [failPendingChallenge, testSiteKey],
+    [failPendingChallenge, runChallenge, testSiteKey],
   )
 
   if (testSiteKey) return null

@@ -1,11 +1,10 @@
 "use client"
 
-import { authQueryKeys } from "@better-auth-ui/core"
+import { useAtomSet } from "@effect/atom-react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "@tanstack/react-router"
 import { Bell, Save, TriangleAlert, UserRound } from "lucide-react"
 import { useState } from "react"
-import { toast } from "sonner"
 
 import { ChangeAvatar } from "@/components/auth/settings/account/change-avatar"
 import { PushDeviceSettings } from "@/components/push-device-settings"
@@ -29,9 +28,8 @@ import {
 } from "@/components/ui/table"
 import type { NotificationPreference } from "@/domain/validation"
 import { useAppForm } from "@/lib/forms/app-form"
-import { profileSaveErrorMessage } from "@/lib/profile-save-error"
+import { saveNotificationPreferenceAtom, saveProfileAtom } from "@/lib/product-settings-atoms"
 import type { getMyProductSettings } from "@/server/settings"
-import { updateNotificationPreference, updateProfile } from "@/server/settings"
 
 type ProductSettings = Awaited<ReturnType<typeof getMyProductSettings>>
 
@@ -49,9 +47,9 @@ function NotificationPreferenceSwitch({
   initialChecked: boolean
 }) {
   const router = useRouter()
+  const savePreference = useAtomSet(saveNotificationPreferenceAtom(preference), { mode: "promise" })
   const mutation = useMutation({
-    mutationFn: (enabled: boolean) =>
-      updateNotificationPreference({ data: { preference, enabled } }),
+    mutationFn: (enabled: boolean) => savePreference(enabled),
     // Reload the settings loader so later visits do not start from the old value.
     onSuccess: () => router.invalidate(),
   })
@@ -122,6 +120,7 @@ function ErrorMessage({ message }: { message: string | null }) {
 export function ProfileSettingsForm({ settings }: { settings: ProductSettings }) {
   const queryClient = useQueryClient()
   const [error, setError] = useState<string | null>(null)
+  const saveProfile = useAtomSet(saveProfileAtom, { mode: "promise" })
   const form = useAppForm({
     defaultValues: {
       name: settings.name,
@@ -130,21 +129,7 @@ export function ProfileSettingsForm({ settings }: { settings: ProductSettings })
       website: settings.website ?? "",
       location: settings.location ?? "",
     },
-    onSubmit: async ({ value }) => {
-      setError(null)
-      try {
-        await updateProfile({ data: value })
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ["profiles"] }),
-          // Feed cards link to the author's username, which a rename changes.
-          queryClient.invalidateQueries({ queryKey: ["posts"] }),
-          queryClient.invalidateQueries({ queryKey: authQueryKeys.session }),
-        ])
-        toast.success("Profile updated")
-      } catch (saveError) {
-        setError(profileSaveErrorMessage(saveError))
-      }
-    },
+    onSubmit: ({ value }) => saveProfile({ value, queryClient, setError }),
   })
   return (
     <form

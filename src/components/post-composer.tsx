@@ -16,10 +16,11 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
+import { useAtomSet } from "@effect/atom-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useSelector } from "@tanstack/react-store"
-import { Schema, SchemaIssue } from "effect"
+import { Schema } from "effect"
 import {
   FileText,
   Globe2,
@@ -76,48 +77,26 @@ import {
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress"
 import { Separator } from "@/components/ui/separator"
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard"
-import {
-  MAX_IMAGES_PER_POST,
-  MAX_POST_MARKDOWN_LENGTH,
-  postDraftInputSchema,
-} from "@/domain/validation"
+import { MAX_IMAGES_PER_POST, MAX_POST_MARKDOWN_LENGTH } from "@/domain/validation"
 import { useComposerDraft } from "@/hooks/use-composer-draft"
 import { useAppForm } from "@/lib/forms/app-form"
-import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
-import { sharedText, type SharedContent } from "@/lib/pwa/share-intake"
-import { ownedMediaStatusQueryOptions } from "@/lib/queries/media"
-import { markPostFeedsStale } from "@/lib/queries/posts"
-import { userFacingServerMessage } from "@/lib/server-function-error"
-import { HUMAN_VERIFICATION_ERROR_MESSAGE, TURNSTILE_ACTIONS } from "@/lib/turnstile"
-import { ImagePreparationError, prepareImageForUpload } from "@/lib/uploads/image-preparation"
 import {
-  IMAGE_UPLOAD_ACCEPT,
-  IMAGE_UPLOAD_MIME_TYPES,
-  MAX_IMAGE_UPLOAD_BYTES,
-  createImageUploadBatches,
-} from "@/lib/uploads/image-upload-policy"
-import {
-  createUploadItem,
-  releaseUploadPreviews,
-  type UploadItem,
-} from "@/lib/uploads/media-upload-state"
+  defaultComposerValues as defaultValues,
+  importSharedContentAtom,
+  publishPostAtom,
+  selectComposerFilesAtom,
+  submitComposerFormAtom,
+  type ComposerMedia,
+  type ComposerValues,
+} from "@/lib/post-composer-atoms"
+import type { SharedContent } from "@/lib/pwa/share-intake"
+import { TURNSTILE_ACTIONS } from "@/lib/turnstile"
+import { IMAGE_UPLOAD_ACCEPT, MAX_IMAGE_UPLOAD_BYTES } from "@/lib/uploads/image-upload-policy"
+import { releaseUploadPreviews, type UploadItem } from "@/lib/uploads/media-upload-state"
 import { createMediaUploadStore, type MediaUploadStore } from "@/lib/uploads/media-upload-store"
-import { UploadClientError, uploadImage, uploadVideo } from "@/lib/uploads/upload-client"
-import { waitForVideoProcessing } from "@/lib/uploads/video-processing"
-import {
-  prepareVideoForUpload,
-  VideoPreparationError,
-} from "@/lib/uploads/video-thumbnail-selection"
 import { MAX_VIDEO_UPLOAD_BYTES } from "@/lib/uploads/video-upload-policy"
 import { cn } from "@/lib/utils"
-import { DEFAULT_VIDEO_THUMBNAIL_TIMESTAMP_PCT } from "@/lib/video-thumbnail"
-import {
-  abortMediaUpload,
-  createImageUploadIntents,
-  createPostDraft,
-  createVideoUploadIntent,
-  publishPost,
-} from "@/server/composer"
+import { abortMediaUpload } from "@/server/composer"
 
 const titleSchema = Schema.Trim.check(Schema.isMinLength(1, { message: "Add a title." })).check(
   Schema.isMaxLength(100, { message: "Use 100 characters or fewer." }),
@@ -130,7 +109,6 @@ const textSchema = Schema.Trim.check(
 const tagsSchema = Schema.String.pipe(Schema.Array, Schema.mutable)
   .check(Schema.isMinLength(1, { message: "Add at least one tag." }))
   .check(Schema.isMaxLength(5, { message: "Use at most five tags." }))
-const imageMimeSchema = Schema.Literals(IMAGE_UPLOAD_MIME_TYPES)
 
 const loadImageLightbox = () =>
   import("@/components/ImageLightbox").then((module) => ({
@@ -143,58 +121,9 @@ function preloadImageLightbox() {
   void loadImageLightbox()
 }
 
-type ComposerValues = {
-  type: "text" | "images" | "video"
-  title: string
-  textContent: string
-  tags: string[]
-  visibility: "public" | "unlisted"
-  mediaIds: string[]
-  mediaId: string | null
-}
-
-const defaultValues: ComposerValues = {
-  type: "text",
-  title: "",
-  textContent: "",
-  tags: [],
-  visibility: "public",
-  mediaIds: [],
-  mediaId: null,
-}
-
-const composerMessages = new Set([
-  "Choose at least one image.",
-  "Choose a video.",
-  "Too many uploads were started at once. Wait a minute and try again.",
-  `A new post can contain at most ${MAX_IMAGES_PER_POST.toString()} images.`,
-  "The image upload could not be started.",
-  "This video is too large to upload right now. Try a video under 200 MB.",
-  "The video upload could not be started. Try again.",
-  "Media is still processing.",
-  "Images are still being cleaned.",
-  "The video is still being checked.",
-  "The video is still processing. Try posting again in a few minutes.",
-  "The video could not be processed.",
-  HUMAN_VERIFICATION_ERROR_MESSAGE,
-])
-
 /** Enter in a single-line field would submit the whole post, so keep it inside the field. */
 function ignoreEnterKey(event: KeyboardEvent<HTMLInputElement>) {
   if (event.key === "Enter") event.preventDefault()
-}
-
-function readableError(error: unknown) {
-  if (error instanceof Schema.SchemaError)
-    return (
-      SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues[0]?.message ??
-      "Check the post details."
-    )
-  if (error instanceof UploadClientError) return error.message
-  const serverMessage = userFacingServerMessage(error)
-  if (serverMessage) return serverMessage
-  if (error instanceof Error && composerMessages.has(error.message)) return error.message
-  return "Your post didn't go through. Try again."
 }
 
 function fileRejectionMessage(type: "images" | "video", message: string) {
@@ -260,170 +189,55 @@ export function PostComposer({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
+  const publishPost = useAtomSet(publishPostAtom, { mode: "promise" })
+  const selectComposerFiles = useAtomSet(selectComposerFilesAtom)
+  const importShared = useAtomSet(importSharedContentAtom, { mode: "promise" })
+  const submitComposerForm = useAtomSet(submitComposerFormAtom)
+  const media: ComposerMedia = {
+    uploads: () => uploadStore.uploads.get(),
+    dispatch,
+    generation: mediaPreparationGeneration,
+    setPreparingImageCount,
+    setIsInspectingVideo,
+  }
+
   const form = useAppForm({
     defaultValues,
-    onSubmit: async ({ value }) => {
-      const uploads = uploadStore.uploads.get()
-      setSubmitError(null)
-      try {
-        const draftInput = await Schema.decodeUnknownPromise(postDraftInputSchema, {
-          errors: "all",
-        })(
-          value.type === "text"
-            ? {
-                type: "text",
-                title: value.title,
-                textContent: value.textContent,
-                tags: value.tags,
-                visibility: value.visibility,
-              }
-            : value.type === "images"
-              ? {
-                  type: "images",
-                  title: value.title,
-                  mediaIds: [],
-                  tags: value.tags,
-                  visibility: value.visibility,
-                }
-              : {
-                  type: "video",
-                  title: value.title,
-                  mediaId: null,
-                  tags: value.tags,
-                  visibility: value.visibility,
-                },
-        )
-
-        if (value.type === "images" && preparingImageCount > 0) {
-          throw new Error("Images are still being cleaned.")
-        }
-        if (value.type === "video" && isInspectingVideo) {
-          throw new Error("The video is still being checked.")
-        }
-        if (value.type !== "text" && uploads.length === 0) {
-          throw new Error(
-            value.type === "images" ? "Choose at least one image." : "Choose a video.",
-          )
-        }
-        const turnstileToken = await turnstile.current?.execute()
-        if (!turnstileToken) throw new Error(HUMAN_VERIFICATION_ERROR_MESSAGE)
-        const draft = await createPostDraft({ data: { draft: draftInput, turnstileToken } })
-
-        if (value.type === "images") {
-          const assetIds: string[] = []
-          for (const uploadBatch of createImageUploadBatches(uploads)) {
-            // Bounded batches keep D1 requests small and issue upload slots close to their use.
-            const intents = await createImageUploadIntents({
-              data: {
-                postId: draft.id,
-                files: await Promise.all(
-                  uploadBatch.map(async (item) => ({
-                    filename: item.filename,
-                    mimeType: await Schema.decodeUnknownPromise(imageMimeSchema, {
-                      errors: "all",
-                    })(item.mimeType),
-                    byteSize: item.file.size,
-                    altText: item.altText,
-                  })),
-                ),
-              },
-            })
-            for (const [index, item] of uploadBatch.entries()) {
-              const intent = intents[index]
-              if (!intent) throw new Error("The image upload could not be started.")
-              assetIds.push(intent.assetId)
-              form.setFieldValue("mediaIds", [...assetIds])
-              dispatch({ type: "uploading", clientId: item.clientId, assetId: intent.assetId })
-              const controller = new AbortController()
-              uploadControllers.current.set(item.clientId, controller)
-              try {
-                // Uploads are ordered to preserve media order without D1 writer races.
-                await uploadImage(
-                  intent.uploadUrl,
-                  item.file,
-                  { filename: item.filename, mimeType: item.mimeType },
-                  (progress) => {
-                    dispatch({ type: "progress", clientId: item.clientId, progress })
-                  },
-                  controller.signal,
-                )
-                dispatch({ type: "ready", clientId: item.clientId })
-              } catch (error) {
-                dispatch({ type: "failed", clientId: item.clientId, error: readableError(error) })
-                throw error
-              } finally {
-                uploadControllers.current.delete(item.clientId)
-              }
-            }
-          }
-        }
-
-        if (value.type === "video") {
-          const item = uploads[0]
-          if (!item) throw new Error("Choose a video.")
-          const intent = await createVideoUploadIntent({
-            data: {
-              postId: draft.id,
-              filename: item.file.name,
-              mimeType: item.file.type,
-              byteSize: item.file.size,
-              thumbnailTimestampPct:
-                item.thumbnailTimestampPct ?? DEFAULT_VIDEO_THUMBNAIL_TIMESTAMP_PCT,
-            },
-          })
-          form.setFieldValue("mediaId", intent.assetId)
-          dispatch({ type: "uploading", clientId: item.clientId, assetId: intent.assetId })
-          const controller = new AbortController()
-          uploadControllers.current.set(item.clientId, controller)
-          try {
-            await uploadVideo(
-              intent.uploadUrl,
-              intent.uploadProtocol,
-              item.file,
-              (progress) => {
-                dispatch({ type: "progress", clientId: item.clientId, progress })
-              },
-              controller.signal,
-            )
-            dispatch({ type: "processing", clientId: item.clientId })
-            // Keep the controller registered so canceling during processing stops the wait.
-            await waitForVideoProcessing(async () => {
-              const [asset] = await queryClient.query(
-                ownedMediaStatusQueryOptions([intent.assetId]),
-              )
-              return asset
-            }, controller.signal)
-            dispatch({ type: "ready", clientId: item.clientId })
-          } catch (error) {
-            dispatch({ type: "failed", clientId: item.clientId, error: readableError(error) })
-            throw error
-          } finally {
-            uploadControllers.current.delete(item.clientId)
-          }
-        }
-
-        const published = await publishPost({ data: { id: draft.id, version: draft.version } })
-        captureAnalyticsEvent("post_created", {
-          post_type: draftInput.type,
-          visibility: draftInput.visibility,
-          media_count: draftInput.type === "text" ? 0 : uploads.length,
-          tag_count: draftInput.tags.length,
-        })
-        localDraft.clearAfterPosting()
-        allowNavigationRef.current = true
-        form.reset()
-        releaseUploadPreviews(uploads)
-        dispatch({ type: "reset" })
-        toast.success("Posted")
-        // Cached feeds were loaded before this post existed.
-        await markPostFeedsStale(queryClient)
-        await navigate({ to: "/post/$postId", params: { postId: published.id } })
-      } catch (error) {
-        setSubmitError(readableError(error))
-      } finally {
-        turnstile.current?.reset()
-      }
-    },
+    onSubmit: ({ value }) =>
+      publishPost({
+        page: {
+          media,
+          queryClient,
+          setSubmitError,
+          setMediaIds: (ids) => {
+            form.setFieldValue("mediaIds", ids)
+          },
+          setMediaId: (id) => {
+            form.setFieldValue("mediaId", id)
+          },
+          trackUpload: (clientId) => {
+            const controller = new AbortController()
+            uploadControllers.current.set(clientId, controller)
+            return controller.signal
+          },
+          untrackUpload: (clientId) => {
+            uploadControllers.current.delete(clientId)
+          },
+          solveChallenge: () => turnstile.current?.execute(),
+          resetChallenge: () => {
+            turnstile.current?.reset()
+          },
+          clearForm: () => {
+            localDraft.clearAfterPosting()
+            allowNavigationRef.current = true
+            form.reset()
+          },
+          openPost: (postId) => navigate({ to: "/post/$postId", params: { postId } }),
+        },
+        values: value,
+        preparingImageCount,
+        isInspectingVideo,
+      }),
   })
 
   const localDraft = useComposerDraft(userId, form)
@@ -475,103 +289,17 @@ export function PostComposer({
     form.setFieldValue("mediaId", null)
   }
 
-  async function importSharedContent(content: SharedContent) {
-    if (isSubmitting || preparingImageCount > 0 || isInspectingVideo)
-      throw new Error("Wait for the current operation to finish.")
-    clearMedia()
-    const type = content.files.length > 0 ? "images" : "text"
-    form.reset(
-      { ...defaultValues, type, title: content.title, textContent: sharedText(content) },
-      { keepDefaultValues: true },
-    )
-    localDraft.resume()
-    if (
-      content.files.length > 0 &&
-      (await selectFiles(content.files, "images", true)) !== content.files.length
-    ) {
-      throw new Error("Some shared images could not be prepared.")
-    }
-  }
-
-  async function selectFiles(files: File[], type: ComposerValues["type"], replace = false) {
-    const remaining =
-      type === "images"
-        ? Math.max(0, MAX_IMAGES_PER_POST - (replace ? 0 : uploadStore.uploads.get().length))
-        : 1
-    if (files.length > remaining) {
-      toast.error(
-        type === "images"
-          ? `A post can contain up to ${MAX_IMAGES_PER_POST.toString()} images.`
-          : "A post can contain one video.",
-      )
-    }
-
-    const selected = files.slice(0, remaining)
-    if (type === "video") {
-      const accepted = selected.filter(
-        (file) => file.type.startsWith("video/") && file.size <= MAX_VIDEO_UPLOAD_BYTES,
-      )
-      if (accepted.length !== selected.length) {
-        toast.error("Choose a video no larger than 2 GB and no longer than 10 minutes.")
-      }
-      const video = accepted[0]
-      if (!video) return 0
-
-      const preparationGeneration = ++mediaPreparationGeneration.current
-      setIsInspectingVideo(true)
-      try {
-        const prepared = await prepareVideoForUpload(video)
-        if (mediaPreparationGeneration.current === preparationGeneration) {
-          dispatch({
-            type: "add",
-            items: [
-              createUploadItem(video, "video", {
-                thumbnailTimestampPct: prepared.thumbnailTimestampPct,
-              }),
-            ],
-          })
-        }
-      } catch (error) {
-        toast.error(`Couldn’t add ${video.name}`, {
-          description:
-            error instanceof VideoPreparationError
-              ? error.message
-              : "This video could not be read. Try exporting it again.",
-        })
-      } finally {
-        if (mediaPreparationGeneration.current === preparationGeneration) {
-          setIsInspectingVideo(false)
-        }
-      }
-      return 0
-    }
-
-    setPreparingImageCount((count) => count + selected.length)
-    const preparationGeneration = ++mediaPreparationGeneration.current
-    const prepared = []
-    for (const file of selected) {
-      try {
-        // Preparation stays ordered to cap peak browser memory for large image dumps.
-        prepared.push(await prepareImageForUpload(file))
-      } catch (error) {
-        toast.error(`Couldn’t prepare ${file.name}`, {
-          description:
-            error instanceof ImagePreparationError
-              ? error.message
-              : "This image could not be cleaned safely. Try exporting it again.",
-        })
-      } finally {
-        setPreparingImageCount((count) => Math.max(0, count - 1))
-      }
-    }
-    if (mediaPreparationGeneration.current === preparationGeneration) {
-      dispatch({
-        type: "add",
-        items: prepared.map(({ file, metadata }) => createUploadItem(file, "image", metadata)),
-      })
-      return prepared.length
-    }
-    return 0
+  function importSharedContent(content: SharedContent) {
+    return importShared({
+      media,
+      content,
+      busy: isSubmitting || preparingImageCount > 0 || isInspectingVideo,
+      startFrom: (values) => {
+        clearMedia()
+        form.reset(values, { keepDefaultValues: true })
+        localDraft.resume()
+      },
+    })
   }
 
   function handleDragEnd(event: DragEndEvent) {
@@ -595,13 +323,13 @@ export function PostComposer({
         event.preventDefault()
         event.stopPropagation()
         const formElement = event.currentTarget
-        void (async () => {
-          await form.handleSubmit()
-          if (form.state.isValid) return
-          requestAnimationFrame(() => {
+        submitComposerForm({
+          submit: () => form.handleSubmit(),
+          isValid: () => form.state.isValid,
+          focusFirstInvalidField: () => {
             focusFirstInvalidField(formElement)
-          })
-        })()
+          },
+        })
       }}
     >
       <form.AppForm>
@@ -703,8 +431,8 @@ export function PostComposer({
                   isInspectingVideo={isInspectingVideo}
                   isSubmitting={isSubmitting}
                   sensors={sensors}
-                  onFiles={async (files, kind) => {
-                    await selectFiles(files, kind)
+                  onFiles={(files, kind) => {
+                    selectComposerFiles({ media, files, type: kind })
                   }}
                   onRemove={(item) => {
                     cancelUpload(item)
@@ -858,7 +586,7 @@ function MediaPicker({
   isInspectingVideo: boolean
   isSubmitting: boolean
   sensors: ReturnType<typeof useSensors>
-  onFiles: (files: File[], type: ComposerValues["type"]) => Promise<void>
+  onFiles: (files: File[], type: ComposerValues["type"]) => void
   onRemove: (item: UploadItem) => void
   onAltText: (clientId: string, altText: string) => void
   onDragEnd: (event: DragEndEvent) => void
@@ -907,7 +635,9 @@ function MediaPicker({
           isInspectingVideo ||
           (type === "video" && uploads.length > 0)
         }
-        onAccept={(files) => void onFiles(files, type)}
+        onAccept={(files) => {
+          onFiles(files, type)
+        }}
         onFileReject={(_, message) => {
           toast.error(fileRejectionMessage(type, message), {
             id: `composer-${type}-file-rejection`,

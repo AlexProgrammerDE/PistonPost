@@ -1,8 +1,10 @@
+import { useAtomSet } from "@effect/atom-react"
 import { useNavigate } from "@tanstack/react-router"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { useEffect, useEffectEvent } from "react"
 import { toast } from "sonner"
 
+import { appRuntime } from "@/lib/atom-runtime"
 import { stageSharedContent } from "@/lib/pwa/local-store"
 import { MAX_SHARED_FILES, sharedContentSchema } from "@/lib/pwa/share-intake"
 
@@ -20,28 +22,68 @@ function supportsFileLaunches(value: object): value is { launchQueue: FileLaunch
   )
 }
 
+class FileLaunchError extends Schema.TaggedError<
+  FileLaunchError,
+  { readonly brand: unique symbol }
+>()("FileLaunchError", { cause: Schema.Unknown }) {}
+
+function attempt<A>(run: () => Promise<A>) {
+  return Effect.tryPromise({ try: run, catch: (cause) => FileLaunchError.make({ cause }) })
+}
+
+/**
+ * Stages images opened with the installed app and opens the composer with them. Any failure shows
+ * one message. Each launch runs on its own.
+ */
+const receiveLaunchedFilesAtom = appRuntime.fn(
+  Effect.fn("FileLaunchHandler.receive")(
+    function* ({
+      handles,
+      openComposer,
+    }: {
+      readonly handles: readonly FileSystemFileHandle[]
+      readonly openComposer: (shareId: string) => Promise<void>
+    }) {
+      if (handles.length === 0) return undefined
+      if (handles.length > MAX_SHARED_FILES)
+        return yield* FileLaunchError.make({ cause: "Open no more than 20 images at a time." })
+      const files = yield* Effect.forEach(handles, (handle) => attempt(() => handle.getFile()), {
+        concurrency: "unbounded",
+      })
+      const content = yield* Schema.decodeEffect(sharedContentSchema)(
+        { files },
+        { errors: "all" },
+      ).pipe(Effect.mapError((cause) => FileLaunchError.make({ cause })))
+      const shareId = yield* attempt(() => stageSharedContent(content))
+      return yield* attempt(() => openComposer(shareId))
+    },
+    Effect.catchTag("FileLaunchError", () =>
+      Effect.sync(() => {
+        toast.error(
+          "These files could not be opened. Choose up to 20 supported images, no more than 50 MB in total.",
+        )
+      }),
+    ),
+  ),
+  { concurrent: true },
+)
+
 export function FileLaunchHandler() {
   const navigate = useNavigate()
-  const receive = useEffectEvent(async (handles: FileSystemFileHandle[]) => {
-    if (handles.length === 0) return
-    try {
-      if (handles.length > MAX_SHARED_FILES)
-        throw new Error("Open no more than 20 images at a time.")
-      const files = await Promise.all(handles.map((handle) => handle.getFile()))
-      const content = await Schema.decodePromise(sharedContentSchema, { errors: "all" })({ files })
-      const shareId = await stageSharedContent(content)
-      await navigate({ to: "/posts/new", search: { shareId } })
-    } catch {
-      toast.error(
-        "These files could not be opened. Choose up to 20 supported images, no more than 50 MB in total.",
-      )
-    }
+  const receiveFiles = useAtomSet(receiveLaunchedFilesAtom)
+  const receive = useEffectEvent((handles: FileSystemFileHandle[]) => {
+    receiveFiles({
+      handles,
+      openComposer: (shareId) => navigate({ to: "/posts/new", search: { shareId } }),
+    })
   })
 
   useEffect(() => {
     const scope = globalThis
     if (!supportsFileLaunches(scope)) return undefined
-    scope.launchQueue.setConsumer((params) => void receive(params.files))
+    scope.launchQueue.setConsumer((params) => {
+      receive(params.files)
+    })
     return () => {
       scope.launchQueue.setConsumer(() => undefined)
     }

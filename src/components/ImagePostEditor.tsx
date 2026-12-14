@@ -14,6 +14,8 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
+import { useAtomSet } from "@effect/atom-react"
+import { Effect, Schema } from "effect"
 import { GripVertical, Trash2, Upload } from "lucide-react"
 import { useEffect, useId, useRef, type CSSProperties } from "react"
 import { toast } from "sonner"
@@ -40,6 +42,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item"
 import { MAX_IMAGES_PER_POST } from "@/domain/validation"
+import { appRuntime } from "@/lib/atom-runtime"
+import { randomUuid } from "@/lib/server-uuid"
 import { ImagePreparationError, prepareImageForUpload } from "@/lib/uploads/image-preparation"
 import { IMAGE_UPLOAD_ACCEPT, MAX_IMAGE_UPLOAD_BYTES } from "@/lib/uploads/image-upload-policy"
 import type { EditablePostImage } from "@/lib/uploads/post-edit-images"
@@ -50,6 +54,83 @@ function fileRejectionMessage(message: string) {
     ? `A post can contain up to ${MAX_IMAGES_PER_POST} images.`
     : "Images must be JPG, PNG, GIF, WebP, or AVIF files no larger than 15 MB."
 }
+
+class ImagePreparationFailed extends Schema.TaggedError<
+  ImagePreparationFailed,
+  { readonly brand: unique symbol }
+>()("ImagePreparationFailed", { cause: Schema.Unknown }) {}
+
+/** Cleans one image for upload. A failure names the file in a toast and gives null. */
+const prepareImage = Effect.fn("ImagePostEditor.prepareImage")(function* (file: File) {
+  return yield* Effect.tryPromise({
+    try: () => prepareImageForUpload(file),
+    catch: (cause) => ImagePreparationFailed.make({ cause }),
+  }).pipe(
+    Effect.catchTag("ImagePreparationFailed", ({ cause }) =>
+      Effect.sync(() => {
+        toast.error(`Couldn’t add ${file.name}`, {
+          description:
+            cause instanceof ImagePreparationError
+              ? cause.message
+              : "This image could not be cleaned. Try exporting it again.",
+        })
+        return null
+      }),
+    ),
+  )
+})
+
+/**
+ * Cleans the chosen images one at a time and adds them after the current ones. Closing the editor
+ * stops the work.
+ */
+const addImagesAtom = appRuntime.fn(
+  Effect.fn("ImagePostEditor.addImages")(function* ({
+    files,
+    images,
+    previews,
+    preparing,
+    mounted,
+    onChange,
+    onPreparing,
+  }: {
+    readonly files: readonly File[]
+    readonly images: readonly EditablePostImage[]
+    readonly previews: Set<string>
+    readonly preparing: { current: boolean }
+    readonly mounted: { readonly current: boolean }
+    readonly onChange: (images: EditablePostImage[]) => void
+    readonly onPreparing: (preparing: boolean) => void
+  }) {
+    preparing.current = true
+    onPreparing(true)
+    const remaining = Math.max(0, MAX_IMAGES_PER_POST - images.length)
+    if (files.length > remaining)
+      toast.error(`A post can contain up to ${MAX_IMAGES_PER_POST} images.`)
+    const additions: EditablePostImage[] = []
+    for (const file of files.slice(0, remaining)) {
+      // Keep preparation ordered to cap peak memory for large galleries.
+      const prepared = yield* prepareImage(file)
+      if (!prepared) continue
+      if (!mounted.current) return
+      const previewUrl = URL.createObjectURL(prepared.file)
+      previews.add(previewUrl)
+      additions.push({
+        clientId: yield* randomUuid,
+        id: null,
+        file: prepared.file,
+        filename: prepared.metadata.filename,
+        altText: "",
+        previewUrl,
+      })
+    }
+    if (mounted.current) {
+      onChange([...images, ...additions])
+      onPreparing(false)
+    }
+    preparing.current = false
+  }),
+)
 
 export function ImagePostEditor({
   images,
@@ -67,6 +148,7 @@ export function ImagePostEditor({
   const previews = useRef(new Set<string>())
   const preparingRef = useRef(false)
   const mounted = useRef(true)
+  const addImages = useAtomSet(addImagesAtom)
   // dnd-kit numbers its accessibility IDs with a module counter that differs between the
   // server and the browser. A React ID keeps the server HTML and hydration in step.
   const dndContextId = useId()
@@ -83,43 +165,17 @@ export function ImagePostEditor({
     }
   }, [])
 
-  async function addFiles(files: File[]) {
+  function addFiles(files: File[]) {
     if (disabled || preparingRef.current) return
-    preparingRef.current = true
-    onPreparing(true)
-    const remaining = Math.max(0, MAX_IMAGES_PER_POST - images.length)
-    if (files.length > remaining)
-      toast.error(`A post can contain up to ${MAX_IMAGES_PER_POST} images.`)
-    const additions: EditablePostImage[] = []
-    for (const file of files.slice(0, remaining)) {
-      try {
-        // Keep preparation ordered to cap peak memory for large galleries.
-        const prepared = await prepareImageForUpload(file)
-        if (!mounted.current) return
-        const previewUrl = URL.createObjectURL(prepared.file)
-        previews.current.add(previewUrl)
-        additions.push({
-          clientId: crypto.randomUUID(),
-          id: null,
-          file: prepared.file,
-          filename: prepared.metadata.filename,
-          altText: "",
-          previewUrl,
-        })
-      } catch (error) {
-        toast.error(`Couldn’t add ${file.name}`, {
-          description:
-            error instanceof ImagePreparationError
-              ? error.message
-              : "This image could not be cleaned. Try exporting it again.",
-        })
-      }
-    }
-    if (mounted.current) {
-      onChange([...images, ...additions])
-      onPreparing(false)
-    }
-    preparingRef.current = false
+    addImages({
+      files,
+      images,
+      previews: previews.current,
+      preparing: preparingRef,
+      mounted,
+      onChange,
+      onPreparing,
+    })
   }
 
   return (
@@ -139,7 +195,9 @@ export function ImagePostEditor({
           maxFiles={MAX_IMAGES_PER_POST}
           maxSize={MAX_IMAGE_UPLOAD_BYTES}
           disabled={disabled || preparing}
-          onAccept={(files) => void addFiles(files)}
+          onAccept={(files) => {
+            addFiles(files)
+          }}
           onFileReject={(_, message) => {
             toast.error(fileRejectionMessage(message), { id: "edit-images-file-rejection" })
           }}

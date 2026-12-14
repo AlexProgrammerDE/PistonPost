@@ -1,12 +1,16 @@
 import type { AuthConfig } from "@better-auth-ui/core"
+import { useAtomSet } from "@effect/atom-react"
 import type { QueryClient } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router"
+import { Effect, Schema } from "effect"
+import { Atom } from "effect/reactivity"
 import type { ComponentPropsWithoutRef, PropsWithChildren } from "react"
 
 import { authClient } from "@/auth/client"
 import { AuthProvider } from "@/components/auth/auth-provider"
 import { createAuthenticationPlugins } from "@/components/authentication-plugins"
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/domain/validation"
+import { appRuntime } from "@/lib/atom-runtime"
 import { withAuthReturnRedirect } from "@/lib/auth-return-redirect"
 import {
   preserveAvatarSource,
@@ -31,12 +35,55 @@ function RouterLink({ href, ...props }: ComponentPropsWithoutRef<AuthConfig["Lin
   return <Link to={withAuthReturnRedirect(href, location)} {...props} />
 }
 
-async function invalidateAvatarQueries(queryClient: QueryClient) {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["profiles"] }),
-    queryClient.invalidateQueries({ queryKey: ["posts"] }),
-  ])
+class AvatarChangeError extends Schema.TaggedError<
+  AvatarChangeError,
+  { readonly brand: unique symbol }
+>()("AvatarChangeError", { cause: Schema.Unknown }) {}
+
+function attempt<A>(run: () => Promise<A>) {
+  return Effect.tryPromise({ try: run, catch: (cause) => AvatarChangeError.make({ cause }) })
 }
+
+/** Profiles and post cards show the avatar, so they refetch after it changes. */
+function invalidateAvatarQueries(queryClient: QueryClient) {
+  return Effect.all(
+    [
+      attempt(() => queryClient.invalidateQueries({ queryKey: ["profiles"] })),
+      attempt(() => queryClient.invalidateQueries({ queryKey: ["posts"] })),
+    ],
+    { concurrency: "unbounded" },
+  )
+}
+
+/**
+ * Uploads a new avatar and returns its URL. Better Auth UI reports a failure. It stays alive, so an
+ * upload finishes after the settings page closes.
+ */
+const uploadAvatarAtom = appRuntime
+  .fn(
+    Effect.fn("AuthenticationProvider.uploadAvatar")(function* ({
+      file,
+      queryClient,
+    }: {
+      readonly file: File
+      readonly queryClient: QueryClient
+    }) {
+      const image = yield* attempt(() => uploadManagedAvatar(file))
+      yield* invalidateAvatarQueries(queryClient)
+      return image
+    }),
+  )
+  .pipe(Atom.keepAlive)
+
+/** Deletes the managed avatar. Better Auth UI reports a failure. */
+const deleteAvatarAtom = appRuntime
+  .fn(
+    Effect.fn("AuthenticationProvider.deleteAvatar")(function* (queryClient: QueryClient) {
+      yield* attempt(removeManagedAvatar)
+      yield* invalidateAvatarQueries(queryClient)
+    }),
+  )
+  .pipe(Atom.keepAlive)
 
 export function AuthenticationProvider({
   children,
@@ -50,6 +97,8 @@ export function AuthenticationProvider({
 }>) {
   const navigate = useNavigate()
   const router = useRouter()
+  const uploadAvatar = useAtomSet(uploadAvatarAtom, { mode: "promise" })
+  const deleteAvatar = useAtomSet(deleteAvatarAtom, { mode: "promise" })
 
   return (
     <AuthProvider
@@ -64,15 +113,8 @@ export function AuthenticationProvider({
       avatar={{
         extension: "inherit",
         resize: preserveAvatarSource,
-        upload: async (file) => {
-          const image = await uploadManagedAvatar(file)
-          await invalidateAvatarQueries(queryClient)
-          return image
-        },
-        delete: async () => {
-          await removeManagedAvatar()
-          await invalidateAvatarQueries(queryClient)
-        },
+        upload: (file) => uploadAvatar({ file, queryClient }),
+        delete: () => deleteAvatar(queryClient),
       }}
       emailAndPassword={{
         enabled: true,
