@@ -24,7 +24,6 @@ export const findRequestSession = Effect.fn("RequestSession.find")(function* (
   )
 })
 
-/** Without `now`, the ban check uses the current time. */
 export function isActiveAdministrator(
   user:
     | {
@@ -33,7 +32,7 @@ export function isActiveAdministrator(
         readonly banExpires?: Date | null
       }
     | undefined,
-  now?: Date,
+  now: Date,
 ) {
   return user?.role === "admin" && !isBannedUser(user, now)
 }

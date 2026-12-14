@@ -13,10 +13,10 @@ import type { AppRequestContext } from "@/server"
 import { unsubscribeFromEmail } from "@/server/email-preferences"
 
 const oneClickUnsubscribe = createServerOnlyFn(
-  async ({ request, context }: { request: Request; context: AppRequestContext }) => {
-    const { handleOneClickUnsubscribe } = await import("@/server/email-one-click")
-    return handleOneClickUnsubscribe(request, context)
-  },
+  (arguments_: { request: Request; context: AppRequestContext }) =>
+    import("@/server/email-one-click").then(({ handleOneClickUnsubscribe }) =>
+      handleOneClickUnsubscribe(arguments_),
+    ),
 )
 
 export const Route = createFileRoute("/email/unsubscribe")({

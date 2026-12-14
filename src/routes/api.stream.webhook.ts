@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import type { AppRequestContext } from "@/server"
 import { handleStreamWebhook } from "@/server/stream-webhook"
 
 /** Cloudflare Stream only posts to this endpoint. Other reads must not fall through to the app page. */
@@ -16,8 +15,7 @@ export const Route = createFileRoute("/api/stream/webhook")({
     handlers: {
       GET: methodNotAllowed,
       HEAD: methodNotAllowed,
-      POST: ({ request, context }: { request: Request; context: AppRequestContext }) =>
-        handleStreamWebhook(request, context),
+      POST: handleStreamWebhook,
     },
   },
 })

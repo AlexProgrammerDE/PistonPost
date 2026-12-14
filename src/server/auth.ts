@@ -91,7 +91,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
         .limit(2),
     )
     if (sessions.length < 2) return
-    yield* enqueueSecurityNotificationEffect(context, userId, "auth.new-device", sessionId)
+    yield* enqueueSecurityNotification(context, userId, "auth.new-device", sessionId)
   })
   const beforeDeleteUser = Effect.fn("Auth.beforeDeleteUser")(function* (userId: string) {
     const mediaIds = yield* bindingOperation("auth.owned-media", () =>
@@ -140,7 +140,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
       Effect.sync(() => {
         context.executionContext.waitUntil(
           runAuthEffect(
-            enqueueSecurityNotificationEffect(context, userId, action, entityId).pipe(
+            enqueueSecurityNotification(context, userId, action, entityId).pipe(
               reportBackgroundFailure("auth.security-notification-failed"),
             ),
           ),
@@ -152,12 +152,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
   })
 })
 
-/** Promise adapter for Better Auth and HTTP request boundaries. */
-export function createRequestAuth(context: AppRequestContext) {
-  return Effect.runPromise(createRequestAuthEffect(context))
-}
-
-const recordAuthAuditEffect = Effect.fn("Auth.recordAudit")(function* (
+export const recordAuthAudit = Effect.fn("Auth.recordAudit")(function* (
   context: AppRequestContext,
   action: string,
   userId: string,
@@ -175,11 +170,7 @@ const recordAuthAuditEffect = Effect.fn("Auth.recordAudit")(function* (
   )
 })
 
-export function recordAuthAudit(context: AppRequestContext, action: string, userId: string) {
-  return Effect.runPromise(recordAuthAuditEffect(context, action, userId))
-}
-
-const enqueueSecurityNotificationEffect = Effect.fn("Auth.enqueueSecurityNotification")(function* (
+export const enqueueSecurityNotification = Effect.fn("Auth.enqueueSecurityNotification")(function* (
   context: AppRequestContext,
   userId: string,
   action:
@@ -228,22 +219,6 @@ const enqueueSecurityNotificationEffect = Effect.fn("Auth.enqueueSecurityNotific
     )
   }).pipe(Effect.uninterruptible)
 })
-
-export function enqueueSecurityNotification(
-  context: AppRequestContext,
-  userId: string,
-  action:
-    | "auth.password-changed"
-    | "auth.password-reset"
-    | "auth.email-change-requested"
-    | "auth.new-device",
-  entityId: string,
-  previousEmail?: string,
-) {
-  return Effect.runPromise(
-    enqueueSecurityNotificationEffect(context, userId, action, entityId, previousEmail),
-  )
-}
 
 export function privateAuthResponse(response: Response) {
   const headers = new Headers(response.headers)

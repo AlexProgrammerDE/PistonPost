@@ -15,8 +15,7 @@ import { runRequestEffect } from "@/server/request-effect"
 import { findRequestSession, isActiveAdministrator } from "@/server/request-session"
 import {
   forbiddenFailure,
-  normalizeServerFunctionFailure,
-  publicServerFunctionError,
+  runPublicServerFunctionChain,
   unauthenticatedFailure,
 } from "@/server/server-function-failure"
 
@@ -34,25 +33,26 @@ export const serverFunctionErrorMiddleware = createMiddleware({ type: "function"
     }),
   )
   .server(({ next, serverFnMeta }) =>
-    next().catch((error_: unknown) => {
-      if (error_ instanceof Response || isRedirect(error_) || isNotFound(error_)) throw error_
-      const failure = normalizeServerFunctionFailure(error_)
-      const error = publicServerFunctionError(failure)
-      setResponseStatus(serverFunctionErrorStatus(error))
-      if (error.code === "RATE_LIMITED") {
-        setResponseHeader("Retry-After", error.retryAfterSeconds.toString())
-      }
-      if (error.code === "INTERNAL_ERROR") {
-        logError("server-function.failed", {
-          functionId: serverFnMeta.id,
-          functionName: serverFnMeta.name,
-          requestId: error.requestId,
-          error: getFailureName(failure.cause),
-        })
-      }
-      // oxlint-disable-next-line typescript/only-throw-error -- TanStack Start serializes this plain error payload, and the client middleware rebuilds the Error.
-      throw error
-    }),
+    // TanStack Start serializes the plain public error payload, and the client middleware
+    // rebuilds the Error.
+    runPublicServerFunctionChain(
+      next,
+      (error, failure) => {
+        setResponseStatus(serverFunctionErrorStatus(error))
+        if (error.code === "RATE_LIMITED") {
+          setResponseHeader("Retry-After", error.retryAfterSeconds.toString())
+        }
+        if (error.code === "INTERNAL_ERROR") {
+          logError("server-function.failed", {
+            functionId: serverFnMeta.id,
+            functionName: serverFnMeta.name,
+            requestId: error.requestId,
+            error: getFailureName(failure.cause),
+          })
+        }
+      },
+      (error_) => error_ instanceof Response || isRedirect(error_) || isNotFound(error_),
+    ),
   )
 
 /** Runs the rest of the server function chain. It settles on its own and is not cancelled here. */

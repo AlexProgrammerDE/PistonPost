@@ -7,7 +7,7 @@ import * as schema from "@/db/schema"
 import { randomUuid } from "@/lib/server-uuid"
 import type { AppRequestContext } from "@/server"
 import {
-  createRequestAuth,
+  createRequestAuthEffect,
   enqueueSecurityNotification,
   privateAuthResponse,
   recordAuthAudit,
@@ -16,6 +16,8 @@ import { FEED_CACHE_TAG, ownerCacheTag, SITEMAP_CACHE_TAG } from "@/server/cache
 import { cacheInvalidationTagsJob, videoAccessJob } from "@/server/jobs"
 import { authorVideoPostIds } from "@/server/media-jobs"
 import { bindingOperation } from "@/server/operation"
+import { routeHandler } from "@/server/request-effect"
+import { waitUntilEffect } from "@/server/server-function-failure"
 
 const auditedMutations = new Map([
   ["/delete-user", "auth.deletion-requested"],
@@ -68,12 +70,14 @@ function roleMetadata(body: unknown): Readonly<Record<string, string>> {
   return {}
 }
 
-function readJsonBody(request: Request): Promise<unknown> {
-  return request
-    .clone()
-    .json()
-    .then((body: unknown) => body)
-    .catch(() => undefined)
+function readJsonBody(request: Request) {
+  return Effect.tryPromise({
+    try: () => request.clone().json(),
+    catch: () => "unreadable-json" as const,
+  }).pipe(
+    Effect.map((body: unknown) => body),
+    Effect.orElseSucceed(() => undefined),
+  )
 }
 
 const findSessionOwner = Effect.fn("Auth.findSessionOwner")(function* (
@@ -91,7 +95,7 @@ const findSessionOwner = Effect.fn("Auth.findSessionOwner")(function* (
 })
 
 /** Resolves the admin audit before the handler runs, because revocation deletes the session row. */
-async function resolveAdminAudit(
+const resolveAdminAudit = Effect.fn("Auth.resolveAdminAudit")(function* (
   context: AppRequestContext,
   request: Request,
   path: string,
@@ -100,27 +104,34 @@ async function resolveAdminAudit(
     readonly user: { readonly id: string }
     readonly session: { readonly impersonatedBy?: string | null }
   } | null,
-): Promise<AdminAudit | undefined> {
+) {
   if (!session) return undefined
   if (path === "/admin/stop-impersonating") {
     const adminId = session.session.impersonatedBy
     if (!adminId) return undefined
-    return { action, actorId: adminId, targetUserId: session.user.id, metadata: {} }
+    const audit: AdminAudit = {
+      action,
+      actorId: adminId,
+      targetUserId: session.user.id,
+      metadata: {},
+    }
+    return audit
   }
-  const body = await readJsonBody(request)
+  const body = yield* readJsonBody(request)
   const sessionToken =
     path === "/admin/revoke-user-session" ? stringField(body, "sessionToken") : undefined
   const targetUserId = sessionToken
-    ? await Effect.runPromise(findSessionOwner(context, sessionToken))
+    ? yield* findSessionOwner(context, sessionToken)
     : stringField(body, "userId")
   if (!targetUserId) return undefined
-  return {
+  const audit: AdminAudit = {
     action,
     actorId: session.user.id,
     targetUserId,
     metadata: path === "/admin/set-role" ? roleMetadata(body) : {},
   }
-}
+  return audit
+})
 
 const recordAdminAuditEffect = Effect.fn("Auth.recordAdminAudit")(function* (
   context: AppRequestContext,
@@ -173,8 +184,14 @@ const recordAdminAuditEffect = Effect.fn("Auth.recordAdminAudit")(function* (
   }).pipe(Effect.uninterruptible)
 })
 
-async function handleAuth({ request, context }: { request: Request; context: AppRequestContext }) {
-  const auth = await createRequestAuth(context)
+const handleAuth = Effect.fn("Route.handleAuth")(function* ({
+  request,
+  context,
+}: {
+  request: Request
+  context: AppRequestContext
+}) {
+  const auth = yield* createRequestAuthEffect(context)
   const path = new URL(request.url).pathname.replace("/api/auth", "")
   const isPost = request.method === "POST"
   const action = isPost ? auditedMutations.get(path) : undefined
@@ -184,52 +201,65 @@ async function handleAuth({ request, context }: { request: Request; context: App
     path === "/change-password" || path === EMAIL_CHANGE_COMPLETE_PATH
   const session =
     action || adminAction || sendsSecurityNotification
-      ? await auth.api.getSession({ headers: request.headers })
+      ? yield* bindingOperation("auth.session", () =>
+          auth.api.getSession({ headers: request.headers }),
+        )
       : null
   const adminAudit = adminAction
-    ? await resolveAdminAudit(context, request, path, adminAction, session)
+    ? yield* resolveAdminAudit(context, request, path, adminAction, session)
     : undefined
-  const response = await auth.handler(request)
+  // Once Better Auth runs the request, its audit and notifications are queued even when the
+  // client goes away.
+  return yield* Effect.uninterruptible(
+    Effect.gen(function* () {
+      const response = yield* bindingOperation("auth.handler", () => auth.handler(request))
 
-  if (action && session?.user.id && response.ok) {
-    context.executionContext.waitUntil(recordAuthAudit(context, action, session.user.id))
-  }
+      if (action && session?.user.id && response.ok) {
+        yield* waitUntilEffect(
+          context.executionContext,
+          recordAuthAudit(context, action, session.user.id),
+        )
+      }
 
-  if (adminAudit && response.ok) {
-    context.executionContext.waitUntil(
-      Effect.runPromise(recordAdminAuditEffect(context, adminAudit)),
-    )
-  }
+      if (adminAudit && response.ok) {
+        yield* waitUntilEffect(
+          context.executionContext,
+          recordAdminAuditEffect(context, adminAudit),
+        )
+      }
 
-  const notificationAction =
-    path === "/change-password"
-      ? "auth.password-changed"
-      : path === EMAIL_CHANGE_COMPLETE_PATH
-        ? "auth.email-change-requested"
-        : undefined
-  if (notificationAction && session?.user.id && response.ok) {
-    // The session was read before the handler ran, so it still holds the replaced address.
-    const previousEmail =
-      notificationAction === "auth.email-change-requested" ? session.user.email : undefined
-    context.executionContext.waitUntil(
-      enqueueSecurityNotification(
-        context,
-        session.user.id,
-        notificationAction,
-        session.user.id,
-        previousEmail,
-      ),
-    )
-  }
+      const notificationAction =
+        path === "/change-password"
+          ? "auth.password-changed"
+          : path === EMAIL_CHANGE_COMPLETE_PATH
+            ? "auth.email-change-requested"
+            : undefined
+      if (notificationAction && session?.user.id && response.ok) {
+        // The session was read before the handler ran, so it still holds the replaced address.
+        const previousEmail =
+          notificationAction === "auth.email-change-requested" ? session.user.email : undefined
+        yield* waitUntilEffect(
+          context.executionContext,
+          enqueueSecurityNotification(
+            context,
+            session.user.id,
+            notificationAction,
+            session.user.id,
+            previousEmail,
+          ),
+        )
+      }
 
-  return privateAuthResponse(response)
-}
+      return privateAuthResponse(response)
+    }),
+  )
+})
 
 export const Route = createFileRoute("/api/auth/$")({
   server: {
     handlers: {
-      GET: handleAuth,
-      POST: handleAuth,
+      GET: routeHandler(handleAuth),
+      POST: routeHandler(handleAuth),
     },
   },
 })

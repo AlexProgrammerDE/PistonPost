@@ -301,12 +301,13 @@ describe("banned author visibility", () => {
       .select({ id: user.id, role: user.role, banned: user.banned, banExpires: user.banExpires })
       .from(user)
       .all()
+    const now = new Date()
     const access = Record.fromEntries(
-      viewers.map((viewer) => [viewer.id, canViewMedia(audience, row.ownerId, viewer)]),
+      viewers.map((viewer) => [viewer.id, canViewMedia(audience, row.ownerId, viewer, now)]),
     )
 
     expect(audience).toBe("owner-or-admin")
-    expect(canViewMedia(audience, row.ownerId, null)).toBeFalse()
+    expect(canViewMedia(audience, row.ownerId, null, now)).toBeFalse()
     expect(access).toEqual({ banned: true, author: false, viewer: false, admin: true })
   })
 })

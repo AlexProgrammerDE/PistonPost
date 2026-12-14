@@ -750,6 +750,7 @@
         "src/lib/pwa/native-share.ts",
         "src/lib/social-card-fonts.ts",
         "src/push/transport.ts",
+        "src/routes/media.upload.$mediaId.ts",
         "src/server/account-deletion-steps.ts",
         "src/server/account-media-purge.ts",
         "src/server/auth.ts",

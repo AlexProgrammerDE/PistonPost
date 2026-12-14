@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
+import { Effect } from "effect"
+
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
 
 import { imageUploadIntentSlotsStatement } from "./image-upload-intent-statements"
 import { finalizeImageUploadStatements } from "./image-upload-statements"
+
+function finalizeStatements(...arguments_: Parameters<typeof finalizeImageUploadStatements>) {
+  return Effect.runSync(finalizeImageUploadStatements(...arguments_))
+}
 
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
 afterEach(() => {
@@ -90,7 +96,7 @@ describe("image upload intent slots", () => {
         providerMetadata: { postId: "post", ordinal: result.nextOrdinal },
       })
       .run()
-    const statements = finalizeImageUploadStatements(
+    const statements = finalizeStatements(
       {
         assetId: added,
         r2Key,

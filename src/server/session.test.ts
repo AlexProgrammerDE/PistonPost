@@ -4,9 +4,10 @@ import { isActiveAdministrator } from "./request-session"
 
 describe("administrator authorization", () => {
   test("uses fresh database role state instead of cached client state", () => {
-    expect(isActiveAdministrator({ role: "admin", banned: false })).toBeTrue()
-    expect(isActiveAdministrator({ role: "user", banned: false })).toBeFalse()
-    expect(isActiveAdministrator({ role: "admin", banned: true })).toBeFalse()
-    expect(isActiveAdministrator(undefined)).toBeFalse()
+    const now = new Date("2026-11-16T00:00:00Z")
+    expect(isActiveAdministrator({ role: "admin", banned: false }, now)).toBeTrue()
+    expect(isActiveAdministrator({ role: "user", banned: false }, now)).toBeFalse()
+    expect(isActiveAdministrator({ role: "admin", banned: true }, now)).toBeFalse()
+    expect(isActiveAdministrator(undefined, now)).toBeFalse()
   })
 })

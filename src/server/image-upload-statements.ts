@@ -1,4 +1,6 @@
-import type { Statement } from "./post-lifecycle-statements"
+import { Clock, Effect } from "effect"
+
+import { jsonParam, type Statement } from "./post-lifecycle-statements"
 
 // An upload can finish only while it is pending and nobody has queued its cleanup.
 const uploadable = `status = 'pending'
@@ -40,11 +42,15 @@ type FinalizeTarget =
  * The first statement is the status change. When it changes no rows, every
  * follow-up is skipped.
  */
-export function finalizeImageUploadStatements(
+export const finalizeImageUploadStatements = Effect.fn("finalizeImageUploadStatements")(function* (
   image: FinalizedImage,
   target: FinalizeTarget,
-): Statement[] {
-  const now = Date.now()
+) {
+  const now = yield* Clock.currentTimeMillis
+  const providerMetadata = yield* jsonParam({
+    ...image.providerMetadata,
+    finalizeToken: image.finalizeToken,
+  })
   const guard = `exists (select 1 from media_assets where id = ?
     and status = 'ready' and json_extract(provider_metadata, '$.finalizeToken') = ?)`
   const guardParams = [image.assetId, image.finalizeToken]
@@ -65,7 +71,7 @@ export function finalizeImageUploadStatements(
         image.width,
         image.height,
         image.checksum,
-        JSON.stringify({ ...image.providerMetadata, finalizeToken: image.finalizeToken }),
+        providerMetadata,
         now,
         image.assetId,
         image.r2Key,
@@ -117,4 +123,4 @@ export function finalizeImageUploadStatements(
   }
 
   return statements
-}
+})

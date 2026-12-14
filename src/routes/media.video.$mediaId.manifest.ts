@@ -2,12 +2,13 @@ import { createFileRoute } from "@tanstack/react-router"
 import { Effect, Schema, Result } from "effect"
 
 import type { AppRequestContext } from "@/server"
+import { routeHandler } from "@/server/request-effect"
 import { getDeliverableVideo } from "@/server/video-delivery"
 import { resolveVideoPlaybackUrl } from "@/server/video-playback"
 
 const playbackFormatSchema = Schema.Literals(["dash", "hls"])
 
-async function videoManifest({
+const videoManifest = Effect.fn("Route.videoManifest")(function* ({
   request,
   context,
   params,
@@ -26,16 +27,17 @@ async function videoManifest({
   )
   if (!Result.isSuccess(format)) return new Response("Invalid playback format", { status: 400 })
 
-  const video = await getDeliverableVideo(request, context, mediaId.success)
+  const video = yield* getDeliverableVideo(request, context, mediaId.success)
   if (!video) return new Response("Not found", { status: 404 })
 
-  const playbackUrl = await Effect.runPromise(
-    resolveVideoPlaybackUrl(context.env.STREAM.video(video.streamUid), format.success).pipe(
-      Effect.match({
-        onFailure: () => null,
-        onSuccess: (url) => url,
-      }),
-    ),
+  const playbackUrl = yield* resolveVideoPlaybackUrl(
+    context.env.STREAM.video(video.streamUid),
+    format.success,
+  ).pipe(
+    Effect.match({
+      onFailure: () => null,
+      onSuccess: (url) => url,
+    }),
   )
   if (!playbackUrl) return new Response("Playback unavailable", { status: 502 })
 
@@ -47,8 +49,8 @@ async function videoManifest({
       "Cache-Control": "private, no-store",
     },
   })
-}
+})
 
 export const Route = createFileRoute("/media/video/$mediaId/manifest")({
-  server: { handlers: { GET: videoManifest, HEAD: videoManifest } },
+  server: { handlers: { GET: routeHandler(videoManifest), HEAD: routeHandler(videoManifest) } },
 })

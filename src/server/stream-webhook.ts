@@ -10,6 +10,8 @@ import { logError } from "@/server/error-log"
 import { storeRefreshedVideoDownload, synchronizeVideoDownload } from "@/server/video-download"
 
 import { bindingOperation } from "./operation"
+import { routeHandler } from "./request-effect"
+import { waitUntilEffect } from "./server-function-failure"
 
 /** Stream reports `-1` for a duration or input dimension that it does not know yet. */
 const streamMeasurement = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(-1))
@@ -142,8 +144,6 @@ const processStreamWebhook = Effect.fn("processStreamWebhook")(function* (
   request: Request,
   context: AppRequestContext,
 ) {
-  const effectContext = yield* Effect.context()
-  const runBackgroundEffect = Effect.runPromiseWith(effectContext)
   const length = Number(request.headers.get("content-length") ?? 0)
   if (length > 64 * 1024) return new Response("Payload too large", { status: 413 })
   const body = yield* bindingOperation("processStreamWebhook", () => request.text())
@@ -202,13 +202,14 @@ const processStreamWebhook = Effect.fn("processStreamWebhook")(function* (
           }),
         ),
       )
-      context.executionContext.waitUntil(runBackgroundEffect(generateDownload))
+      yield* waitUntilEffect(context.executionContext, generateDownload)
     }
 
     return new Response("OK", { status: 200 })
   }).pipe(Effect.uninterruptible)
 })
 
-export function handleStreamWebhook(request: Request, context: AppRequestContext) {
-  return Effect.runPromise(processStreamWebhook(request, context), { signal: request.signal })
-}
+export const handleStreamWebhook = routeHandler(
+  ({ request, context }: { request: Request; context: AppRequestContext }) =>
+    processStreamWebhook(request, context),
+)

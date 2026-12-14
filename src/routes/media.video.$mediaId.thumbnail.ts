@@ -5,6 +5,7 @@ import { fitMediaDimensions } from "@/lib/media-image"
 import { createStreamThumbnailUrl, SOCIAL_VIDEO_THUMBNAIL_MAX_SIZE } from "@/lib/video-thumbnail"
 import type { AppRequestContext } from "@/server"
 import { cacheTagHeader } from "@/server/cache-tags"
+import { routeHandler } from "@/server/request-effect"
 import { getDeliverableVideo } from "@/server/video-delivery"
 import { resolveVideoThumbnailSource } from "@/server/video-playback"
 
@@ -58,7 +59,7 @@ const thumbnailSearchSchema = Schema.Struct({
   ),
 })
 
-async function videoThumbnail({
+const videoThumbnail = Effect.fn("Route.videoThumbnail")(function* ({
   request,
   context,
   params,
@@ -72,7 +73,7 @@ async function videoThumbnail({
   })(params.mediaId)
   if (!Result.isSuccess(mediaId)) return new Response("Not found", { status: 404 })
 
-  const video = await getDeliverableVideo(request, context, mediaId.success)
+  const video = yield* getDeliverableVideo(request, context, mediaId.success)
   if (!video) return new Response("Not found", { status: 404 })
 
   const requestUrl = new URL(request.url)
@@ -83,13 +84,13 @@ async function videoThumbnail({
   })
   if (!Result.isSuccess(search)) return new Response("Invalid thumbnail request", { status: 400 })
 
-  const thumbnailSource = await Effect.runPromise(
-    resolveVideoThumbnailSource(context.env.STREAM.video(video.streamUid)).pipe(
-      Effect.match({
-        onFailure: () => null,
-        onSuccess: (resolved) => resolved,
-      }),
-    ),
+  const thumbnailSource = yield* resolveVideoThumbnailSource(
+    context.env.STREAM.video(video.streamUid),
+  ).pipe(
+    Effect.match({
+      onFailure: () => null,
+      onSuccess: (resolved) => resolved,
+    }),
   )
   if (!thumbnailSource) return new Response("Thumbnail unavailable", { status: 502 })
   const defaultDimensions = fitMediaDimensions(
@@ -119,8 +120,8 @@ async function videoThumbnail({
         : {}),
     },
   })
-}
+})
 
 export const Route = createFileRoute("/media/video/$mediaId/thumbnail")({
-  server: { handlers: { GET: videoThumbnail, HEAD: videoThumbnail } },
+  server: { handlers: { GET: routeHandler(videoThumbnail), HEAD: routeHandler(videoThumbnail) } },
 })

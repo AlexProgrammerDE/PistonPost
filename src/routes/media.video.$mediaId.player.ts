@@ -1,12 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { Schema, Result } from "effect"
+import { Effect, Schema, Result } from "effect"
 
 import { VIDEO_THUMBNAIL_CACHE_VERSION } from "@/lib/video-thumbnail"
 import type { AppRequestContext } from "@/server"
 import { cacheTagHeader } from "@/server/cache-tags"
+import { routeHandler } from "@/server/request-effect"
 import { getDeliverableVideo } from "@/server/video-delivery"
 
-async function videoPlayer({
+const videoPlayer = Effect.fn("Route.videoPlayer")(function* ({
   request,
   context,
   params,
@@ -20,7 +21,7 @@ async function videoPlayer({
   })(params.mediaId)
   if (!Result.isSuccess(mediaId)) return new Response("Not found", { status: 404 })
 
-  const video = await getDeliverableVideo(request, context, mediaId.success)
+  const video = yield* getDeliverableVideo(request, context, mediaId.success)
   if (!video) return new Response("Not found", { status: 404 })
   const player = new URL(`https://iframe.videodelivery.net/${video.streamUid}`)
   player.searchParams.set(
@@ -43,8 +44,8 @@ async function videoPlayer({
         : {}),
     },
   })
-}
+})
 
 export const Route = createFileRoute("/media/video/$mediaId/player")({
-  server: { handlers: { GET: videoPlayer } },
+  server: { handlers: { GET: routeHandler(videoPlayer) } },
 })

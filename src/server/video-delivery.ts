@@ -11,7 +11,7 @@ import { canViewMedia, mediaAudience } from "@/server/media-access"
 
 import { bindingOperation } from "./operation"
 
-const getDeliverableVideoEffect = Effect.fn("Video.getDeliverable")(function* (
+export const getDeliverableVideo = Effect.fn("Video.getDeliverable")(function* (
   request: Request,
   context: AppRequestContext,
   mediaId: string,
@@ -73,9 +73,3 @@ const getDeliverableVideoEffect = Effect.fn("Video.getDeliverable")(function* (
     ],
   }
 })
-
-export function getDeliverableVideo(request: Request, context: AppRequestContext, mediaId: string) {
-  return Effect.runPromise(getDeliverableVideoEffect(request, context, mediaId), {
-    signal: request.signal,
-  })
-}

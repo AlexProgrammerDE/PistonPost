@@ -9,6 +9,7 @@ import {
   conflictFailure,
   normalizeServerFunctionFailure,
   publicServerFunctionError,
+  runPublicServerFunctionChain,
   runServerEffect,
   ServerFunctionFailure,
 } from "./server-function-failure"
@@ -63,8 +64,10 @@ describe("server function failure mapping", () => {
     expect(Result.isSuccess(parsed)).toBeFalse()
     if (Result.isSuccess(parsed)) return
 
-    const validation = normalizeServerFunctionFailure(parsed.failure)
-    const defect = normalizeServerFunctionFailure(new Error("private database error"))
+    const validation = parsed.failure.pipe(normalizeServerFunctionFailure, Effect.runSync)
+    const defect = Effect.runSync(
+      normalizeServerFunctionFailure(new Error("private database error")),
+    )
 
     expect(validation.error).toEqual({
       code: "INVALID_INPUT",
@@ -104,7 +107,7 @@ test("the public middleware envelope strips causes before error serialization", 
     operation: "write",
     cause: { sql: "private SQL text", providerToken: "private-token" },
   })
-  const publicError = publicServerFunctionError(cause)
+  const publicError = cause.pipe(publicServerFunctionError, Effect.runSync)
   expect(publicError).not.toBeInstanceOf(Error)
   expect(publicError).toEqual({
     code: "INTERNAL_ERROR",
@@ -115,9 +118,65 @@ test("the public middleware envelope strips causes before error serialization", 
   expect(JSON.stringify(publicError)).not.toContain("private")
   const expected = conflictFailure("The draft changed in another session.")
   Object.assign(expected.error, { cause, debug: "private SQL text" })
-  expect(expected.pipe(publicServerFunctionError)).toEqual({
+  expect(expected.pipe(publicServerFunctionError, Effect.runSync)).toEqual({
     code: "CONFLICT",
     message: "The draft changed in another session.",
   })
   expect(expected.error).toHaveProperty("cause", cause)
+})
+
+test("gives each internal failure its own request ID", () => {
+  const first = Effect.runSync(publicServerFunctionError(new Error("first")))
+  const second = Effect.runSync(publicServerFunctionError(new Error("second")))
+  expect(first.code).toBe("INTERNAL_ERROR")
+  expect(second.code).toBe("INTERNAL_ERROR")
+  if (first.code !== "INTERNAL_ERROR" || second.code !== "INTERNAL_ERROR") return
+  expect(first.requestId).toMatch(
+    /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u,
+  )
+  expect(first.requestId).not.toBe(second.requestId)
+})
+
+describe("public server function chain", () => {
+  test("passes framework control flow through unchanged", async () => {
+    const redirect = new Error("redirect")
+    const reported: unknown[] = []
+    const result = await rejectedValue(
+      runPublicServerFunctionChain(
+        () => Promise.reject(redirect),
+        (error) => {
+          reported.push(error)
+        },
+        (cause) => cause === redirect,
+      ),
+    )
+    expect(result).toBe(redirect)
+    expect(reported).toEqual([])
+  })
+
+  test("reports and rejects with the public wire error", async () => {
+    const reported: unknown[] = []
+    const result = await rejectedValue(
+      runPublicServerFunctionChain(
+        () => Promise.reject(conflictFailure("The draft changed in another session.")),
+        (error) => {
+          reported.push(error)
+        },
+        () => false,
+      ),
+    )
+    expect(result).toEqual({ code: "CONFLICT", message: "The draft changed in another session." })
+    expect(reported).toEqual([result])
+    expect(result).not.toBeInstanceOf(Error)
+  })
+
+  test("resolves with the chain result", async () => {
+    expect(
+      await runPublicServerFunctionChain(
+        () => Promise.resolve("done"),
+        () => undefined,
+        () => false,
+      ),
+    ).toBe("done")
+  })
 })

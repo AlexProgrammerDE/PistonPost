@@ -18,6 +18,8 @@ import {
 } from "@/lib/markdown"
 import type { AppRequestContext } from "@/server"
 import { cacheTagHeader, ownerCacheTag, postCacheTag } from "@/server/cache-tags"
+import { bindingOperation } from "@/server/operation"
+import { routeHandler } from "@/server/request-effect"
 
 const MAX_EXTERNAL_IMAGE_BYTES = 15 * 1024 * 1024
 const allowedImageTypes = new Set([
@@ -71,7 +73,7 @@ export function fetchExternalImage(
   })
 }
 
-async function deliverExternalImage({
+const deliverExternalImage = Effect.fn("Route.deliverExternalImage")(function* ({
   request,
   context,
   params,
@@ -104,31 +106,32 @@ async function deliverExternalImage({
     })
   }
 
-  const post = await createD1Database(context.env.DB)
-    .select({
-      authorId: schema.posts.authorId,
-      textContent: schema.posts.textContent,
-      visibility: schema.posts.visibility,
-    })
-    .from(schema.posts)
-    .where(
-      and(
-        eq(schema.posts.id, input.success.postId),
-        eq(schema.posts.status, "published"),
-        notBannedAccount(schema.posts.authorId),
-      ),
-    )
-    .get()
+  const post = yield* bindingOperation("external-image.post", () =>
+    createD1Database(context.env.DB)
+      .select({
+        authorId: schema.posts.authorId,
+        textContent: schema.posts.textContent,
+        visibility: schema.posts.visibility,
+      })
+      .from(schema.posts)
+      .where(
+        and(
+          eq(schema.posts.id, input.success.postId),
+          eq(schema.posts.status, "published"),
+          notBannedAccount(schema.posts.authorId),
+        ),
+      )
+      .get(),
+  )
   if (!post?.textContent || !markdownContainsImageUrl(post.textContent, input.success.source)) {
     return new Response("Not found", { status: 404 })
   }
 
-  const source = await Effect.runPromise(
-    fetchExternalImage(input.success.source).pipe(
-      // Check each redirect target before following it.
-      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      Effect.provide(FetchHttpClient.layer),
-    ),
+  const source = yield* fetchExternalImage(input.success.source).pipe(
+    // Check each redirect target before following it.
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- this server route handler is the program's entry point
+    Effect.provide(FetchHttpClient.layer),
   )
   if (!source || source.status < 200 || source.status >= 300) {
     return new Response("Not found", { status: 404 })
@@ -147,12 +150,11 @@ async function deliverExternalImage({
     return new Response("Unsupported image", { status: 415 })
   }
 
-  const transformed = await context.env.IMAGES.input(
-    limitImageBody(Stream.toReadableStream(source.stream)),
-  )
-    .transform({ width: 1600, height: 1600, fit: "scale-down" })
-    .output({ format: "image/webp", quality: 82, anim: false })
-    .catch(() => null)
+  const transformed = yield* bindingOperation("external-image.transform", () =>
+    context.env.IMAGES.input(limitImageBody(Stream.toReadableStream(source.stream)))
+      .transform({ width: 1600, height: 1600, fit: "scale-down" })
+      .output({ format: "image/webp", quality: 82, anim: false }),
+  ).pipe(Effect.orElseSucceed(() => null))
   if (!transformed) return new Response("Unsupported image", { status: 415 })
   const response = transformed.response()
   const headers = new Headers(response.headers)
@@ -173,8 +175,8 @@ async function deliverExternalImage({
     )
   }
   return new Response(response.body, { status: response.status, headers })
-}
+})
 
 export const Route = createFileRoute("/media/external-image/$postId")({
-  server: { handlers: { GET: deliverExternalImage } },
+  server: { handlers: { GET: routeHandler(deliverExternalImage) } },
 })

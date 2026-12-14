@@ -5,6 +5,7 @@ import type { AppRequestContext } from "@/server"
 import { readUnsubscribeKeyring } from "@/server/email-config"
 import { applyUnsubscribeToken } from "@/server/email-preference-service"
 import { logError } from "@/server/error-log"
+import { routeHandler } from "@/server/request-effect"
 
 function unsubscribeResponse(status: 204 | 400 | 415 | 500) {
   return new Response(null, {
@@ -73,6 +74,7 @@ const oneClickUnsubscribe = Effect.fn("EmailOneClick.unsubscribe")(function* (
 })
 
 /** HTTP boundary for one-click unsubscribe requests from mail clients. */
-export function handleOneClickUnsubscribe(request: Request, context: AppRequestContext) {
-  return Effect.runPromise(oneClickUnsubscribe(request, context))
-}
+export const handleOneClickUnsubscribe = routeHandler(
+  ({ request, context }: { request: Request; context: AppRequestContext }) =>
+    oneClickUnsubscribe(request, context),
+)

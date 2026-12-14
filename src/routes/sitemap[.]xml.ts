@@ -1,16 +1,21 @@
 import { createFileRoute } from "@tanstack/react-router"
+import { Effect } from "effect"
 
 import { createD1Database } from "@/db/d1-database"
 import { getPublicSitemapCounts } from "@/db/public-read-model"
 import { buildSitemapIndexXml } from "@/lib/sitemap"
 import type { AppRequestContext } from "@/server"
 import { SITEMAP_CACHE_TAG } from "@/server/cache-tags"
-import { runServerEffect } from "@/server/server-function-failure"
+import { routeHandler } from "@/server/request-effect"
 
-async function sitemap({ request, context }: { request: Request; context: AppRequestContext }) {
-  const counts = await runServerEffect(getPublicSitemapCounts(createD1Database(context.env.DB)), {
-    signal: request.signal,
-  })
+const sitemap = Effect.fn("Route.sitemap")(function* ({
+  request,
+  context,
+}: {
+  request: Request
+  context: AppRequestContext
+}) {
+  const counts = yield* getPublicSitemapCounts(createD1Database(context.env.DB))
   const origin = context.runtime.config.PUBLIC_APP_URL.origin
   const body = request.method === "HEAD" ? null : buildSitemapIndexXml(origin, counts)
   return new Response(body, {
@@ -22,8 +27,8 @@ async function sitemap({ request, context }: { request: Request; context: AppReq
       "X-Content-Type-Options": "nosniff",
     },
   })
-}
+})
 
 export const Route = createFileRoute("/sitemap.xml")({
-  server: { handlers: { GET: sitemap, HEAD: sitemap } },
+  server: { handlers: { GET: routeHandler(sitemap), HEAD: routeHandler(sitemap) } },
 })

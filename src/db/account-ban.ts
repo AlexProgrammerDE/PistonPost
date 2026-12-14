@@ -14,7 +14,7 @@ type BanState = {
  * Match the Better Auth admin plugin: a ban applies while `banned` is set and the ban has no
  * expiry or expires in the future. An expired ban no longer applies.
  */
-export function isBannedUser(account: BanState, now = new Date()) {
+export function isBannedUser(account: BanState, now: Date) {
   return (
     account.banned === true && (!account.banExpires || account.banExpires.getTime() > now.getTime())
   )

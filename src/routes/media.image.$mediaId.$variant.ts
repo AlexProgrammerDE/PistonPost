@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { Schema, Result } from "effect"
+import { DateTime, Effect, Schema, Result } from "effect"
 
 import { createD1Database } from "@/db/d1-database"
 import { imageDeliveryQuery } from "@/db/media-read-model"
@@ -19,11 +19,13 @@ import {
   type MediaImageVariant,
 } from "@/lib/media-image"
 import type { AppRequestContext } from "@/server"
-import { createRequestAuth } from "@/server/auth"
+import { createRequestAuthEffect } from "@/server/auth"
 import { byteStream } from "@/server/byte-stream"
 import { cacheTagHeader, mediaCacheTag, ownerCacheTag, postCacheTag } from "@/server/cache-tags"
 import { requestValidatorsMatch } from "@/server/http-cache"
 import { canViewMedia, mediaAudience } from "@/server/media-access"
+import { bindingOperation } from "@/server/operation"
+import { routeHandler } from "@/server/request-effect"
 
 const variants = {
   avatar: {
@@ -65,11 +67,11 @@ type ResolvedImageRequest = {
   readonly variant: MediaImageVariant
 }
 
-async function resolveImageRequest({
+const resolveImageRequest = Effect.fn("Route.resolveImageRequest")(function* ({
   request,
   context,
   params,
-}: ImageHandlerArguments): Promise<ResolvedImageRequest | Response> {
+}: ImageHandlerArguments) {
   const input = Schema.decodeUnknownResult(routeInput, { errors: "all" })(params)
   if (!Result.isSuccess(input)) return new Response("Not found", { status: 404 })
   const searchParams = new URL(request.url).searchParams
@@ -92,7 +94,9 @@ async function resolveImageRequest({
   }
 
   const database = createD1Database(context.env.DB)
-  const [row] = await imageDeliveryQuery(database, input.success.mediaId)
+  const [row] = yield* bindingOperation("media-image.read", () =>
+    imageDeliveryQuery(database, input.success.mediaId),
+  )
   if (!row?.asset.r2Key) return new Response("Not found", { status: 404 })
   const avatarRequest = input.success.variant === "avatar"
   if (
@@ -116,14 +120,17 @@ async function resolveImageRequest({
     authorBanned: row.postAuthorBanned || row.avatarOwnerBanned,
   })
   if (audience !== "public") {
-    const auth = await createRequestAuth(context)
-    const session = await auth.api.getSession({ headers: request.headers })
-    if (!canViewMedia(audience, row.asset.ownerId, session?.user)) {
+    const auth = yield* createRequestAuthEffect(context)
+    const session = yield* bindingOperation("media-image.session", () =>
+      auth.api.getSession({ headers: request.headers }),
+    )
+    const now = yield* DateTime.nowAsDate
+    if (!canViewMedia(audience, row.asset.ownerId, session?.user, now)) {
       return new Response("Not found", { status: 404 })
     }
   }
 
-  return {
+  const resolved: ResolvedImageRequest = {
     animation,
     asset: row.asset,
     postId: row.postId,
@@ -135,7 +142,8 @@ async function resolveImageRequest({
     r2Key: row.asset.r2Key,
     variant: input.success.variant,
   }
-}
+  return resolved
+})
 
 function imageEntityTag(image: ResolvedImageRequest, object: R2Object) {
   const rendition =
@@ -185,11 +193,13 @@ function notModifiedResponse(request: Request, image: ResolvedImageRequest, obje
     : undefined
 }
 
-async function deliverImage(arguments_: ImageHandlerArguments) {
-  const image = await resolveImageRequest(arguments_)
+const deliverImage = Effect.fn("Route.deliverImage")(function* (arguments_: ImageHandlerArguments) {
+  const image = yield* resolveImageRequest(arguments_)
   if (image instanceof Response) return image
 
-  const object = await arguments_.context.env.MEDIA.get(image.r2Key)
+  const object = yield* bindingOperation("media-image.get", () =>
+    arguments_.context.env.MEDIA.get(image.r2Key),
+  )
   if (!object) return new Response("Not found", { status: 404 })
   const notModified = notModifiedResponse(arguments_.request, image, object)
   if (notModified) return notModified
@@ -201,14 +211,19 @@ async function deliverImage(arguments_: ImageHandlerArguments) {
       : image.variant === "avatar"
         ? { width: image.requestedWidth, height: image.requestedWidth, fit: "cover" }
         : { width: image.requestedWidth, fit: "scale-down" }
-  const transformed = await arguments_.context.env.IMAGES.input(byteStream(object.body))
-    .transform(transform)
-    .output({
-      format: image.variant === "og" ? "image/jpeg" : "image/webp",
-      quality: selected.quality,
-      anim: shouldPreserveMediaImageAnimation(image.asset.mimeType, image.variant, image.animation),
-    })
-    .catch(() => null)
+  const transformed = yield* bindingOperation("media-image.transform", () =>
+    arguments_.context.env.IMAGES.input(byteStream(object.body))
+      .transform(transform)
+      .output({
+        format: image.variant === "og" ? "image/jpeg" : "image/webp",
+        quality: selected.quality,
+        anim: shouldPreserveMediaImageAnimation(
+          image.asset.mimeType,
+          image.variant,
+          image.animation,
+        ),
+      }),
+  ).pipe(Effect.orElseSucceed(() => null))
   if (!transformed) {
     // Keep the failure short-lived so a fixed transform or replacement image recovers quickly.
     return new Response("Unsupported image", {
@@ -220,20 +235,24 @@ async function deliverImage(arguments_: ImageHandlerArguments) {
   const headers = imageResponseHeaders(image, object, response.headers)
   headers.set("Content-Type", transformed.contentType())
   return new Response(response.body, { status: response.status, headers })
-}
+})
 
-async function deliverImageHead(arguments_: ImageHandlerArguments) {
-  const image = await resolveImageRequest(arguments_)
+const deliverImageHead = Effect.fn("Route.deliverImageHead")(function* (
+  arguments_: ImageHandlerArguments,
+) {
+  const image = yield* resolveImageRequest(arguments_)
   if (image instanceof Response) return image
 
-  const object = await arguments_.context.env.MEDIA.head(image.r2Key)
+  const object = yield* bindingOperation("media-image.head", () =>
+    arguments_.context.env.MEDIA.head(image.r2Key),
+  )
   if (!object) return new Response("Not found", { status: 404 })
   return (
     notModifiedResponse(arguments_.request, image, object) ??
     new Response(null, { status: 200, headers: imageResponseHeaders(image, object) })
   )
-}
+})
 
 export const Route = createFileRoute("/media/image/$mediaId/$variant")({
-  server: { handlers: { GET: deliverImage, HEAD: deliverImageHead } },
+  server: { handlers: { GET: routeHandler(deliverImage), HEAD: routeHandler(deliverImageHead) } },
 })

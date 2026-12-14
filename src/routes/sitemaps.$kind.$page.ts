@@ -18,7 +18,7 @@ import {
 } from "@/lib/sitemap"
 import type { AppRequestContext } from "@/server"
 import { SITEMAP_CACHE_TAG } from "@/server/cache-tags"
-import { runServerEffect } from "@/server/server-function-failure"
+import { routeHandler } from "@/server/request-effect"
 
 const sitemapKindSchema = Schema.Literals(["static", "posts", "profiles", "tags"])
 const sitemapPageSchema = Schema.Unknown.pipe(
@@ -35,7 +35,35 @@ const sitemapPageSchema = Schema.Unknown.pipe(
   .check(Schema.isInt())
   .check(Schema.isGreaterThan(0))
 
-async function sitemapPage({
+const sitemapBody = Effect.fn("Route.sitemapBody")(function* (
+  database: ReturnType<typeof createD1Database>,
+  origin: string,
+  kind: typeof sitemapKindSchema.Type,
+  page: number,
+  method: string,
+) {
+  const counts = yield* getPublicSitemapCounts(database)
+  const pageCount = kind === "static" ? 1 : sitemapPageCount(kind, counts[kind])
+  if (page > pageCount) return { found: false } as const
+  if (method === "HEAD") return { found: true, body: null } as const
+  if (kind === "static") return { found: true, body: buildStaticSitemapXml(origin) } as const
+
+  const limit = SITEMAP_PAGE_SIZES[kind]
+  const offset = (page - 1) * limit
+  if (kind === "posts") {
+    const records = yield* listPublicPostSitemapRecords(database, offset, limit)
+    return { found: true, body: buildPostSitemapXml(origin, records) } as const
+  }
+  if (kind === "profiles") {
+    const records = yield* listPublicProfileSitemapRecords(database, offset, limit)
+    return { found: true, body: buildProfileSitemapXml(origin, records) } as const
+  }
+  const records = yield* listPublicTagSitemapRecords(database, offset, limit)
+  const body = buildTagSitemapXml(origin, records)
+  return { found: true, body } as const
+})
+
+const sitemapPage = Effect.fn("Route.sitemapPage")(function* ({
   request,
   context,
   params,
@@ -53,30 +81,7 @@ async function sitemapPage({
   const page = decodedPage.value
   const origin = context.runtime.config.PUBLIC_APP_URL.origin
   const database = createD1Database(context.env.DB)
-  const sitemap = await runServerEffect(
-    Effect.gen(function* () {
-      const counts = yield* getPublicSitemapCounts(database)
-      const pageCount = kind === "static" ? 1 : sitemapPageCount(kind, counts[kind])
-      if (page > pageCount) return { found: false } as const
-      if (request.method === "HEAD") return { found: true, body: null } as const
-      if (kind === "static") return { found: true, body: buildStaticSitemapXml(origin) } as const
-
-      const limit = SITEMAP_PAGE_SIZES[kind]
-      const offset = (page - 1) * limit
-      if (kind === "posts") {
-        const records = yield* listPublicPostSitemapRecords(database, offset, limit)
-        return { found: true, body: buildPostSitemapXml(origin, records) } as const
-      }
-      if (kind === "profiles") {
-        const records = yield* listPublicProfileSitemapRecords(database, offset, limit)
-        return { found: true, body: buildProfileSitemapXml(origin, records) } as const
-      }
-      const records = yield* listPublicTagSitemapRecords(database, offset, limit)
-      const body = buildTagSitemapXml(origin, records)
-      return { found: true, body } as const
-    }),
-    { signal: request.signal },
-  )
+  const sitemap = yield* sitemapBody(database, origin, kind, page, request.method)
   if (!sitemap.found) return new Response("Sitemap page not found.", { status: 404 })
 
   return new Response(sitemap.body, {
@@ -88,8 +93,8 @@ async function sitemapPage({
       "X-Content-Type-Options": "nosniff",
     },
   })
-}
+})
 
 export const Route = createFileRoute("/sitemaps/$kind/$page")({
-  server: { handlers: { GET: sitemapPage, HEAD: sitemapPage } },
+  server: { handlers: { GET: routeHandler(sitemapPage), HEAD: routeHandler(sitemapPage) } },
 })

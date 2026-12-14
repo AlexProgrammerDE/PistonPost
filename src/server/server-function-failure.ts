@@ -1,4 +1,4 @@
-import { Effect, Schema, SchemaIssue } from "effect"
+import { type Context, Effect, Schema, SchemaIssue } from "effect"
 
 import {
   AuthorizationError,
@@ -13,6 +13,7 @@ import {
   ServerFunctionClientError,
   type ServerFunctionError,
 } from "@/lib/server-function-error"
+import { randomUuid } from "@/lib/server-uuid"
 import { HUMAN_VERIFICATION_ERROR_MESSAGE } from "@/lib/turnstile"
 import { StreamDirectUploadError } from "@/server/stream-direct-upload"
 import { TurnstileVerificationError } from "@/server/turnstile"
@@ -51,13 +52,8 @@ export function rateLimitedFailure(message: string, retryAfterSeconds = 60) {
 }
 
 export function internalFailure(cause: unknown, message = "Something went wrong. Try again.") {
-  return failure(
-    {
-      code: "INTERNAL_ERROR",
-      message,
-      requestId: crypto.randomUUID(),
-    },
-    cause,
+  return randomUuid.pipe(
+    Effect.map((requestId) => failure({ code: "INTERNAL_ERROR", message, requestId }, cause)),
   )
 }
 
@@ -76,44 +72,53 @@ function schemaIssues(error: Schema.SchemaError): ServerFunctionErrorIssues {
 }
 
 export function normalizeServerFunctionFailure(cause: unknown) {
-  if (Schema.is(ServerFunctionFailure)(cause)) return cause
-  if (cause instanceof ServerFunctionClientError) return failure(cause.details, cause)
+  if (Schema.is(ServerFunctionFailure)(cause)) return Effect.succeed(cause)
+  if (cause instanceof ServerFunctionClientError) {
+    return Effect.succeed(failure(cause.details, cause))
+  }
   const wireError = parseServerFunctionError(cause)
-  if (wireError) return failure(wireError, cause)
+  if (wireError) return Effect.succeed(failure(wireError, cause))
   if (cause instanceof Schema.SchemaError) {
-    return invalidInputFailure("Check the submitted values.", schemaIssues(cause))
+    return Effect.succeed(invalidInputFailure("Check the submitted values.", schemaIssues(cause)))
   }
   return internalFailure(cause)
 }
 
 /** Project only declared public fields before TanStack serializes a thrown failure. */
-export function publicServerFunctionError(cause: unknown) {
-  const normalized = normalizeServerFunctionFailure(cause)
-  // oxlint-disable-next-line effecttsgo/schema-sync -- projects an already-normalized failure in the synchronous error path.
-  return Schema.decodeSync(serverFunctionErrorSchema, { errors: "all" })(normalized.error)
-}
+export const publicServerFunctionError = Effect.fn("ServerFunction.publicError")(function* (
+  cause: unknown,
+) {
+  const normalized = yield* normalizeServerFunctionFailure(cause)
+  return yield* Schema.decodeEffect(serverFunctionErrorSchema)(normalized.error, {
+    errors: "all",
+  }).pipe(Effect.orDie)
+})
 
 export function mapEffectFailure(cause: unknown) {
-  if (Schema.is(ServerFunctionFailure)(cause)) return cause
+  if (Schema.is(ServerFunctionFailure)(cause)) return Effect.succeed(cause)
   if (Schema.is(AuthorizationError)(cause)) {
-    return cause.reason === "Authentication is required for this action."
-      ? unauthenticatedFailure()
-      : forbiddenFailure(cause.reason)
+    return Effect.succeed(
+      cause.reason === "Authentication is required for this action."
+        ? unauthenticatedFailure()
+        : forbiddenFailure(cause.reason),
+    )
   }
   if (Schema.is(NotFoundError)(cause)) {
-    return notFoundFailure(`The ${cause.entity} was not found.`)
+    return Effect.succeed(notFoundFailure(`The ${cause.entity} was not found.`))
   }
   if (Schema.is(InvalidCursorError)(cause)) {
-    return invalidInputFailure("The pagination cursor is invalid.")
+    return Effect.succeed(invalidInputFailure("The pagination cursor is invalid."))
   }
   if (Schema.is(ConflictError)(cause)) {
-    return conflictFailure(
-      `This ${cause.entity} was changed in another tab or device. Reload the page and try again.`,
+    return Effect.succeed(
+      conflictFailure(
+        `This ${cause.entity} was changed in another tab or device. Reload the page and try again.`,
+      ),
     )
   }
   if (Schema.is(TurnstileVerificationError)(cause)) {
     return cause.reason === "rejected"
-      ? invalidInputFailure(HUMAN_VERIFICATION_ERROR_MESSAGE)
+      ? Effect.succeed(invalidInputFailure(HUMAN_VERIFICATION_ERROR_MESSAGE))
       : internalFailure(cause)
   }
   if (Schema.is(StreamDirectUploadError)(cause)) {
@@ -121,10 +126,21 @@ export function mapEffectFailure(cause: unknown) {
   }
   if (Schema.is(UnsubscribeTokenError)(cause)) {
     return cause.message.startsWith("The link")
-      ? invalidInputFailure(cause.message)
+      ? Effect.succeed(invalidInputFailure(cause.message))
       : internalFailure(cause)
   }
   return internalFailure(cause)
+}
+
+/**
+ * Server code leaves Effect only here: at TanStack server function and server route boundaries,
+ * and for Worker background work. A failure rejects the promise with the failure itself.
+ */
+function runServerBoundary<Success, Failure>(
+  effect: Effect.Effect<Success, Failure>,
+  options?: { readonly signal?: AbortSignal },
+) {
+  return Effect.runPromise(effect, options)
 }
 
 /** Rejects with the mapped server function failure, which TanStack Start serializes. */
@@ -132,5 +148,46 @@ export function runServerEffect<Success, Failure>(
   effect: Effect.Effect<Success, Failure>,
   options?: { readonly signal?: AbortSignal },
 ) {
-  return Effect.runPromise(effect.pipe(Effect.mapError(mapEffectFailure)), options)
+  return runServerBoundary(
+    effect.pipe(Effect.catch((error) => Effect.flatMap(mapEffectFailure(error), Effect.fail))),
+    options,
+  )
 }
+
+/**
+ * Settles the rest of a server function chain. It is not cancelled here. Framework control flow
+ * such as a redirect passes through. Every other failure becomes its public wire error, which is
+ * reported and then thrown for TanStack Start to serialize.
+ */
+export function runPublicServerFunctionChain<A>(
+  next: () => Promise<A>,
+  report: (error: ServerFunctionError, failure: ServerFunctionFailure) => void,
+  passesThrough: (cause: unknown) => boolean,
+) {
+  return runServerBoundary(
+    // A rejection of the chain is a defect here, which the boundary rethrows unchanged.
+    Effect.promise(next).pipe(
+      Effect.catchDefect((error) =>
+        passesThrough(error)
+          ? Effect.die(error)
+          : Effect.gen(function* () {
+              const normalized = yield* normalizeServerFunctionFailure(error)
+              const publicError = yield* publicServerFunctionError(normalized)
+              report(publicError, normalized)
+              return yield* Effect.fail(publicError)
+            }),
+      ),
+    ),
+  )
+}
+
+/** Hands work to the Worker after the response. It keeps the services of the calling program. */
+export const waitUntilEffect = <A, E, R>(
+  executionContext: Pick<ExecutionContext, "waitUntil">,
+  effect: Effect.Effect<A, E, R>,
+) =>
+  Effect.contextWith((services: Context.Context<R>) =>
+    Effect.sync(() => {
+      executionContext.waitUntil(runServerBoundary(effect.pipe(Effect.provideContext(services))))
+    }),
+  )

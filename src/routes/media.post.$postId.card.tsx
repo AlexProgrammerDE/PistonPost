@@ -1,7 +1,7 @@
 import outfitLatinExtendedFontSource from "@fontsource-variable/outfit/files/outfit-latin-ext-wght-normal.woff2?inline"
 import outfitLatinFontSource from "@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2?inline"
 import { createFileRoute } from "@tanstack/react-router"
-import { Schema, Result } from "effect"
+import { Effect, Schema, Result } from "effect"
 import { Base64 } from "effect/encoding"
 import { ImageResponse } from "takumi-js/response"
 
@@ -14,7 +14,8 @@ import { SOCIAL_IMAGE_HEIGHT, SOCIAL_IMAGE_WIDTH } from "@/lib/seo"
 import { socialCardFallbackFonts } from "@/lib/social-card-fonts"
 import type { AppRequestContext } from "@/server"
 import { cacheTagHeader, ownerCacheTag, postCacheTag } from "@/server/cache-tags"
-import { runServerEffect } from "@/server/server-function-failure"
+import { bindingOperation } from "@/server/operation"
+import { routeHandler } from "@/server/request-effect"
 
 // The inline imports are base64 data URLs. Takumi loads them once per isolate and caches them by name.
 function inlineFont(source: string) {
@@ -42,7 +43,7 @@ const cardFonts = [
   ...socialCardFallbackFonts("Outfit", 2),
 ]
 
-async function textPostCard({
+const textPostCard = Effect.fn("Route.textPostCard")(function* ({
   request,
   context,
   params,
@@ -58,9 +59,7 @@ async function textPostCard({
   if (!Result.isSuccess(postId)) return new Response("Not found", { status: 404 })
 
   const database = createD1Database(context.env.DB)
-  const post = await runServerEffect(getPublishedPostRead(database, postId.success), {
-    signal: request.signal,
-  })
+  const post = yield* getPublishedPostRead(database, postId.success)
   if (post?.type !== "text") return new Response("Not found", { status: 404 })
 
   // Only the current versioned URL may render. Other query strings would each fill
@@ -103,15 +102,14 @@ async function textPostCard({
     },
   )
 
-  try {
-    await response.ready
-  } catch {
-    return new Response("Failed to generate image", { status: 500 })
-  }
+  const ready = yield* Effect.isSuccess(
+    bindingOperation("social-card.render", () => response.ready),
+  )
+  if (!ready) return new Response("Failed to generate image", { status: 500 })
 
   return response
-}
+})
 
 export const Route = createFileRoute("/media/post/$postId/card")({
-  server: { handlers: { GET: textPostCard, HEAD: textPostCard } },
+  server: { handlers: { GET: routeHandler(textPostCard), HEAD: routeHandler(textPostCard) } },
 })

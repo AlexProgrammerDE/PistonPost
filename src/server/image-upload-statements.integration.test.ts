@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
@@ -12,6 +12,10 @@ import {
 } from "./image-upload-statements"
 import { mediaCleanupJob, mediaCleanupJobSchema } from "./jobs"
 import type { Statement } from "./post-lifecycle-statements"
+
+function finalizeStatements(...arguments_: Parameters<typeof finalizeImageUploadStatements>) {
+  return Effect.runSync(finalizeImageUploadStatements(...arguments_))
+}
 
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
 afterEach(() => {
@@ -91,7 +95,7 @@ describe("image upload finalization", () => {
     expect(run(database, [reserveImageUploadKeyStatement(assetId, r2Key)])).toEqual([1])
     const changes = run(
       database,
-      finalizeImageUploadStatements(finalized(assetId, r2Key), {
+      finalizeStatements(finalized(assetId, r2Key), {
         kind: "draft-image",
         postId: "post",
         ordinal: 0,
@@ -121,7 +125,7 @@ describe("image upload finalization", () => {
     const before = database.$client.serialize()
     const changes = run(
       database,
-      finalizeImageUploadStatements(finalized(assetId, r2Key), {
+      finalizeStatements(finalized(assetId, r2Key), {
         kind: "draft-image",
         postId: "post",
         ordinal: 0,
@@ -139,7 +143,7 @@ describe("image upload finalization", () => {
     )
     const changes = run(
       database,
-      finalizeImageUploadStatements(finalized(assetId, r2Key), {
+      finalizeStatements(finalized(assetId, r2Key), {
         kind: "draft-image",
         postId: "post",
         ordinal: 0,
@@ -157,10 +161,7 @@ describe("image upload finalization", () => {
     run(database, [reserveImageUploadKeyStatement(assetId, r2Key)])
     database.$client.run("update media_assets set status = 'failed' where id = ?", [assetId])
     expect(
-      run(
-        database,
-        finalizeImageUploadStatements(finalized(assetId, r2Key), { kind: "edit-image" }),
-      ),
+      run(database, finalizeStatements(finalized(assetId, r2Key), { kind: "edit-image" })),
     ).toEqual([0])
   })
 
@@ -177,9 +178,9 @@ describe("image upload finalization", () => {
       image: `/media/image/${assetId}/avatar`,
       auditEventId,
     })
-    expect(
-      run(database, finalizeImageUploadStatements(finalized(assetId, r2Key), avatar("first"))),
-    ).toEqual([1, 1, 1, 1, 1])
+    expect(run(database, finalizeStatements(finalized(assetId, r2Key), avatar("first")))).toEqual([
+      1, 1, 1, 1, 1,
+    ])
     expect(
       database.$client
         .query("select avatar_media_id from profiles where user_id = 'test-user'")
@@ -193,9 +194,9 @@ describe("image upload finalization", () => {
     ])
 
     const before = database.$client.serialize()
-    expect(
-      run(database, finalizeImageUploadStatements(finalized(assetId, r2Key), avatar("second"))),
-    ).toEqual([0, 0, 0, 0, 0])
+    expect(run(database, finalizeStatements(finalized(assetId, r2Key), avatar("second")))).toEqual([
+      0, 0, 0, 0, 0,
+    ])
     expect(database.$client.serialize()).toEqual(before)
   })
 
@@ -223,8 +224,8 @@ describe("image upload finalization", () => {
     ])
     run(database, [reserveImageUploadKeyStatement(first, firstKey)])
     run(database, [reserveImageUploadKeyStatement(second, secondKey)])
-    run(database, finalizeImageUploadStatements(finalized(first, firstKey), avatarTarget(first)))
-    run(database, finalizeImageUploadStatements(finalized(second, secondKey), avatarTarget(second)))
+    run(database, finalizeStatements(finalized(first, firstKey), avatarTarget(first)))
+    run(database, finalizeStatements(finalized(second, secondKey), avatarTarget(second)))
 
     expect(
       database.$client
