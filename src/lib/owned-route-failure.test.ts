@@ -1,9 +1,9 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { isNotFound, isRedirect } from "@tanstack/react-router"
 import { Cause, Effect, Exit, Schema } from "effect"
 
-import { effectTest, runEffectTest } from "@/tests/effect-test"
+import { effectTest } from "@/tests/effect-test"
 
 import { loadOwned } from "./owned-route-failure"
 import { ServerFunctionClientError } from "./server-function-error"
@@ -34,18 +34,16 @@ describe("loadOwned", () => {
     }),
   )
 
-  test.each([
+  effectTest.each([
     ["missing", { code: "NOT_FOUND" as const, message: "The post was not found." }],
     ["someone else's", { code: "FORBIDDEN" as const, message: "Not yours." }],
   ])("shows not found for a %s item, from the server or the browser", (_case, details) =>
-    runEffectTest(() =>
-      Effect.gen(function* () {
-        const serverFailure = yield* failureOf(details)
-        const browserFailure = yield* failureOf(new ServerFunctionClientError(details))
-        expect(isNotFound(serverFailure)).toBe(true)
-        expect(isNotFound(browserFailure)).toBe(true)
-      }),
-    ),
+    Effect.gen(function* () {
+      const serverFailure = yield* failureOf(details)
+      const browserFailure = yield* failureOf(new ServerFunctionClientError(details))
+      expect(isNotFound(serverFailure)).toBe(true)
+      expect(isNotFound(browserFailure)).toBe(true)
+    }),
   )
 
   effectTest("passes other failures through", () =>

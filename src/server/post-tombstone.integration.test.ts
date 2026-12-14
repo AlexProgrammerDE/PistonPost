@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterEach, describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
 import { Effect, Record as EffectRecord } from "effect"
@@ -7,7 +7,7 @@ import { createPost, createUser } from "@/db/factories"
 import { getPublishedPostRead } from "@/db/public-read-model"
 import { auditEvents, posts, profiles, user } from "@/db/schema"
 import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
-import { effectTest, runEffectTest } from "@/tests/effect-test"
+import { effectTest } from "@/tests/effect-test"
 
 import { findModeratedPostTombstone } from "./post-tombstone"
 import { requestActor } from "./request-session"
@@ -139,7 +139,7 @@ function postPageResults(database: TestDatabase, postId: string) {
 }
 
 describe("post page visibility", () => {
-  it.each([
+  effectTest.each([
     ["public", { anonymous: "post", owner: "post", admin: "post", other: "post" }],
     ["unlisted", { anonymous: "post", owner: "post", admin: "post", other: "post" }],
     [
@@ -159,13 +159,11 @@ describe("post page visibility", () => {
       { anonymous: "not-found", owner: "not-found", admin: "not-found", other: "not-found" },
     ],
   ] as const)("resolves a %s post for each viewer", (postId, expected) =>
-    runEffectTest(() =>
-      Effect.gen(function* () {
-        const database = seedDatabase()
-        const results = yield* postPageResults(database, postId)
-        expect(results).toEqual(expected)
-      }),
-    ),
+    Effect.gen(function* () {
+      const database = seedDatabase()
+      const results = yield* postPageResults(database, postId)
+      expect(results).toEqual(expected)
+    }),
   )
 
   effectTest("tells the owner and an administrator what was hidden, when, and why", () =>

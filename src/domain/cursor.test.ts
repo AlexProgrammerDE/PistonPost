@@ -1,9 +1,9 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { Effect } from "effect"
 import { Base64Url } from "effect/encoding"
 
-import { effectTest, runEffectTest } from "@/tests/effect-test"
+import { effectTest } from "@/tests/effect-test"
 
 import { decodePublicPostCursor, encodePublicPostCursor } from "./cursor"
 
@@ -24,16 +24,14 @@ describe("public post cursors", () => {
     }),
   )
 
-  it.each([8.64e15 + 1, -8.64e15 - 1, 1e300, 1.5])(
+  effectTest.each([8.64e15 + 1, -8.64e15 - 1, 1e300, 1.5])(
     "rejects a timestamp that is not a valid date in milliseconds: %p",
     (publishedAt) =>
-      runEffectTest(() =>
-        Effect.gen(function* () {
-          const value = Base64Url.encode(JSON.stringify({ publishedAt, id: "01K123" }))
-          const result = yield* Effect.exit(decodePublicPostCursor(value))
-          expect(result._tag).toBe("Failure")
-        }),
-      ),
+      Effect.gen(function* () {
+        const value = Base64Url.encode(JSON.stringify({ publishedAt, id: "01K123" }))
+        const result = yield* Effect.exit(decodePublicPostCursor(value))
+        expect(result._tag).toBe("Failure")
+      }),
   )
 
   effectTest("accepts the largest valid date", () =>

@@ -1,10 +1,11 @@
-import { expect, test } from "bun:test"
+import { expect } from "bun:test"
 
 import { localization } from "@better-auth-ui/core"
 import { type AnyFormApi, FieldApi, FormApi } from "@tanstack/react-form"
 import { Effect, Result } from "effect"
 
 import { AuthCallError } from "@/lib/auth/auth-action-atom"
+import { effectTest } from "@/tests/effect-test"
 
 import { runAuthFormAction, showInvalidPasswordOnField } from "./auth-form"
 
@@ -25,39 +26,41 @@ function rejectWith(status: number, error: { readonly code: string; readonly mes
 // AuthFormRoot submits through runAuthFormAction, which shows a failed submit as the form's error.
 // The submit rejects with the original error, as useAuthPromiseAction does.
 function submitAction(form: AnyFormApi, action: Effect.Effect<unknown, AuthCallError>) {
-  return Effect.runPromise(
-    runAuthFormAction(form, async () => {
-      const result = await Effect.runPromise(
-        Effect.result(action.pipe(showInvalidPasswordOnField(form, "password", localization))),
-      )
-      if (Result.isFailure(result)) throw result.failure.cause
-    }),
-  )
+  return runAuthFormAction(form, async () => {
+    const result = await Effect.runPromise(
+      Effect.result(action.pipe(showInvalidPasswordOnField(form, "password", localization))),
+    )
+    if (Result.isFailure(result)) throw result.failure.cause
+  })
 }
 
-test("shows a rejected password on the password field instead of the form", async () => {
-  const { form, field } = passwordForm()
+effectTest("shows a rejected password on the password field instead of the form", () =>
+  Effect.gen(function* () {
+    const { form, field } = passwordForm()
 
-  await submitAction(
-    form,
-    rejectWith(400, { code: "INVALID_PASSWORD", message: "Invalid password" }),
-  )
+    yield* submitAction(
+      form,
+      rejectWith(400, { code: "INVALID_PASSWORD", message: "Invalid password" }),
+    )
 
-  const errors: readonly unknown[] = field.state.meta.errors
-  expect(errors).toEqual([{ message: "Invalid password" }])
-  expect(form.state.errorMap.onServer).toBeUndefined()
-})
+    const errors: readonly unknown[] = field.state.meta.errors
+    expect(errors).toEqual([{ message: "Invalid password" }])
+    expect(form.state.errorMap.onServer).toBeUndefined()
+  }),
+)
 
-test("leaves other errors to the form", async () => {
-  const { form, field } = passwordForm()
+effectTest("leaves other errors to the form", () =>
+  Effect.gen(function* () {
+    const { form, field } = passwordForm()
 
-  const submitted = await submitAction(
-    form,
-    rejectWith(429, { code: "TOO_MANY_REQUESTS", message: "Slow down" }),
-  )
+    const submitted = yield* submitAction(
+      form,
+      rejectWith(429, { code: "TOO_MANY_REQUESTS", message: "Slow down" }),
+    )
 
-  expect(submitted).toBe(false)
-  expect(field.state.meta.errors).toEqual([])
-  const formError: unknown = form.state.errorMap.onServer
-  expect(formError).toEqual({ message: "Slow down" })
-})
+    expect(submitted).toBe(false)
+    expect(field.state.meta.errors).toEqual([])
+    const formError: unknown = form.state.errorMap.onServer
+    expect(formError).toEqual({ message: "Slow down" })
+  }),
+)
