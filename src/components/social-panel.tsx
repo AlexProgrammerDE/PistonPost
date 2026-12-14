@@ -314,7 +314,8 @@ export function SocialPanel({
 
   const saveHeart = useAtomSet(saveHeartAtom(postId), { mode: "promise" })
   const heartMutation = useMutation({
-    mutationFn: (active: boolean) => saveHeart({ active, viewerId: sessionUserId, queryClient }),
+    mutationFn: (active: boolean) =>
+      saveHeart({ active, viewerId: sessionUserId, queryClient, placement: "post" }),
     onError: (error) => toast.error(socialActionMessage(error) ?? "The heart could not be saved."),
   })
 

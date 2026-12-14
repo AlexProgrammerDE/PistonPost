@@ -5,6 +5,7 @@ import { FormPageSkeleton } from "@/components/LoadingStates"
 import { PostComposer } from "@/components/post-composer"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { readingPageClassName } from "@/lib/page-layout"
+import { runRouteEffect } from "@/lib/route-effect"
 import { getComposerViewer } from "@/server/composer-viewer"
 import { getPublicRuntimeConfig } from "@/server/public-config"
 
@@ -20,10 +21,17 @@ export const Route = createFileRoute("/posts/new")({
     }),
     { parseOptions: { errors: "all" } },
   ),
-  loader: async () => {
-    const [viewer, config] = await Promise.all([getComposerViewer(), getPublicRuntimeConfig()])
-    return { viewer, turnstileSiteKey: config.turnstileSiteKey }
-  },
+  loader: () =>
+    runRouteEffect(
+      Effect.all(
+        [Effect.promise(() => getComposerViewer()), Effect.promise(() => getPublicRuntimeConfig())],
+        {
+          concurrency: "unbounded",
+        },
+      ).pipe(
+        Effect.map(([viewer, config]) => ({ viewer, turnstileSiteKey: config.turnstileSiteKey })),
+      ),
+    ),
   head: () => ({
     meta: [{ title: "New post · PistonPost" }, { name: "robots", content: "noindex, nofollow" }],
   }),

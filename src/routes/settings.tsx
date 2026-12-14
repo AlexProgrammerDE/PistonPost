@@ -10,11 +10,13 @@ import {
   useLocation,
 } from "@tanstack/react-router"
 import { createIsomorphicFn } from "@tanstack/react-start"
+import { Effect } from "effect"
 import { Activity, Bell, KeyRound, ShieldCheck, UserRound } from "lucide-react"
 
 import { authClient } from "@/auth/client"
 import { SettingsLayoutSkeleton } from "@/components/LoadingStates"
 import { readingPageClassName } from "@/lib/page-layout"
+import { runRouteEffect } from "@/lib/route-effect"
 import { getVisibleSettingsViews } from "@/lib/settings-views"
 import { getCurrentSession } from "@/server/session"
 
@@ -29,18 +31,22 @@ const ensureSettingsSession = createIsomorphicFn()
   .client((queryClient) => ensureSession(queryClient, authClient))
 
 export const Route = createFileRoute("/settings")({
-  beforeLoad: async ({ context: { queryClient }, location }) => {
-    const session = await ensureSettingsSession(queryClient)
-    if (!session) {
-      throw redirect({
-        to: "/auth/$authView",
-        params: { authView: "sign-in" },
-        search: { redirectTo: location.href },
-      })
-    }
-
-    return { session }
-  },
+  beforeLoad: ({ context: { queryClient }, location }) =>
+    runRouteEffect(
+      Effect.gen(function* () {
+        const session = yield* Effect.promise(() => ensureSettingsSession(queryClient))
+        if (!session) {
+          return yield* Effect.fail(
+            redirect({
+              to: "/auth/$authView",
+              params: { authView: "sign-in" },
+              search: { redirectTo: location.href },
+            }),
+          )
+        }
+        return { session }
+      }),
+    ),
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
   component: SettingsLayout,
   pendingComponent: SettingsLayoutSkeleton,

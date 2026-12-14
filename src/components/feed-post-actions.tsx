@@ -1,6 +1,7 @@
 "use client"
 
 import { useSession } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
 import { Link, useHydrated, useLocation } from "@tanstack/react-router"
 import { Heart, MessageCircle, Pencil } from "lucide-react"
@@ -23,16 +24,10 @@ import { PostLinkActions } from "@/components/post-share-actions"
 import { Toggle } from "@/components/ui/toggle"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { batchFeedPostIds } from "@/lib/feed-heart-state"
-import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
-import {
-  applyConfirmedHeart,
-  cachedFeedHeartStates,
-  feedHeartStatesQueryOptions,
-} from "@/lib/queries/social"
-import { userFacingServerMessage } from "@/lib/server-function-error"
+import { cachedFeedHeartStates, feedHeartStatesQueryOptions } from "@/lib/queries/social"
+import { socialActionMessage, saveHeartAtom } from "@/lib/social-panel-atoms"
 import { commentCountLabel, heartCountLabel, optimisticHeartCount } from "@/lib/social-state"
 import { cn } from "@/lib/utils"
-import { setHeart } from "@/server/social"
 
 type FeedHeartState = {
   readonly viewerId: string | null
@@ -141,20 +136,11 @@ function FeedHeartControl({
     (_current: boolean, next: boolean) => next,
   )
 
+  const saveHeart = useAtomSet(saveHeartAtom(postId), { mode: "promise" })
   const mutation = useMutation({
-    mutationFn: (active: boolean) => setHeart({ data: { postId, active } }),
-    onSuccess: async ({ heartCount: nextHeartCount }, active) => {
-      if (active) captureAnalyticsEvent("post_hearted", { placement: "feed" })
-      if (!viewerId) return
-      await applyConfirmedHeart(queryClient, {
-        viewerId,
-        postId,
-        active,
-        heartCount: nextHeartCount,
-      })
-    },
-    onError: (error) =>
-      toast.error(userFacingServerMessage(error) ?? "The heart could not be saved."),
+    mutationFn: (active: boolean) =>
+      saveHeart({ active, viewerId, queryClient, placement: "feed" }),
+    onError: (error) => toast.error(socialActionMessage(error) ?? "The heart could not be saved."),
   })
   const displayedHeartCount = optimisticHeartCount(heartCount, hasHeart, optimisticHasHeart)
   const countId = useId()
@@ -205,13 +191,10 @@ function FeedHeartControl({
     // Ignore presses while a change saves instead of disabling the toggle: a disabled button drops
     // keyboard focus to the page body.
     if (!viewerId || mutation.isPending) return
-    startTransition(async () => {
+    startTransition(() => {
       setOptimisticHasHeart(nextHasHeart)
-      try {
-        await mutation.mutateAsync(nextHasHeart)
-      } catch {
-        // React restores the confirmed state when this transition settles.
-      }
+      // React restores the confirmed state when this transition settles.
+      return mutation.mutateAsync(nextHasHeart).catch(() => undefined)
     })
   }
 

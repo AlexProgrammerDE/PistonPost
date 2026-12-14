@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { feedPageHref } from "@/lib/feed-pagination"
 import { readingPageClassName } from "@/lib/page-layout"
 import { feedQueryOptions, tagQueryOptions } from "@/lib/queries/posts"
+import { runRouteEffect } from "@/lib/route-effect"
 import { absoluteUrl, createSeoHead } from "@/lib/seo"
 import { activeSharedViewTransitionKind } from "@/lib/view-transitions"
 
@@ -37,18 +38,23 @@ const feedSearchSchema = Schema.Struct({
 export const Route = createFileRoute("/tag/$tag")({
   validateSearch: Schema.toStandardSchemaV1(feedSearchSchema, { parseOptions: { errors: "all" } }),
   loaderDeps: ({ search }) => ({ cursor: search.cursor }),
-  loader: async ({ context, params, deps }) => {
-    const tag = normalizeTagParam(params.tag)
-    if (!tag) throw notFound()
-    // Start the feed without waiting for it, so the tag heading shows while posts load.
-    void context.queryClient
-      .infiniteQuery(feedQueryOptions({ tag }, deps.cursor))
-      .catch(() => undefined)
-    // oxlint-disable-next-line typescript/no-deprecated -- RouterQueryClient overrides ensureQueryData to stop loader retries; query() would skip that policy.
-    const tagRead = await context.queryClient.ensureQueryData(tagQueryOptions(tag))
-    if (!tagRead) throw notFound()
-    return tagRead
-  },
+  loader: ({ context, params, deps }) =>
+    runRouteEffect(
+      Effect.gen(function* () {
+        const tag = normalizeTagParam(params.tag)
+        if (!tag) return yield* Effect.fail(notFound())
+        // Start the feed without waiting for it, so the tag heading shows while posts load.
+        void context.queryClient
+          .infiniteQuery(feedQueryOptions({ tag }, deps.cursor))
+          .catch(() => undefined)
+        const tagRead = yield* Effect.promise(() =>
+          // oxlint-disable-next-line typescript/no-deprecated -- RouterQueryClient overrides ensureQueryData to stop loader retries; query() would skip that policy.
+          context.queryClient.ensureQueryData(tagQueryOptions(tag)),
+        )
+        if (!tagRead) return yield* Effect.fail(notFound())
+        return tagRead
+      }),
+    ),
   head: ({ loaderData, params, match }) => {
     const normalizedTag = loaderData?.normalizedName ?? params.tag.toLocaleLowerCase("en-US")
     const displayName = loaderData?.displayName ?? params.tag

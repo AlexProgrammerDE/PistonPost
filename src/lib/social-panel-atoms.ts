@@ -33,9 +33,9 @@ function attempt<A>(run: () => Promise<A>) {
 }
 
 /**
- * Saves a heart and writes the confirmed count to the caches. It is the heart mutation's function,
- * so TanStack Query keeps the pending and error state. It stays alive, so a heart finishes after the
- * page closes.
+ * Saves a heart and writes the confirmed count to the caches. It is the heart mutation's function
+ * on the post page and in feeds, so TanStack Query keeps the pending and error state. It stays
+ * alive, so a heart finishes after the page closes.
  */
 export const saveHeartAtom = Atom.family((postId: string) =>
   appRuntime
@@ -44,13 +44,15 @@ export const saveHeartAtom = Atom.family((postId: string) =>
         active,
         viewerId,
         queryClient,
+        placement,
       }: {
         readonly active: boolean
         readonly viewerId: string | null
         readonly queryClient: QueryClient
+        readonly placement: "post" | "feed"
       }) {
         const { heartCount } = yield* attempt(() => setHeart({ data: { postId, active } }))
-        if (active) captureAnalyticsEvent("post_hearted", { placement: "post" })
+        if (active) captureAnalyticsEvent("post_hearted", { placement })
         if (!viewerId) return
         yield* attempt(() =>
           applyConfirmedHeart(queryClient, { viewerId, postId, active, heartCount }),

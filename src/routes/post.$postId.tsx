@@ -18,6 +18,7 @@ import { mediaPageClassName } from "@/lib/page-layout"
 import { trackPostDetailViewAtom } from "@/lib/post-detail-view-atom"
 import { postQueryOptions } from "@/lib/queries/posts"
 import { discussionQueryOptions } from "@/lib/queries/social"
+import { runRouteEffect } from "@/lib/route-effect"
 import { createSeoHead } from "@/lib/seo"
 import { getModeratedPost } from "@/server/posts"
 
@@ -49,21 +50,28 @@ const decodePostIdParam = Schema.decodeUnknownOption(
 
 export const Route = createFileRoute("/post/$postId")({
   validateSearch: Schema.toStandardSchemaV1(postSearchSchema, { parseOptions: { errors: "all" } }),
-  loader: async ({ context, params }) => {
-    const decodedPostId = decodePostIdParam(params.postId)
-    if (Option.isNone(decodedPostId)) throw notFound()
-    const postId = decodedPostId.value
-    // oxlint-disable-next-line typescript/no-deprecated -- RouterQueryClient overrides ensureQueryData to stop loader retries; query() would skip that policy.
-    const post = await context.queryClient.ensureQueryData(postQueryOptions(postId))
-    if (post) {
-      void context.queryClient.infiniteQuery(discussionQueryOptions(postId)).catch(() => undefined)
-      return { kind: "post" as const, post }
-    }
-    // The tombstone depends on the session, so it stays out of the shared post query cache.
-    const tombstone = await getModeratedPost({ data: { id: postId } })
-    if (!tombstone) throw notFound()
-    return tombstone
-  },
+  loader: ({ context, params }) =>
+    runRouteEffect(
+      Effect.gen(function* () {
+        const decodedPostId = decodePostIdParam(params.postId)
+        if (Option.isNone(decodedPostId)) return yield* Effect.fail(notFound())
+        const postId = decodedPostId.value
+        const post = yield* Effect.promise(() =>
+          // oxlint-disable-next-line typescript/no-deprecated -- RouterQueryClient overrides ensureQueryData to stop loader retries; query() would skip that policy.
+          context.queryClient.ensureQueryData(postQueryOptions(postId)),
+        )
+        if (post) {
+          void context.queryClient
+            .infiniteQuery(discussionQueryOptions(postId))
+            .catch(() => undefined)
+          return { kind: "post" as const, post }
+        }
+        // The tombstone depends on the session, so it stays out of the shared post query cache.
+        const tombstone = yield* Effect.promise(() => getModeratedPost({ data: { id: postId } }))
+        if (!tombstone) return yield* Effect.fail(notFound())
+        return tombstone
+      }),
+    ),
   headers: ({ loaderData }) => ({
     "Cache-Control":
       loaderData?.kind === "post" && loaderData.post.visibility === "public"
@@ -72,16 +80,24 @@ export const Route = createFileRoute("/post/$postId")({
   }),
   // Route heads ship in the client entry. Import the post helper here so its Markdown parser loads
   // with the post page instead of on every route.
-  head: async ({ loaderData, match }) =>
-    loaderData?.kind === "post"
-      ? (await import("@/lib/post-seo")).createPostSeoHead(loaderData.post, match.search.image)
-      : createSeoHead({
-          title: loaderData ? "Hidden post · PistonPost" : "Post · PistonPost",
-          description: "A post on PistonPost.",
-          path: match.pathname,
-          twitterCard: "summary",
-          indexing: "noindex",
-        }),
+  head: ({ loaderData, match }) =>
+    runRouteEffect(
+      loaderData?.kind === "post"
+        ? Effect.promise(() => import("@/lib/post-seo")).pipe(
+            Effect.map(({ createPostSeoHead }) =>
+              createPostSeoHead(loaderData.post, match.search.image),
+            ),
+          )
+        : Effect.succeed(
+            createSeoHead({
+              title: loaderData ? "Hidden post · PistonPost" : "Post · PistonPost",
+              description: "A post on PistonPost.",
+              path: match.pathname,
+              twitterCard: "summary",
+              indexing: "noindex",
+            }),
+          ),
+    ),
   component: PostDetail,
   pendingComponent: PostDetailSkeleton,
 })

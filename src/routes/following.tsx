@@ -20,6 +20,7 @@ import {
 import { feedPageHref } from "@/lib/feed-pagination"
 import { readingPageClassName } from "@/lib/page-layout"
 import { followingFeedQueryOptions } from "@/lib/queries/posts"
+import { runRouteEffect } from "@/lib/route-effect"
 import { getFollowingViewer } from "@/server/follows"
 
 const feedSearchSchema = Schema.Struct({
@@ -31,15 +32,18 @@ const feedSearchSchema = Schema.Struct({
 export const Route = createFileRoute("/following")({
   validateSearch: Schema.toStandardSchemaV1(feedSearchSchema, { parseOptions: { errors: "all" } }),
   loaderDeps: ({ search }) => ({ cursor: search.cursor }),
-  loader: async ({ context, deps }) => {
-    const viewer = await getFollowingViewer()
-    if (viewer) {
-      void context.queryClient
-        .infiniteQuery(followingFeedQueryOptions(viewer.id, deps.cursor))
-        .catch(() => undefined)
-    }
-    return viewer
-  },
+  loader: ({ context, deps }) =>
+    runRouteEffect(
+      Effect.gen(function* () {
+        const viewer = yield* Effect.promise(() => getFollowingViewer())
+        if (viewer) {
+          void context.queryClient
+            .infiniteQuery(followingFeedQueryOptions(viewer.id, deps.cursor))
+            .catch(() => undefined)
+        }
+        return viewer
+      }),
+    ),
   head: () => ({
     meta: [{ title: "Following · PistonPost" }, { name: "robots", content: "noindex, nofollow" }],
   }),

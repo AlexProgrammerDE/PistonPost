@@ -1,5 +1,6 @@
 "use client"
 
+import { useAtomSet } from "@effect/atom-react"
 import { useMutation } from "@tanstack/react-query"
 import { createFileRoute, useRouter } from "@tanstack/react-router"
 import { CircleAlert, Eye, Mail, Send } from "lucide-react"
@@ -33,6 +34,7 @@ import {
 } from "@/components/ui/item"
 import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
+import { adminActionAtom } from "@/lib/admin-action-atoms"
 import { adminEmailCampaignsDestination } from "@/lib/admin-sections"
 import { useAppForm } from "@/lib/forms/app-form"
 import { submitMutation } from "@/lib/forms/mutation-submit"
@@ -78,22 +80,29 @@ function EmailCampaigns() {
     mutationFn: (data: EmailCampaignInput) => previewEmailCampaign({ data }),
     onError: () => toast.error("The email preview could not be rendered."),
   })
+  const runAction = useAtomSet(adminActionAtom, { mode: "promise" })
   const create = useMutation({
-    mutationFn: (data: EmailCampaignInput) => createEmailCampaign({ data }),
-    onSuccess: async () => {
-      toast.success("Email campaign saved as a draft")
-      form.reset()
-      preview.reset()
-      await router.invalidate()
-    },
+    mutationFn: (data: EmailCampaignInput) =>
+      runAction({
+        run: () => createEmailCampaign({ data }),
+        onDone: () => {
+          toast.success("Email campaign saved as a draft")
+          form.reset()
+          preview.reset()
+        },
+        router,
+      }),
     onError: () => toast.error("The campaign could not be saved."),
   })
   const send = useMutation({
-    mutationFn: (id: string) => sendEmailCampaign({ data: { id } }),
-    onSuccess: async () => {
-      toast.success("Product update queued")
-      await router.invalidate()
-    },
+    mutationFn: (id: string) =>
+      runAction({
+        run: () => sendEmailCampaign({ data: { id } }),
+        onDone: () => {
+          toast.success("Product update queued")
+        },
+        router,
+      }),
     onError: () => toast.error("The campaign could not be queued."),
   })
   const form = useAppForm({

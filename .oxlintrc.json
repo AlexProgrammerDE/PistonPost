@@ -753,6 +753,7 @@
         "src/domain/media-state.ts",
         "src/email/transport.ts",
         "src/email/unsubscribe.ts",
+        "src/lib/admin-action-atoms.ts",
         "src/lib/post-composer-atoms.ts",
         "src/lib/post-detail-view-atom.ts",
         "src/lib/post-edit-atoms.ts",

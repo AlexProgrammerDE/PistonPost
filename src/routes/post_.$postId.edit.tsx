@@ -2,7 +2,7 @@ import { useAtomSet } from "@effect/atom-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router"
 import { useSelector } from "@tanstack/react-store"
-import { Option, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { FilePenLine, Globe2, Link2, Save, Trash2, TriangleAlert } from "lucide-react"
 import { useRef, useState } from "react"
 
@@ -27,9 +27,10 @@ import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard"
 import { MAX_POST_MARKDOWN_LENGTH } from "@/domain/validation"
 import { useAppForm } from "@/lib/forms/app-form"
 import { mediaImageUrl } from "@/lib/media-image"
-import { ownedRouteFailure } from "@/lib/owned-route-failure"
+import { loadOwned } from "@/lib/owned-route-failure"
 import { readingPageClassName } from "@/lib/page-layout"
 import { removePostAtom, savePostAtom } from "@/lib/post-edit-atoms"
+import { runRouteEffect } from "@/lib/route-effect"
 import type { EditablePostImage } from "@/lib/uploads/post-edit-images"
 import { getOwnedPostForEditing } from "@/server/composer"
 
@@ -59,15 +60,17 @@ const decodePostIdParam = Schema.decodeUnknownOption(
 )
 
 export const Route = createFileRoute("/post_/$postId/edit")({
-  loader: async ({ params, location }) => {
-    const id = decodePostIdParam(params.postId)
-    if (Option.isNone(id)) throw notFound()
-    try {
-      return await getOwnedPostForEditing({ data: { id: id.value } })
-    } catch (error) {
-      throw ownedRouteFailure(error, location.href)
-    }
-  },
+  loader: ({ params, location }) =>
+    runRouteEffect(
+      Effect.gen(function* () {
+        const id = decodePostIdParam(params.postId)
+        if (Option.isNone(id)) return yield* Effect.fail(notFound())
+        return yield* loadOwned(
+          () => getOwnedPostForEditing({ data: { id: id.value } }),
+          location.href,
+        )
+      }),
+    ),
   head: () => ({
     meta: [{ title: "Edit post · PistonPost" }, { name: "robots", content: "noindex, nofollow" }],
   }),

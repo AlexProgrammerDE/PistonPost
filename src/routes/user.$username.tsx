@@ -19,6 +19,7 @@ import { feedPageHref } from "@/lib/feed-pagination"
 import { AVATAR_IMAGE_SIZE } from "@/lib/media-image"
 import { readingPageClassName } from "@/lib/page-layout"
 import { feedQueryOptions, profileQueryOptions } from "@/lib/queries/posts"
+import { runRouteEffect } from "@/lib/route-effect"
 import {
   SITE_NAME,
   absoluteUrl,
@@ -54,18 +55,21 @@ const feedSearchSchema = Schema.Struct({
 export const Route = createFileRoute("/user/$username")({
   validateSearch: Schema.toStandardSchemaV1(feedSearchSchema, { parseOptions: { errors: "all" } }),
   loaderDeps: ({ search }) => ({ cursor: search.cursor }),
-  loader: async ({ context, params, deps }) => {
-    const username = normalizeProfileUsername(params.username)
-    if (!username) throw notFound()
-    // oxlint-disable-next-line typescript/no-deprecated -- RouterQueryClient overrides ensureQueryData to stop loader retries; query() would skip that policy.
-    const profilePromise = context.queryClient.ensureQueryData(profileQueryOptions(username))
-    void context.queryClient
-      .infiniteQuery(feedQueryOptions({ username }, deps.cursor))
-      .catch(() => undefined)
-    const profile = await profilePromise
-    if (!profile) throw notFound()
-    return profile
-  },
+  loader: ({ context, params, deps }) =>
+    runRouteEffect(
+      Effect.gen(function* () {
+        const username = normalizeProfileUsername(params.username)
+        if (!username) return yield* Effect.fail(notFound())
+        // oxlint-disable-next-line typescript/no-deprecated -- RouterQueryClient overrides ensureQueryData to stop loader retries; query() would skip that policy.
+        const profilePromise = context.queryClient.ensureQueryData(profileQueryOptions(username))
+        void context.queryClient
+          .infiniteQuery(feedQueryOptions({ username }, deps.cursor))
+          .catch(() => undefined)
+        const profile = yield* Effect.promise(() => profilePromise)
+        if (!profile) return yield* Effect.fail(notFound())
+        return profile
+      }),
+    ),
   head: ({ loaderData, params, match }) => {
     const username = loaderData?.username ?? params.username
     const normalizedUsername =

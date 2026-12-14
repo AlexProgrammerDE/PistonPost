@@ -1,3 +1,4 @@
+import { useAtomSet } from "@effect/atom-react"
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query"
 import {
   Link,
@@ -8,6 +9,7 @@ import {
   useRouter,
 } from "@tanstack/react-router"
 import { Schema, Effect, Option, Result } from "effect"
+import { Atom } from "effect/reactivity"
 import { Search } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 import { toast } from "sonner"
@@ -38,9 +40,9 @@ import {
   InputGroupTextarea,
 } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
+import { adminActionAtom, adminActionMessage, adminSearchDelayAtom } from "@/lib/admin-action-atoms"
 import { adminTableSections, getAdminSection, type AdminSection } from "@/lib/admin-sections"
 import { adminRowsQueryOptions } from "@/lib/queries/admin"
-import { userFacingServerMessage } from "@/lib/server-function-error"
 import {
   DataTable,
   createAppColumnHelper,
@@ -83,7 +85,6 @@ const searchSchema = Schema.Struct({
   ),
 })
 /** Waits for a pause in typing so each keystroke does not run a server query. */
-const ADMIN_SEARCH_DELAY_MS = 300
 
 type AdminRow = Awaited<ReturnType<typeof getAdminRows>>["rows"][number]
 const column = createAppColumnHelper<AdminRow>()
@@ -151,18 +152,22 @@ function ModerationAction({ row, section }: { row: AdminRow; section: "posts" | 
   const router = useRouter()
   const action = row.status === "moderated" ? "restore" : "hide"
   const target = section === "posts" ? "post" : "comment"
+  const runAction = useAtomSet(adminActionAtom, { mode: "promise" })
   const mutation = useMutation({
-    mutationFn: () => moderateEntity({ data: { target, id: row.id, action, reason } }),
-    onSuccess: async () => {
-      toast.success(
-        action === "hide"
-          ? `${humanizeStatus(target)} hidden`
-          : `${humanizeStatus(target)} restored`,
-      )
-      setOpen(false)
-      setReason("")
-      await router.invalidate()
-    },
+    mutationFn: () =>
+      runAction({
+        run: () => moderateEntity({ data: { target, id: row.id, action, reason } }),
+        onDone: () => {
+          toast.success(
+            action === "hide"
+              ? `${humanizeStatus(target)} hidden`
+              : `${humanizeStatus(target)} restored`,
+          )
+          setOpen(false)
+          setReason("")
+        },
+        router,
+      }),
     onError: () => toast.error(`The ${target} could not be updated.`),
   })
   return (
@@ -241,12 +246,16 @@ function ModerationAction({ row, section }: { row: AdminRow; section: "posts" | 
 
 function MediaAction({ row }: { row: AdminRow }) {
   const router = useRouter()
+  const runAction = useAtomSet(adminActionAtom, { mode: "promise" })
   const mutation = useMutation({
-    mutationFn: () => cleanupAdminMedia({ data: { id: row.id } }),
-    onSuccess: async () => {
-      toast.success("Media cleanup queued")
-      await router.invalidate()
-    },
+    mutationFn: () =>
+      runAction({
+        run: () => cleanupAdminMedia({ data: { id: row.id } }),
+        onDone: () => {
+          toast.success("Media cleanup queued")
+        },
+        router,
+      }),
     onError: () => toast.error("The media cleanup could not be queued."),
   })
   if (!row.status || !["pending", "uploading", "processing", "failed"].includes(row.status)) {
@@ -268,14 +277,18 @@ function MediaAction({ row }: { row: AdminRow }) {
 
 function JobAction({ row }: { row: AdminRow }) {
   const router = useRouter()
+  const runAction = useAtomSet(adminActionAtom, { mode: "promise" })
   const mutation = useMutation({
-    mutationFn: () => retryAdminJob({ data: { id: row.id } }),
-    onSuccess: async () => {
-      toast.success("Job queued again")
-      await router.invalidate()
-    },
+    mutationFn: () =>
+      runAction({
+        run: () => retryAdminJob({ data: { id: row.id } }),
+        onDone: () => {
+          toast.success("Job queued again")
+        },
+        router,
+      }),
     onError: (error) =>
-      toast.error(userFacingServerMessage(error) ?? "The job could not be queued again."),
+      toast.error(adminActionMessage(error) ?? "The job could not be queued again."),
   })
   // A running job still holds its lease, so retrying it would run the work twice.
   if (row.status === "complete" || row.status === "running") return null
@@ -294,13 +307,16 @@ function JobAction({ row }: { row: AdminRow }) {
 
 function ReportAction({ row }: { row: AdminRow }) {
   const router = useRouter()
+  const runAction = useAtomSet(adminActionAtom, { mode: "promise" })
   const mutation = useMutation({
     mutationFn: (resolution: "resolved" | "dismissed") =>
-      resolveContentReport({ data: { id: row.id, resolution } }),
-    onSuccess: async (_, resolution) => {
-      toast.success(resolution === "resolved" ? "Report resolved" : "Report dismissed")
-      await router.invalidate()
-    },
+      runAction({
+        run: () => resolveContentReport({ data: { id: row.id, resolution } }),
+        onDone: () => {
+          toast.success(resolution === "resolved" ? "Report resolved" : "Report dismissed")
+        },
+        router,
+      }),
     onError: () => toast.error("The report could not be updated."),
   })
   if (row.status !== "open") return null
@@ -437,6 +453,7 @@ function AdminTableView({
   const details = getAdminSection(section)
   if (!details) throw notFound()
   const navigate = useNavigate()
+  const delaySearch = useAtomSet(adminSearchDelayAtom)
   const trail = parseCursorTrail(search.trail)
   const previousPage = popCursorTrail(trail)
   const [query, setQuery] = useState(search.q)
@@ -454,7 +471,7 @@ function AdminTableView({
 
   useEffect(() => {
     if (query === search.q) return undefined
-    const timeout = setTimeout(() => {
+    delaySearch(() => {
       setSubmittedQuery(query)
       void navigate({
         to: "/admin/$section",
@@ -462,11 +479,11 @@ function AdminTableView({
         search: { ...search, q: query, cursor: "", trail: "" },
         replace: true,
       })
-    }, ADMIN_SEARCH_DELAY_MS)
+    })
     return () => {
-      clearTimeout(timeout)
+      delaySearch(Atom.Interrupt)
     }
-  }, [query, navigate, search, section])
+  }, [query, navigate, search, section, delaySearch])
 
   const columns = column.columns([
     column.accessor("primary", {
