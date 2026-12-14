@@ -664,68 +664,6 @@
       }
     },
     {
-      // The CLI entry points preserve their output and use native build and network tooling.
-      "files": [
-        "scripts/check-client-bundles.ts",
-        "scripts/check-generated.ts",
-        "scripts/load-test.ts",
-        "scripts/smoke-production.ts"
-      ],
-      "rules": {
-        "effecttsgo/global-json": "off",
-        "effecttsgo/process-env": "off",
-        "effecttsgo/global-console": "off",
-        "effecttsgo/node-builtin-import": "off"
-      }
-    },
-    {
-      // Date values are constructed at synchronous query, statement, and framework boundaries.
-      "files": [
-        "src/db/account-ban.ts",
-        "src/db/post-edit-statements.ts",
-        "src/db/public-read-model.ts",
-        "src/push/transport.ts",
-        "src/server/image-upload-statements.ts",
-        "src/server/media-access.ts",
-        "src/server/post-lifecycle-statements.ts",
-        "src/server/request-session.ts",
-        "src/server/tables.ts"
-      ],
-      "rules": {
-        "effecttsgo/global-date": "off"
-      }
-    },
-    {
-      // The upload route builds these statements synchronously and binds the existing storage format.
-      "files": ["src/server/image-upload-statements.ts"],
-      "rules": {
-        "effecttsgo/global-json": "off"
-      }
-    },
-    {
-      // This synchronous helper supplies IDs to framework error payloads.
-      "files": ["src/server/server-function-failure.ts"],
-      "rules": {
-        "effecttsgo/crypto-random-uuid": "off"
-      }
-    },
-    {
-      // Workers Logs consumes a single structured console line from synchronous callers.
-      "files": ["src/server/error-log.ts"],
-      "rules": {
-        "effecttsgo/global-console": "off",
-        "effecttsgo/global-json": "off"
-      }
-    },
-    {
-      // The upload route owns the request timing and staging identifiers at the streaming boundary.
-      "files": ["src/routes/media.upload.$mediaId.ts"],
-      "rules": {
-        "effecttsgo/global-date": "off",
-        "effecttsgo/crypto-random-uuid": "off"
-      }
-    },
-    {
       // Vite targets Safari 16.4. Response.json() is available starting in Safari 17.
       "files": [
         "public/**/*.js",
@@ -887,18 +825,6 @@
       // Tests and their fixtures build plain Promises to drive Promise-based APIs.
       "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.testing.ts", "tests/**"],
       "rules": { "effecttsgo/new-promise": "off" }
-    },
-    {
-      // Browser UI and hooks use DOM timers outside any Effect program.
-      "files": ["src/components/**/*.tsx", "src/hooks/**", "src/routes/admin.$section.tsx"],
-      "rules": {
-        "effecttsgo/global-timers": "off"
-      }
-    },
-    {
-      // The service worker caches and serves network responses with its own fetch.
-      "files": ["src/lib/pwa/push-sw.ts"],
-      "rules": { "effecttsgo/global-fetch": "off" }
     },
     {
       // Tool configs read process.env synchronously when Vite or Playwright loads them.
