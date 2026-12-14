@@ -57,7 +57,7 @@ export async function runEffectTest<A, E, ROut = never, LE = never, T extends bo
   if (Exit.isFailure(result) && !controller.signal.aborted) throw toError(result.cause)
 }
 
-function register(base: typeof test) {
+function register(base: (name: string, fn: () => Promise<void>, timeout?: number) => void) {
   return <A, E, ROut = never, LE = never, T extends boolean = false>(
     name: string,
     self: EffectTestBody<A, E, ROut, T>,
@@ -69,6 +69,9 @@ function register(base: typeof test) {
 
 /** Registers a `bun:test` test whose body is an Effect. */
 export const effectTest = Object.assign(register(test), {
-  only: register(test.only),
+  // Bun throws when `test.only` is read in CI, so read it only when a test uses `.only`.
+  only: register((name, fn, timeout) => {
+    test.only(name, fn, timeout)
+  }),
   skip: register(test.skip),
 })
