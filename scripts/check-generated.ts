@@ -7,6 +7,6 @@ await $`bun run build`
 
 const after = await $`git status --short --untracked-files=no`.text()
 if (after !== before) {
-  console.error("Generated files are stale. Regenerate them and commit the result.")
+  process.stderr.write("Generated files are stale. Regenerate them and commit the result.\n")
   process.exitCode = 1
 }

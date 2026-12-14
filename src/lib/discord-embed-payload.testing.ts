@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Result, Schema } from "effect"
 
 // StructWithRest keeps the fields the schema does not name, so tests can compare whole parts.
 const rest = [Schema.Record(Schema.String, Schema.Unknown)] as const
@@ -30,5 +30,8 @@ const discordEmbedPayloadSchema = Schema.fromJsonString(
   }),
 )
 
+const decodeDiscordEmbedPayload = Schema.decodeResult(discordEmbedPayloadSchema)
+
 /** Parses the JSON that discordEmbedScript serializes for Discord component embeds. */
-export const parseDiscordEmbedPayload = Schema.decodeSync(discordEmbedPayloadSchema)
+export const parseDiscordEmbedPayload = (value: string) =>
+  Result.getOrThrow(decodeDiscordEmbedPayload(value))

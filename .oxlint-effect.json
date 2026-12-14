@@ -32,6 +32,10 @@
     "**/coverage/**",
     "**/target/**",
     "**/components/ui/**",
+    // Better Auth UI components are upstream-owned and must not be edited here.
+    "src/components/auth/**",
+    // Better Auth generates this Drizzle schema.
+    "src/db/schema/auth.generated.ts",
     "**/fixtures/**",
     "**/*.min.js",
     "**/public/**",
@@ -124,6 +128,83 @@
       // The standalone lint command launches the local Oxlint binary and reads its baseline.
       "rules": {
         "effecttsgo/node-builtin-import": "off"
+      }
+    },
+    {
+      "files": ["src/server/error-log.ts"],
+      // Workers Logs consumes a single structured console line from synchronous callers.
+      "rules": {
+        "effecttsgo/global-console": "off"
+      }
+    },
+    {
+      "files": ["src/server.ts"],
+      // The Cloudflare Worker fetch handler runs each request as the application Effect boundary.
+      "rules": {
+        "eslint/no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["src/server/email-queue.ts"],
+      // The Cloudflare Queue consumer runs each batch as an Effect boundary.
+      "rules": {
+        "eslint/no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["src/server/maintenance.ts"],
+      // The scheduled Worker event runs maintenance as an Effect boundary.
+      "rules": {
+        "eslint/no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["src/server/account-deletion-workflow.ts"],
+      // The Cloudflare Workflow entrypoint and each retryable step callback run Effect programs.
+      "rules": {
+        "eslint/no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["src/server/auth.ts"],
+      // Better Auth receives a request-scoped runPromise callback from this adapter boundary.
+      "rules": {
+        "eslint/no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["src/server/server-function-failure.ts"],
+      // TanStack Start server functions and routes settle their effects at this shared boundary.
+      "rules": {
+        "eslint/no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["src/lib/route-effect.ts"],
+      // TanStack Router loaders and beforeLoad hooks return the Promise from this shared boundary.
+      "rules": {
+        "eslint/no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["src/lib/pwa/push-sw.ts"],
+      // Service worker events run one Effect program through the worker entry helper.
+      "rules": {
+        "eslint/no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["src/lib/uploads/image-preparation.worker.ts"],
+      // Dedicated worker messages start one Effect program through the worker entry point.
+      "rules": {
+        "eslint/no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["src/lib/social-card-fonts.ts"],
+      // Takumi's font loader callback expects a Promise and runs the font Effect at this boundary.
+      "rules": {
+        "eslint/no-restricted-properties": "off"
       }
     }
   ]

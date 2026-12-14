@@ -1,6 +1,7 @@
 "use client"
 
 import { useSession } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useHydrated, useLocation, useNavigate } from "@tanstack/react-router"
 import { Flag, RotateCw, TriangleAlert } from "lucide-react"
@@ -40,10 +41,10 @@ import {
   type ContentReportReason,
   type ContentReportTarget,
 } from "@/lib/content-report"
+import { submitContentReportAtom } from "@/lib/content-report-atoms"
 import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
-import { HUMAN_VERIFICATION_ERROR_MESSAGE, TURNSTILE_ACTIONS } from "@/lib/turnstile"
+import { TURNSTILE_ACTIONS } from "@/lib/turnstile"
 import { getPublicRuntimeConfig } from "@/server/public-config"
-import { createContentReport } from "@/server/reports"
 
 const MAX_REPORT_DETAILS_LENGTH = 1000
 
@@ -75,12 +76,15 @@ export function ContentReportDialog({
     enabled: open,
     staleTime: Infinity,
   })
+  const submitReport = useAtomSet(submitContentReportAtom, { mode: "promise" })
   const mutation = useMutation({
-    mutationFn: async () => {
-      const turnstileToken = await turnstile.current?.execute()
-      if (!turnstileToken) throw new Error(HUMAN_VERIFICATION_ERROR_MESSAGE)
-      return createContentReport({ data: { target, reason, details, turnstileToken } })
-    },
+    mutationFn: () =>
+      submitReport({
+        target,
+        reason,
+        details,
+        solveChallenge: () => turnstile.current?.execute(),
+      }),
     onSuccess: () => {
       captureAnalyticsEvent("report_submitted", { target_type: target.type, reason })
       setOpen(false)

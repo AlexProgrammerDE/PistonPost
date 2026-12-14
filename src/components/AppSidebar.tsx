@@ -1,4 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router"
+import { DateTime } from "effect"
 import { Newspaper, SquarePen, UsersRound } from "lucide-react"
 import { lazy, Suspense, useEffect, useState } from "react"
 
@@ -70,7 +71,7 @@ export function AppSidebar() {
   const { pathname } = useLocation()
   const { isMobile, setOpenMobile, state } = useSidebar()
   // oxlint-disable-next-line react/hook-use-state -- The value is initialized once and remains stable for the mount.
-  const [currentYear] = useState(() => new Date().getUTCFullYear())
+  const [currentYear] = useState(() => DateTime.toDateUtc(DateTime.nowUnsafe()).getUTCFullYear())
   const [installOpen, setInstallOpen] = useState(false)
   const postActive = pathname === "/posts/new"
   const collapsed = state === "collapsed" && !isMobile

@@ -1,4 +1,5 @@
 import { StartClient } from "@tanstack/react-start/client"
+import { DateTime } from "effect"
 import { StrictMode } from "react"
 import { hydrateRoot } from "react-dom/client"
 
@@ -12,10 +13,11 @@ globalThis.addEventListener("vite:preloadError", (event) => {
   // those fail into the error view as well.
   const key = "vite-preload-reload"
   const lastReload = Number(sessionStorage.getItem(key) ?? 0)
+  const now = DateTime.toEpochMillis(DateTime.nowUnsafe())
 
-  if (Date.now() - lastReload > 10_000) {
+  if (now - lastReload > 10_000) {
     event.preventDefault()
-    sessionStorage.setItem(key, String(Date.now()))
+    sessionStorage.setItem(key, String(now))
     globalThis.location.reload()
   }
 })
