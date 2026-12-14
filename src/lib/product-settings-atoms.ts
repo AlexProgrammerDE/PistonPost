@@ -1,12 +1,12 @@
 import { authQueryKeys } from "@better-auth-ui/core"
 import type { QueryClient } from "@tanstack/react-query"
-import { Effect, Schema } from "effect"
+import { Effect, Record, Schema } from "effect"
 import { Atom } from "effect/reactivity"
 import { toast } from "sonner"
 
 import type { NotificationPreference } from "@/domain/validation"
 import { appRuntime } from "@/lib/atom-runtime"
-import { profileSaveErrorMessage } from "@/lib/profile-save-error"
+import { profileSaveErrors, type ProfileSaveErrors } from "@/lib/profile-save-error"
 import { updateNotificationPreference, updateProfile } from "@/server/settings"
 
 class SettingsSaveError extends Schema.TaggedError<
@@ -20,22 +20,25 @@ function attempt<A>(run: () => Promise<A>) {
 
 type ProfileValues = Parameters<typeof updateProfile>[0]["data"]
 
+const noProfileSaveErrors: ProfileSaveErrors = { form: null, fields: {} }
+
 /**
- * Saves the public profile and refreshes everything that shows it. A failure shows the server's
- * message, or a general one. It stays alive, so a save finishes after the page closes.
+ * Saves the public profile and refreshes everything that shows it. A failure shows validation
+ * messages on their fields and other failures as the server's message, or a general one. It stays
+ * alive, so a save finishes after the page closes.
  */
 export const saveProfileAtom = appRuntime
   .fn(
     Effect.fn("ProductSettings.saveProfile")(function* ({
       value,
       queryClient,
-      setError,
+      showErrors,
     }: {
       readonly value: ProfileValues
       readonly queryClient: QueryClient
-      readonly setError: (error: string | null) => void
+      readonly showErrors: (errors: ProfileSaveErrors) => void
     }) {
-      setError(null)
+      showErrors(noProfileSaveErrors)
       yield* Effect.gen(function* () {
         yield* attempt(() => updateProfile({ data: value }))
         yield* Effect.all(
@@ -51,7 +54,7 @@ export const saveProfileAtom = appRuntime
       }).pipe(
         Effect.catchTag("SettingsSaveError", ({ cause }) =>
           Effect.sync(() => {
-            setError(profileSaveErrorMessage(cause))
+            showErrors(profileSaveErrors(cause, Record.keys(value)))
           }),
         ),
       )

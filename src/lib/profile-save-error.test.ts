@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { ServerFunctionClientError } from "@/lib/server-function-error"
 
-import { profileSaveErrorMessage } from "./profile-save-error"
+import { profileSaveErrorMessage, profileSaveErrors } from "./profile-save-error"
 
 describe("profile save errors", () => {
   test("shows the server reason for a taken username", () => {
@@ -24,5 +24,57 @@ describe("profile save errors", () => {
 
     expect(profileSaveErrorMessage(internal)).toBe(generic)
     expect(profileSaveErrorMessage(new Error("network down"))).toBe(generic)
+  })
+})
+
+describe("profile save field errors", () => {
+  const fieldNames = ["name", "username", "website"]
+
+  test("puts each validation issue on its field", () => {
+    const error = new ServerFunctionClientError({
+      code: "INVALID_INPUT",
+      message: "Check the submitted values.",
+      issues: [
+        { path: "username", message: "Use letters, numbers, hyphen, dot, underscore, or tilde" },
+        { path: "username", message: "Expected a value with a length of at most 32" },
+        { path: "website", message: "Use an http or https link" },
+      ],
+    })
+
+    expect(profileSaveErrors(error, fieldNames)).toEqual({
+      form: null,
+      fields: {
+        username: "Use letters, numbers, hyphen, dot, underscore, or tilde",
+        website: "Use an http or https link",
+      },
+    })
+  })
+
+  test("keeps the form message for issues outside the form", () => {
+    const error = new ServerFunctionClientError({
+      code: "INVALID_INPUT",
+      message: "Check the submitted values.",
+      issues: [
+        { path: "name", message: "Expected a value with a length of at least 1" },
+        { path: "", message: "Expected an object" },
+      ],
+    })
+
+    expect(profileSaveErrors(error, fieldNames)).toEqual({
+      form: "Check the submitted values.",
+      fields: { name: "Expected a value with a length of at least 1" },
+    })
+  })
+
+  test("shows other failures on the form", () => {
+    const error = new ServerFunctionClientError({
+      code: "CONFLICT",
+      message: "That username is already in use.",
+    })
+
+    expect(profileSaveErrors(error, fieldNames)).toEqual({
+      form: "That username is already in use.",
+      fields: {},
+    })
   })
 })

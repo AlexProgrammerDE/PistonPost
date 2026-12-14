@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/table"
 import type { NotificationPreference } from "@/domain/validation"
 import { useAppForm } from "@/lib/forms/app-form"
+import { clearServerFieldError, setServerFieldErrors } from "@/lib/forms/server-field-errors"
 import { saveNotificationPreferenceAtom, saveProfileAtom } from "@/lib/product-settings-atoms"
 import type { getMyProductSettings } from "@/server/settings"
 
@@ -129,7 +130,17 @@ export function ProfileSettingsForm({ settings }: { settings: ProductSettings })
       website: settings.website ?? "",
       location: settings.location ?? "",
     },
-    onSubmit: ({ value }) => saveProfile({ value, queryClient, setError }),
+    // A server validation message stays on its field until the field changes.
+    listeners: { onChange: clearServerFieldError },
+    onSubmit: ({ value, formApi }) =>
+      saveProfile({
+        value,
+        queryClient,
+        showErrors: ({ form: formError, fields }) => {
+          setError(formError)
+          setServerFieldErrors(formApi, fields)
+        },
+      }),
   })
   return (
     <form
