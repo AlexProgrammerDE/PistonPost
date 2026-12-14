@@ -3,7 +3,8 @@ import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { DateTime, Effect } from "effect"
 
 import * as schema from "@/db/schema"
-import { bindingOperation } from "@/server/operation"
+
+import { databaseOperation } from "./database-service"
 
 type ReadDatabase = BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema>
 
@@ -12,7 +13,7 @@ export const listActivePushSubscriptionIds = Effect.fn("PushSubscriptions.active
   recipientUserId: string,
 ) {
   const now = yield* DateTime.nowAsDate
-  return yield* bindingOperation("push-subscriptions.active-ids", () =>
+  return yield* databaseOperation("push-subscriptions.active-ids", () =>
     database
       .select({ subscriptionId: schema.pushSubscriptions.id })
       .from(schema.pushSubscriptions)

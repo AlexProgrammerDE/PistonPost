@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm"
 import { DateTime, Clock, Schema, Effect } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
+import { query, databaseOperation } from "@/db/database-service"
 import { listActivePushSubscriptionIds } from "@/db/push-subscription-queries"
 import * as schema from "@/db/schema"
 import { serverFunctionValidator } from "@/lib/server-function-error"
@@ -13,7 +14,7 @@ import {
   type PushSubscriptionInput,
 } from "@/push/subscription"
 import { bindingOperation } from "@/server/operation"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import {
   conflictFailure,
   invalidInputFailure,
@@ -56,7 +57,7 @@ const saveSubscription = Effect.fn("saveSubscription")(function* (
     return yield* invalidInputFailure("This push subscription has already expired.")
   }
   const endpointHash = yield* hashPushEndpoint(input.endpoint)
-  const existing = yield* bindingOperation("saveSubscription.existing", () =>
+  const existing = yield* databaseOperation("saveSubscription.existing", () =>
     database
       .select({ id: schema.pushSubscriptions.id, userId: schema.pushSubscriptions.userId })
       .from(schema.pushSubscriptions)
@@ -76,7 +77,7 @@ const saveSubscription = Effect.fn("saveSubscription")(function* (
     input.expirationTime === null
       ? null
       : DateTime.toDateUtc(DateTime.makeUnsafe(input.expirationTime))
-  yield* bindingOperation("saveSubscription.operation", () =>
+  yield* databaseOperation("saveSubscription.operation", () =>
     database
       .insert(schema.pushSubscriptions)
       .values({
@@ -111,8 +112,8 @@ const saveSubscription = Effect.fn("saveSubscription")(function* (
 export const upsertPushSubscription = createServerFn({ method: "POST" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(pushSubscriptionInputSchema))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const { database, session } = context
         yield* limitPushChanges(context.env.USER_RATE_LIMITER, session.user.id)
@@ -132,14 +133,14 @@ export const removePushSubscription = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         yield* limitPushChanges(context.env.USER_RATE_LIMITER, session.user.id)
         const endpointHash = yield* hashPushEndpoint(data.endpoint)
         return yield* Effect.gen(function* () {
-          yield* bindingOperation("removePushSubscription.operation", () =>
+          yield* query("removePushSubscription.operation", (database) =>
             database
               .delete(schema.pushSubscriptions)
               .where(

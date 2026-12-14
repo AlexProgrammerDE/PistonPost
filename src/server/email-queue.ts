@@ -3,6 +3,7 @@ import { and, eq, isNull } from "drizzle-orm"
 import { DateTime, Cause, Effect, Result, Exit, Layer, Option, Predicate, Schema } from "effect"
 
 import { createD1Database } from "@/db/d1-database"
+import { Database, databaseClient, databaseOperation, withDatabase } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { decodeEmailQueueJob, type EmailDeliveryJob } from "@/email/jobs"
 import { cloudflareEmailTransportLayer, deliverEmail, EmailRenderer } from "@/email/transport"
@@ -61,10 +62,10 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
   return yield* withOutboxClaim(job, (claim) =>
     Effect.gen(function* () {
       const outbox = yield* OutboxRepository
-      const database = createD1Database(env.DB)
+      const database = yield* databaseClient
       const asset =
         job.type === "media.cleanup"
-          ? yield* bindingOperation("media-cleanup.find", () =>
+          ? yield* databaseOperation("media-cleanup.find", () =>
               database
                 .select({
                   id: schema.mediaAssets.id,
@@ -79,7 +80,7 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
             )
           : undefined
       if (asset?.kind === "avatar" && asset.status !== "deleted") {
-        const currentAvatar = yield* bindingOperation("media-cleanup.avatar", () =>
+        const currentAvatar = yield* databaseOperation("media-cleanup.avatar", () =>
           database
             .select({ userId: schema.profiles.userId })
             .from(schema.profiles)
@@ -117,7 +118,7 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
                 ),
               )
             const deletedAt = yield* DateTime.nowAsDate
-            yield* bindingOperation("media-cleanup.delete-record", () =>
+            yield* databaseOperation("media-cleanup.delete-record", () =>
               database.batch([
                 database.delete(schema.postMedia).where(eq(schema.postMedia.mediaId, asset.id)),
                 database
@@ -273,7 +274,7 @@ export const deliverPushJob = Effect.fn("Queue.deliverPushJob")(function* (
             const now = yield* DateTime.nowAsDate
             // The provider already accepted the push. A retry would send it again, so this
             // bookkeeping write must not fail the job.
-            yield* bindingOperation("push-mark-success", () =>
+            yield* databaseOperation("push-mark-success", () =>
               createD1Database(env.DB)
                 .update(schema.pushSubscriptions)
                 .set({ lastSuccessAt: now, updatedAt: now })
@@ -380,7 +381,7 @@ const handleDeadLetter = Effect.fn("handleDeadLetter")(function* (
     batch.messages,
     (message) =>
       Effect.gen(function* () {
-        const database = createD1Database(env.DB)
+        const database = yield* databaseClient
         const metadata = deadLetterMetadata(batch.queue, message)
         const originalId = originalOutboxId(message.body)
         const redactLegacy = isLegacyEmailJob(message.body)
@@ -398,7 +399,7 @@ const handleDeadLetter = Effect.fn("handleDeadLetter")(function* (
           })
           .onConflictDoNothing()
         if (originalId) {
-          yield* bindingOperation("handleDeadLetter", () =>
+          yield* databaseOperation("handleDeadLetter", () =>
             database.batch([
               insertDeadLetter,
               database
@@ -433,7 +434,7 @@ const handleDeadLetter = Effect.fn("handleDeadLetter")(function* (
             ]),
           )
         } else {
-          yield* bindingOperation("handleDeadLetter", () => insertDeadLetter)
+          yield* databaseOperation("handleDeadLetter", () => insertDeadLetter)
         }
         writeOperationalEvent(
           env,
@@ -447,7 +448,7 @@ const handleDeadLetter = Effect.fn("handleDeadLetter")(function* (
           attempts: metadata.attempts,
         })
         message.ack()
-      }).pipe(Effect.uninterruptible),
+      }).pipe(Effect.uninterruptible, withDatabase(env.DB)),
     { concurrency: 4 },
   )
 })
@@ -471,6 +472,7 @@ const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
     (message) => {
       const database = createD1Database(env.DB)
       const layer = Layer.mergeAll(
+        Database.fromClient(database),
         outboxRepositoryLayer(database),
         productBatchStoreLayer(database),
         productBatchDispatchLayer((jobs) => env.JOBS.sendBatch(jobs.map((body) => ({ body })))),

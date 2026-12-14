@@ -2,14 +2,14 @@ import { createServerFn } from "@tanstack/react-start"
 import { and, desc, eq, sql } from "drizzle-orm"
 import { DateTime, Schema, Effect } from "effect"
 
+import { batch, query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { productEmailBatchJob } from "@/email/jobs"
 import { productUpdateMessage } from "@/email/messages"
 import { renderEmail } from "@/email/render-email"
 import { serverFunctionValidator } from "@/lib/server-function-error"
 import { randomUuid } from "@/lib/server-uuid"
-import { bindingOperation } from "@/server/operation"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import { conflictFailure, notFoundFailure } from "@/server/server-function-failure"
 import { administratorServerFunctionMiddleware } from "@/server/server-function-middleware"
 
@@ -50,10 +50,10 @@ function campaignContent(input: EmailCampaignInput, baseURL: string) {
 
 export const getEmailCampaigns = createServerFn({ method: "GET" })
   .middleware([administratorServerFunctionMiddleware])
-  .handler(({ context }) =>
-    runRequestEffect(
-      bindingOperation("getEmailCampaigns.operation", () =>
-        context.database
+  .handler(
+    effectHandler(() =>
+      query("getEmailCampaigns.operation", (database) =>
+        database
           .select({
             id: schema.emailCampaigns.id,
             subject: schema.emailCampaigns.subject,
@@ -79,8 +79,8 @@ export const getEmailCampaigns = createServerFn({ method: "GET" })
 export const previewEmailCampaign = createServerFn({ method: "POST" })
   .middleware([administratorServerFunctionMiddleware])
   .validator(serverFunctionValidator(campaignInput))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       renderEmail(campaignContent(data, context.runtime.config.PUBLIC_APP_URL.toString())),
     ),
   )
@@ -88,35 +88,33 @@ export const previewEmailCampaign = createServerFn({ method: "POST" })
 export const createEmailCampaign = createServerFn({ method: "POST" })
   .middleware([administratorServerFunctionMiddleware])
   .validator(serverFunctionValidator(campaignInput))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const id = yield* randomUuid
         return yield* Effect.gen(function* () {
           const auditId = yield* randomUuid
-          yield* bindingOperation("createEmailCampaign.operation", () =>
-            database.batch([
-              database.insert(schema.emailCampaigns).values({
-                id,
-                createdBy: session.user.id,
-                subject: data.subject,
-                preview: data.preview,
-                heading: data.heading,
-                message: data.message,
-                actionLabel: data.actionLabel || null,
-                actionUrl: data.actionUrl || null,
-              }),
-              database.insert(schema.auditEvents).values({
-                id: auditId,
-                actorId: session.user.id,
-                action: "email-campaign.create",
-                entityType: "email-campaign",
-                entityId: id,
-                metadata: {},
-              }),
-            ]),
-          )
+          yield* batch("createEmailCampaign.operation", (database) => [
+            database.insert(schema.emailCampaigns).values({
+              id,
+              createdBy: session.user.id,
+              subject: data.subject,
+              preview: data.preview,
+              heading: data.heading,
+              message: data.message,
+              actionLabel: data.actionLabel || null,
+              actionUrl: data.actionUrl || null,
+            }),
+            database.insert(schema.auditEvents).values({
+              id: auditId,
+              actorId: session.user.id,
+              action: "email-campaign.create",
+              entityType: "email-campaign",
+              entityId: id,
+              metadata: {},
+            }),
+          ])
           return { id }
         }).pipe(Effect.uninterruptible)
       }),
@@ -126,11 +124,11 @@ export const createEmailCampaign = createServerFn({ method: "POST" })
 export const sendEmailCampaign = createServerFn({ method: "POST" })
   .middleware([administratorServerFunctionMiddleware])
   .validator(serverFunctionValidator(Schema.Struct({ id: Schema.String.check(Schema.isUUID()) })))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
-        const campaign = yield* bindingOperation("sendEmailCampaign.campaign", () =>
+        const { session } = context
+        const campaign = yield* query("sendEmailCampaign.campaign", (database) =>
           database
             .select({ status: schema.emailCampaigns.status })
             .from(schema.emailCampaigns)
@@ -145,31 +143,29 @@ export const sendEmailCampaign = createServerFn({ method: "POST" })
         return yield* Effect.gen(function* () {
           const auditId = yield* randomUuid
           const updatedAt = yield* DateTime.nowAsDate
-          yield* bindingOperation("sendEmailCampaign.operation", () =>
-            database.batch([
-              database
-                .update(schema.emailCampaigns)
-                .set({ status: "sending", updatedAt })
-                .where(
-                  and(
-                    eq(schema.emailCampaigns.id, data.id),
-                    eq(schema.emailCampaigns.status, "draft"),
-                  ),
+          yield* batch("sendEmailCampaign.operation", (database) => [
+            database
+              .update(schema.emailCampaigns)
+              .set({ status: "sending", updatedAt })
+              .where(
+                and(
+                  eq(schema.emailCampaigns.id, data.id),
+                  eq(schema.emailCampaigns.status, "draft"),
                 ),
-              database
-                .insert(schema.outbox)
-                .values({ id: job.idempotencyKey, kind: job.type, payload: job })
-                .onConflictDoNothing(),
-              database.insert(schema.auditEvents).values({
-                id: auditId,
-                actorId: session.user.id,
-                action: "email-campaign.send",
-                entityType: "email-campaign",
-                entityId: data.id,
-                metadata: {},
-              }),
-            ]),
-          )
+              ),
+            database
+              .insert(schema.outbox)
+              .values({ id: job.idempotencyKey, kind: job.type, payload: job })
+              .onConflictDoNothing(),
+            database.insert(schema.auditEvents).values({
+              id: auditId,
+              actorId: session.user.id,
+              action: "email-campaign.send",
+              entityType: "email-campaign",
+              entityId: data.id,
+              metadata: {},
+            }),
+          ])
           context.executionContext.waitUntil(context.env.JOBS.send(job))
           return { id: data.id }
         }).pipe(Effect.uninterruptible)

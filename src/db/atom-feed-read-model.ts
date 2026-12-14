@@ -3,9 +3,9 @@ import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { DateTime, Effect } from "effect"
 
 import { searchIndexingTrustCondition } from "@/lib/search-indexing"
-import { bindingOperation } from "@/server/operation"
 
 import { notBannedAccount } from "./account-ban"
+import { databaseOperation } from "./database-service"
 import type * as databaseSchema from "./schema"
 import { posts, profiles, user } from "./schema"
 
@@ -31,7 +31,7 @@ export const listPublicAtomFeedRecords = Effect.fn("AtomFeed.records")(function*
   database: ReadDatabase,
 ) {
   const now = yield* DateTime.nowAsDate
-  const rows = yield* bindingOperation("atom-feed.records", () =>
+  const rows = yield* databaseOperation("atom-feed.records", () =>
     database
       .select({
         id: posts.id,

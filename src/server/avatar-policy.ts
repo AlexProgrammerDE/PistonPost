@@ -3,10 +3,9 @@ import { Effect } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
 import type { SqliteDatabaseClient } from "@/db/database"
+import { databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { parseManagedAvatarMediaId } from "@/lib/media-image"
-
-import { bindingOperation } from "./operation"
 
 export const isManagedUserAvatar = Effect.fn("AvatarPolicy.isManagedUserAvatar")(function* (
   database: D1DatabaseClient | SqliteDatabaseClient,
@@ -16,7 +15,7 @@ export const isManagedUserAvatar = Effect.fn("AvatarPolicy.isManagedUserAvatar")
   const mediaId = parseManagedAvatarMediaId(image)
   if (!mediaId) return false
 
-  const avatar = yield* bindingOperation("auth.managed-avatar", () =>
+  const avatar = yield* databaseOperation("auth.managed-avatar", () =>
     database.query.mediaAssets.findFirst({
       columns: { id: true },
       where: and(

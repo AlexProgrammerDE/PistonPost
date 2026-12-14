@@ -3,6 +3,7 @@ import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Context, DateTime, Effect, Layer, Schema } from "effect"
 
 import { notBannedAccount } from "@/db/account-ban"
+import { databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import type { EmailNotificationPreference } from "@/domain/validation"
 import type { EmailContent } from "@/email/email"
@@ -54,9 +55,7 @@ function queryFailure() {
 }
 
 function promiseQuery<T>(query: () => T | PromiseLike<T>) {
-  return Effect.tryPromise({ try: () => Promise.resolve(query()), catch: queryFailure }).pipe(
-    Effect.uninterruptible,
-  )
+  return databaseOperation("email-job.query", query).pipe(Effect.mapError(queryFailure))
 }
 
 function commentContent(

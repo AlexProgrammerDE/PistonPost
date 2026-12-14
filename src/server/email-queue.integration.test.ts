@@ -1,4 +1,3 @@
-import type { Database } from "bun:sqlite"
 import { afterEach, describe, expect, mock, test } from "bun:test"
 
 import { eq } from "drizzle-orm"
@@ -6,6 +5,7 @@ import { Effect, Exit, Layer } from "effect"
 
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
+import { d1Binding } from "@/db/test-d1-binding"
 import { createMigratedTestDatabase } from "@/db/test-database"
 import { productEmailJob } from "@/email/jobs"
 import { commentPushJob } from "@/push/jobs"
@@ -27,41 +27,6 @@ void mock.module("cloudflare:workers", () => ({
   },
 }))
 const { deliverPushJob, handleQueue } = await import("./email-queue")
-
-type Row = Record<string, unknown>
-
-/** A D1 session over bun:sqlite with the statement surface Drizzle's D1 driver calls. */
-function d1Binding(client: Database) {
-  const prepare = (query: string, params: readonly unknown[] = []) => {
-    const statement = client.query<Row, never[]>(query)
-    const bound = params as never[]
-    const rows = () => statement.all(...bound)
-    return {
-      rows,
-      bind: (...next: unknown[]) => prepare(query, next),
-      all: () => Promise.resolve({ results: rows(), success: true, meta: {} }),
-      raw: () => Promise.resolve(statement.values(...bound)),
-      first: () => Promise.resolve(statement.get(...bound)),
-      run: () =>
-        Promise.resolve({
-          results: [],
-          success: true,
-          meta: { changes: statement.run(...bound).changes },
-        }),
-    }
-  }
-  type Statement = ReturnType<typeof prepare>
-  const session = {
-    prepare: (query: string) => prepare(query),
-    batch: (statements: readonly Statement[]) =>
-      Promise.resolve(
-        client.transaction(() =>
-          statements.map((statement) => ({ results: statement.rows(), success: true, meta: {} })),
-        )(),
-      ),
-  }
-  return { withSession: () => session } as unknown as D1Database
-}
 
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
 afterEach(() => {

@@ -2,10 +2,11 @@ import { and, eq, inArray, ne } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { DateTime, Effect } from "effect"
 
+import { databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { isValidUsername, MAX_USERNAME_LENGTH } from "@/domain/validation"
 import { randomUuid } from "@/lib/server-uuid"
-import { bindingOperation, OperationError } from "@/server/operation"
+import { OperationError } from "@/server/operation"
 
 type ProfileDatabase = BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema>
 
@@ -49,7 +50,7 @@ export const findUsernameOwner = Effect.fn("Profile.findUsernameOwner")(function
   exceptUserId?: string,
 ) {
   const normalizedUsername = normalizeUsername(username)
-  const row = yield* bindingOperation("auth.username-owner", () =>
+  const row = yield* databaseOperation("auth.username-owner", () =>
     database
       .select({ userId: schema.profiles.userId })
       .from(schema.profiles)
@@ -85,7 +86,7 @@ export const initializeUserProfile = Effect.fn("Profile.initialize")(function* (
   database: ProfileDatabase,
   user: NewProfileUser,
 ) {
-  const existing = yield* bindingOperation(INITIALIZE, () =>
+  const existing = yield* databaseOperation(INITIALIZE, () =>
     database
       .select({ userId: schema.profiles.userId })
       .from(schema.profiles)
@@ -97,7 +98,7 @@ export const initializeUserProfile = Effect.fn("Profile.initialize")(function* (
     const base = preferredUsername(user)
     const suffixed = yield* Effect.replicateEffect(withRandomSuffix(base), SUFFIX_CANDIDATES)
     const candidates = [base, ...suffixed]
-    const taken = yield* bindingOperation(INITIALIZE, () =>
+    const taken = yield* databaseOperation(INITIALIZE, () =>
       database
         .select({ normalizedUsername: schema.profiles.normalizedUsername })
         .from(schema.profiles)
@@ -118,7 +119,7 @@ export const initializeUserProfile = Effect.fn("Profile.initialize")(function* (
       })
     }
 
-    yield* bindingOperation(INITIALIZE, () =>
+    yield* databaseOperation(INITIALIZE, () =>
       database
         .insert(schema.profiles)
         .values({ userId: user.id, username, normalizedUsername: normalizeUsername(username) })
@@ -126,7 +127,7 @@ export const initializeUserProfile = Effect.fn("Profile.initialize")(function* (
     )
   }
 
-  yield* bindingOperation(INITIALIZE, () =>
+  yield* databaseOperation(INITIALIZE, () =>
     database
       .insert(schema.userSettings)
       .values({ userId: user.id })
@@ -152,7 +153,7 @@ export const syncProfileUsername = Effect.fn("Profile.syncUsername")(function* (
   const normalizedUsername = normalizeUsername(user.username)
   const updatedAt = yield* DateTime.nowAsDate
 
-  yield* bindingOperation("auth.sync-profile-username", () =>
+  yield* databaseOperation("auth.sync-profile-username", () =>
     database
       .update(schema.profiles)
       .set({ username: displayUsername, normalizedUsername, updatedAt })

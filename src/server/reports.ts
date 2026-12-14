@@ -3,12 +3,13 @@ import { and, eq } from "drizzle-orm"
 import { DateTime, Schema, Effect } from "effect"
 
 import { type ContentReportTarget, findReportTargetOwner } from "@/db/content-report-targets"
+import { batch, query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { serverFunctionValidator } from "@/lib/server-function-error"
 import { randomUuid } from "@/lib/server-uuid"
 import { TURNSTILE_ACTIONS } from "@/lib/turnstile"
 import { bindingOperation } from "@/server/operation"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import {
   conflictFailure,
   forbiddenFailure,
@@ -51,10 +52,10 @@ export const createContentReport = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const limited = yield* bindingOperation("createContentReport.limited", () =>
           context.env.USER_RATE_LIMITER.limit({ key: session.user.id }),
         )
@@ -72,7 +73,7 @@ export const createContentReport = createServerFn({ method: "POST" })
           data.target.type === "profile"
             ? { type: "profile", normalizedUsername: targetId }
             : { type: data.target.type, id: targetId }
-        const target = yield* findReportTargetOwner(database, reportTarget)
+        const target = yield* findReportTargetOwner(context.database, reportTarget)
         if (!target) return yield* notFoundFailure("The content could not be found.")
         if (target.ownerId === session.user.id) {
           return yield* forbiddenFailure("You can't report your own content.")
@@ -81,7 +82,7 @@ export const createContentReport = createServerFn({ method: "POST" })
         const id = yield* randomUuid
         return yield* Effect.gen(function* () {
           // The open-report unique index turns a duplicate, including a concurrent one, into a no-op.
-          const inserted = yield* bindingOperation("createContentReport.operation", () =>
+          const inserted = yield* query("createContentReport.operation", (database) =>
             database
               .insert(schema.contentReports)
               .values({
@@ -114,11 +115,11 @@ export const resolveContentReport = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
-        const report = yield* bindingOperation("resolveContentReport.report", () =>
+        const { session } = context
+        const report = yield* query("resolveContentReport.report", (database) =>
           database
             .select({ id: schema.contentReports.id, status: schema.contentReports.status })
             .from(schema.contentReports)
@@ -133,32 +134,30 @@ export const resolveContentReport = createServerFn({ method: "POST" })
         const now = yield* DateTime.nowAsDate
         return yield* Effect.gen(function* () {
           const auditId = yield* randomUuid
-          yield* bindingOperation("resolveContentReport.operation", () =>
-            database.batch([
-              database
-                .update(schema.contentReports)
-                .set({
-                  status: data.resolution,
-                  resolvedBy: session.user.id,
-                  resolvedAt: now,
-                  updatedAt: now,
-                })
-                .where(
-                  and(
-                    eq(schema.contentReports.id, data.id),
-                    eq(schema.contentReports.status, "open"),
-                  ),
+          yield* batch("resolveContentReport.operation", (database) => [
+            database
+              .update(schema.contentReports)
+              .set({
+                status: data.resolution,
+                resolvedBy: session.user.id,
+                resolvedAt: now,
+                updatedAt: now,
+              })
+              .where(
+                and(
+                  eq(schema.contentReports.id, data.id),
+                  eq(schema.contentReports.status, "open"),
                 ),
-              database.insert(schema.auditEvents).values({
-                id: auditId,
-                actorId: session.user.id,
-                action: `report.${data.resolution}`,
-                entityType: "content-report",
-                entityId: data.id,
-                metadata: {},
-              }),
-            ]),
-          )
+              ),
+            database.insert(schema.auditEvents).values({
+              id: auditId,
+              actorId: session.user.id,
+              action: `report.${data.resolution}`,
+              entityType: "content-report",
+              entityId: data.id,
+              metadata: {},
+            }),
+          ])
           return { id: data.id, status: data.resolution }
         }).pipe(Effect.uninterruptible)
       }),

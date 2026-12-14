@@ -4,9 +4,9 @@ import { DateTime, Effect, Number } from "effect"
 
 import type { PublicPostCursor } from "@/domain/model"
 import { isSearchIndexingTrusted } from "@/lib/search-indexing"
-import { bindingOperation } from "@/server/operation"
 
 import { notBannedAccount } from "./account-ban"
+import { databaseOperation } from "./database-service"
 import type { PublicFeedPage, PublicPostRead } from "./public-read-model"
 import type * as databaseSchema from "./schema"
 import {
@@ -53,7 +53,7 @@ export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(fu
       )
     : undefined
 
-  const rows = yield* bindingOperation("owned-post-read.posts", () =>
+  const rows = yield* databaseOperation("owned-post-read.posts", () =>
     database
       .select({
         id: posts.id,
@@ -101,7 +101,7 @@ export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(fu
 
   const [mediaRows, tagRows, reactionRows, commentRows] = yield* Effect.all(
     [
-      bindingOperation("owned-post-read.media", () =>
+      databaseOperation("owned-post-read.media", () =>
         database
           .select({
             postId: postMedia.postId,
@@ -120,7 +120,7 @@ export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(fu
           .where(and(inArray(postMedia.postId, postIds), eq(mediaAssets.status, "ready")))
           .orderBy(postMedia.ordinal),
       ),
-      bindingOperation("owned-post-read.tags", () =>
+      databaseOperation("owned-post-read.tags", () =>
         database
           .select({ postId: postTags.postId, slug: tags.normalizedName, name: tags.displayName })
           .from(postTags)
@@ -128,14 +128,14 @@ export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(fu
           .where(inArray(postTags.postId, postIds))
           .orderBy(postTags.ordinal),
       ),
-      bindingOperation("owned-post-read.hearts", () =>
+      databaseOperation("owned-post-read.hearts", () =>
         database
           .select({ postId: reactions.postId, count: sql<number>`count(*)` })
           .from(reactions)
           .where(and(inArray(reactions.postId, postIds), notBannedAccount(reactions.userId)))
           .groupBy(reactions.postId),
       ),
-      bindingOperation("owned-post-read.comments", () =>
+      databaseOperation("owned-post-read.comments", () =>
         database
           .select({ postId: comments.postId, count: sql<number>`count(*)` })
           .from(comments)

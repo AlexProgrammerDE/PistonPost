@@ -10,7 +10,7 @@ import { tagSchema, usernameSchema } from "@/domain/validation"
 import { serverFunctionValidator } from "@/lib/server-function-error"
 import { createRequestAuthEffect } from "@/server/auth"
 import { bindingOperation } from "@/server/operation"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import {
   forbiddenFailure,
   notFoundFailure,
@@ -45,8 +45,8 @@ function normalize(value: string) {
   return value.toLocaleLowerCase("en-US")
 }
 
-export const getFollowingViewer = createServerFn({ method: "GET" }).handler(({ context }) =>
-  runRequestEffect(
+export const getFollowingViewer = createServerFn({ method: "GET" }).handler(
+  effectHandler(({ context }) =>
     Effect.gen(function* () {
       const auth = yield* createRequestAuthEffect(context)
       const session = yield* bindingOperation("getFollowingViewer.session", () =>
@@ -60,8 +60,8 @@ export const getFollowingViewer = createServerFn({ method: "GET" }).handler(({ c
 export const getFollowingFeed = createServerFn({ method: "GET" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(followingFeedInput))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const { database, session } = context
         const cursor = data.cursor ? yield* decodePublicPostCursor(data.cursor) : null
@@ -82,8 +82,8 @@ export const getFollowingFeed = createServerFn({ method: "GET" })
 export const getFollowState = createServerFn({ method: "GET" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(followTargetSchema))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const { database, session } = context
         const repository = createFollowRepository(database)
@@ -105,8 +105,8 @@ export const getFollowState = createServerFn({ method: "GET" })
 export const setFollow = createServerFn({ method: "POST" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(setFollowSchema))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const { database, session } = context
         const rateLimit = yield* bindingOperation("setFollow.rateLimit", () =>

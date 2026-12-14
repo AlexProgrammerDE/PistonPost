@@ -2,10 +2,11 @@ import { and, eq, sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Effect, Schema } from "effect"
 
+import { databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import type { MediaProviderMetadata } from "@/db/schema"
 
-import { bindingOperation, type OperationError } from "./operation"
+import type { OperationError } from "./operation"
 import { signStreamDeliveryUrl } from "./video-playback"
 
 type Database = BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema>
@@ -106,7 +107,7 @@ export function storeRefreshedVideoDownload(
   const status = storedDownloadStatus(metadata) ?? "error"
   const url = cloudflareDownloadUrl(metadata[DOWNLOAD_URL_KEY])
   const storedStatus = sql`json_extract(${schema.mediaAssets.providerMetadata}, '$.${sql.raw(DOWNLOAD_STATUS_KEY)}')`
-  return bindingOperation("video-download.store", () =>
+  return databaseOperation("video-download.store", () =>
     database
       .update(schema.mediaAssets)
       .set({

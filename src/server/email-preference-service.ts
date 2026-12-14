@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
 import type { SqliteDatabaseClient } from "@/db/database"
+import { databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import {
   createUserSettingsRepository,
@@ -26,15 +27,18 @@ function repositoryQueryError(cause: unknown) {
 
 function userExists(database: PreferenceDatabase, userId: string) {
   if ("batch" in database) {
-    return Effect.tryPromise({
-      try: () =>
-        database
-          .select({ id: schema.user.id })
-          .from(schema.user)
-          .where(eq(schema.user.id, userId))
-          .get(),
-      catch: repositoryQueryError,
-    }).pipe(Effect.map(Boolean))
+    return databaseOperation("email-preferences.user-exists", () =>
+      database
+        .select({ id: schema.user.id })
+        .from(schema.user)
+        .where(eq(schema.user.id, userId))
+        .get(),
+    ).pipe(
+      Effect.mapBoth({
+        onFailure: (error) => repositoryQueryError(error.cause),
+        onSuccess: Boolean,
+      }),
+    )
   }
   return Effect.try({
     try: () =>

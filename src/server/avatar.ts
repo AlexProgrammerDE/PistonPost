@@ -2,12 +2,13 @@ import { createServerFn } from "@tanstack/react-start"
 import { and, eq } from "drizzle-orm"
 import { Clock, DateTime, Schema, Effect } from "effect"
 
+import { batch, query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { serverFunctionValidator } from "@/lib/server-function-error"
 import { randomUuid } from "@/lib/server-uuid"
 import { IMAGE_UPLOAD_MIME_TYPES, MAX_IMAGE_UPLOAD_BYTES } from "@/lib/uploads/image-upload-policy"
 import { bindingOperation } from "@/server/operation"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import { notFoundFailure, rateLimitedFailure } from "@/server/server-function-failure"
 import { authenticatedServerFunctionMiddleware } from "@/server/server-function-middleware"
 
@@ -38,10 +39,10 @@ const avatarIntentInput = Schema.Struct({
 export const createAvatarUploadIntent = createServerFn({ method: "POST" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(avatarIntentInput))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const rateLimit = yield* bindingOperation("createAvatarUploadIntent.rateLimit", () =>
           context.env.UPLOAD_RATE_LIMITER.limit({
             key: `avatar-intent:${session.user.id}`,
@@ -53,7 +54,7 @@ export const createAvatarUploadIntent = createServerFn({ method: "POST" })
           )
         }
 
-        const profile = yield* bindingOperation("createAvatarUploadIntent.profile", () =>
+        const profile = yield* query("createAvatarUploadIntent.profile", (database) =>
           database
             .select({ userId: schema.profiles.userId })
             .from(schema.profiles)
@@ -65,7 +66,7 @@ export const createAvatarUploadIntent = createServerFn({ method: "POST" })
         const assetId = yield* randomUuid
         return yield* Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
-          yield* bindingOperation("createAvatarUploadIntent.operation", () =>
+          yield* query("createAvatarUploadIntent.operation", (database) =>
             database.insert(schema.mediaAssets).values({
               id: assetId,
               ownerId: session.user.id,
@@ -92,12 +93,12 @@ export const createAvatarUploadIntent = createServerFn({ method: "POST" })
 export const cancelAvatarUpload = createServerFn({ method: "POST" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(Schema.Struct({ id: Schema.String.check(Schema.isUUID()) })))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         yield* limitAvatarChanges(context.env.USER_RATE_LIMITER, `avatar-cancel:${session.user.id}`)
-        const asset = yield* bindingOperation("cancelAvatarUpload.asset", () =>
+        const asset = yield* query("cancelAvatarUpload.asset", (database) =>
           database
             .select({ id: schema.mediaAssets.id, status: schema.mediaAssets.status })
             .from(schema.mediaAssets)
@@ -115,7 +116,7 @@ export const cancelAvatarUpload = createServerFn({ method: "POST" })
 
         const cleanup = mediaCleanupJob(asset.id)
         return yield* Effect.gen(function* () {
-          yield* bindingOperation("cancelAvatarUpload.operation", () =>
+          yield* query("cancelAvatarUpload.operation", (database) =>
             database
               .insert(schema.outbox)
               .values({ id: cleanup.idempotencyKey, kind: cleanup.type, payload: cleanup })
@@ -131,12 +132,12 @@ export const cancelAvatarUpload = createServerFn({ method: "POST" })
 export const deleteManagedAvatar = createServerFn({ method: "POST" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(Schema.Struct({})))
-  .handler(({ context }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         yield* limitAvatarChanges(context.env.USER_RATE_LIMITER, `avatar-delete:${session.user.id}`)
-        const profile = yield* bindingOperation("deleteManagedAvatar.profile", () =>
+        const profile = yield* query("deleteManagedAvatar.profile", (database) =>
           database
             .select({
               avatarMediaId: schema.profiles.avatarMediaId,
@@ -151,34 +152,32 @@ export const deleteManagedAvatar = createServerFn({ method: "POST" })
         return yield* Effect.gen(function* () {
           const updatedAt = yield* DateTime.nowAsDate
           const auditId = yield* randomUuid
-          yield* bindingOperation("deleteManagedAvatar.operation", () =>
-            database.batch([
-              database
-                .update(schema.profiles)
-                .set({ avatarMediaId: null, updatedAt })
-                .where(eq(schema.profiles.userId, session.user.id)),
-              database
-                .update(schema.user)
-                .set({ image: null })
-                .where(eq(schema.user.id, session.user.id)),
-              ...(cleanup
-                ? [
-                    database
-                      .insert(schema.outbox)
-                      .values({ id: cleanup.idempotencyKey, kind: cleanup.type, payload: cleanup })
-                      .onConflictDoNothing(),
-                  ]
-                : []),
-              database.insert(schema.auditEvents).values({
-                id: auditId,
-                actorId: session.user.id,
-                action: "avatar.deleted",
-                entityType: "user",
-                entityId: session.user.id,
-                metadata: {},
-              }),
-            ]),
-          )
+          yield* batch("deleteManagedAvatar.operation", (database) => [
+            database
+              .update(schema.profiles)
+              .set({ avatarMediaId: null, updatedAt })
+              .where(eq(schema.profiles.userId, session.user.id)),
+            database
+              .update(schema.user)
+              .set({ image: null })
+              .where(eq(schema.user.id, session.user.id)),
+            ...(cleanup
+              ? [
+                  database
+                    .insert(schema.outbox)
+                    .values({ id: cleanup.idempotencyKey, kind: cleanup.type, payload: cleanup })
+                    .onConflictDoNothing(),
+                ]
+              : []),
+            database.insert(schema.auditEvents).values({
+              id: auditId,
+              actorId: session.user.id,
+              action: "avatar.deleted",
+              entityType: "user",
+              entityId: session.user.id,
+              metadata: {},
+            }),
+          ])
 
           if (cleanup) context.executionContext.waitUntil(context.env.JOBS.send(cleanup))
           return { deleted: profile.avatarMediaId !== null }

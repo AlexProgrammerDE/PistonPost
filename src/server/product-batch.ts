@@ -4,6 +4,7 @@ import { DateTime, Context, Effect, Layer } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
 import type { SqliteDatabaseClient } from "@/db/database"
+import { type DatabaseError, databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import {
   productEmailBatchJob,
@@ -26,18 +27,25 @@ export class ProductBatchStore extends Context.Service<
   {
     readonly campaign: (
       id: string,
-    ) => Effect.Effect<{ status: "draft" | "sending" | "sent" } | undefined, OperationError>
-    readonly recipients: (cursor: string | null) => Effect.Effect<{ id: string }[], OperationError>
-    readonly stage: (jobs: ProductEmailJob[]) => Effect.Effect<void, OperationError>
-    readonly continue: (job: ProductEmailBatchJob) => Effect.Effect<void, OperationError>
-    readonly finish: (campaignId: string) => Effect.Effect<void, OperationError>
+    ) => Effect.Effect<
+      { status: "draft" | "sending" | "sent" } | undefined,
+      DatabaseError | OperationError
+    >
+    readonly recipients: (
+      cursor: string | null,
+    ) => Effect.Effect<{ id: string }[], DatabaseError | OperationError>
+    readonly stage: (jobs: ProductEmailJob[]) => Effect.Effect<void, DatabaseError | OperationError>
+    readonly continue: (
+      job: ProductEmailBatchJob,
+    ) => Effect.Effect<void, DatabaseError | OperationError>
+    readonly finish: (campaignId: string) => Effect.Effect<void, DatabaseError | OperationError>
   }
 >()("pistonpost/server/product-batch/ProductBatchStore") {}
 
 export class ProductBatchDispatch extends Context.Service<
   ProductBatchDispatch,
   {
-    readonly send: (jobs: ProductJob[]) => Effect.Effect<void, OperationError>
+    readonly send: (jobs: ProductJob[]) => Effect.Effect<void, DatabaseError | OperationError>
   }
 >()("pistonpost/server/product-batch/ProductBatchDispatch") {}
 
@@ -45,7 +53,7 @@ export function productBatchStoreLayer(database: D1DatabaseClient | SqliteDataba
   const db: BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema> = database
   return Layer.succeed(ProductBatchStore, {
     campaign: (id) =>
-      bindingOperation("product-batch.campaign", () =>
+      databaseOperation("product-batch.campaign", () =>
         db
           .select({ status: schema.emailCampaigns.status })
           .from(schema.emailCampaigns)
@@ -53,7 +61,7 @@ export function productBatchStoreLayer(database: D1DatabaseClient | SqliteDataba
           .get(),
       ),
     recipients: (cursor) =>
-      bindingOperation("product-batch.recipients", () =>
+      databaseOperation("product-batch.recipients", () =>
         db
           .select({ id: schema.user.id })
           .from(schema.user)
@@ -86,11 +94,11 @@ export function productBatchStoreLayer(database: D1DatabaseClient | SqliteDataba
               })
               .onConflictDoNothing(),
           ] as const
-        return bindingOperation("product-batch.stage-recipients", () =>
+        return databaseOperation("product-batch.stage-recipients", () =>
           database.batch([...statements(first), ...remaining.flatMap((job) => statements(job))]),
         ).pipe(Effect.asVoid)
       }
-      return bindingOperation("product-batch.stage-recipients", () => {
+      return databaseOperation("product-batch.stage-recipients", () => {
         database.transaction((transaction) => {
           for (const job of jobs) {
             transaction
@@ -112,7 +120,7 @@ export function productBatchStoreLayer(database: D1DatabaseClient | SqliteDataba
       })
     },
     continue: (job) =>
-      bindingOperation("product-batch.continuation", () =>
+      databaseOperation("product-batch.continuation", () =>
         db
           .insert(schema.outbox)
           .values({ id: job.idempotencyKey, kind: job.type, payload: job })
@@ -120,7 +128,7 @@ export function productBatchStoreLayer(database: D1DatabaseClient | SqliteDataba
       ).pipe(Effect.asVoid),
     finish: Effect.fn("ProductBatch.finish")(function* (campaignId: string) {
       const now = yield* DateTime.nowAsDate
-      yield* bindingOperation("product-batch.finish-campaign", () =>
+      yield* databaseOperation("product-batch.finish-campaign", () =>
         db
           .update(schema.emailCampaigns)
           .set({ status: "sent", sentAt: now, updatedAt: now })

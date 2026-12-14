@@ -2,9 +2,8 @@ import { and, eq } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Effect } from "effect"
 
-import { bindingOperation } from "@/server/operation"
-
 import { notBannedAccount } from "./account-ban"
+import { databaseOperation } from "./database-service"
 import type * as databaseSchema from "./schema"
 import { comments, posts, profiles } from "./schema"
 
@@ -65,7 +64,7 @@ export const findReportTargetOwner = Effect.fn("ContentReport.targetOwner")(func
   database: Database,
   target: ContentReportTarget,
 ) {
-  const row = yield* bindingOperation("content-report.target-owner", () =>
+  const row = yield* databaseOperation("content-report.target-owner", () =>
     reportTargetOwnerQuery(database, target),
   )
   const owner: { readonly ownerId: string } | null = row ?? null

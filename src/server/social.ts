@@ -4,7 +4,7 @@ import { and, desc, eq, lt, or } from "drizzle-orm"
 import { DateTime, Schema, Effect, Option } from "effect"
 
 import { notBannedAccount } from "@/db/account-ban"
-import { createD1Database } from "@/db/d1-database"
+import { batch, databaseClient, query } from "@/db/database-service"
 import { countPostHearts, listViewerFeedHeartPostIds } from "@/db/public-read-model"
 import { listActivePushSubscriptionIds } from "@/db/push-subscription-queries"
 import * as schema from "@/db/schema"
@@ -16,7 +16,7 @@ import { randomUuid } from "@/lib/server-uuid"
 import { commentPushJob, replyPushJob, type PushDeliveryJob } from "@/push/jobs"
 import { createRequestAuthEffect } from "@/server/auth"
 import { bindingOperation } from "@/server/operation"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import {
   forbiddenFailure,
   invalidInputFailure,
@@ -72,11 +72,10 @@ export const getDiscussion = createServerFn({ method: "GET" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ data }) =>
       Effect.gen(function* () {
-        const database = createD1Database(context.env.DB)
-        const post = yield* bindingOperation("getDiscussion.post", () =>
+        const post = yield* query("getDiscussion.post", (database) =>
           database
             .select({ id: schema.posts.id, status: schema.posts.status })
             .from(schema.posts)
@@ -87,7 +86,7 @@ export const getDiscussion = createServerFn({ method: "GET" })
           return yield* notFoundFailure("The post was not found.")
         }
         const cursor = decodeCommentCursor(data.cursor)
-        const rows = yield* bindingOperation("getDiscussion.rows", () =>
+        const rows = yield* query("getDiscussion.rows", (database) =>
           database
             .select({
               id: schema.comments.id,
@@ -145,15 +144,14 @@ export const getDiscussionViewer = createServerFn({ method: "GET" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const viewer = yield* optionalViewer(context)
         if (!viewer) {
           return { viewerId: null, viewerRole: null, viewerHasHeart: false }
         }
-        const database = createD1Database(context.env.DB)
-        const post = yield* bindingOperation("getDiscussionViewer.post", () =>
+        const post = yield* query("getDiscussionViewer.post", (database) =>
           database
             .select({ id: schema.posts.id })
             .from(schema.posts)
@@ -167,7 +165,7 @@ export const getDiscussionViewer = createServerFn({ method: "GET" })
             .get(),
         )
         if (!post) return yield* notFoundFailure("The post was not found.")
-        const heart = yield* bindingOperation("getDiscussionViewer.heart", () =>
+        const heart = yield* query("getDiscussionViewer.heart", (database) =>
           database
             .select({ postId: schema.reactions.postId })
             .from(schema.reactions)
@@ -200,13 +198,13 @@ export const getFeedHeartStates = createServerFn({ method: "GET" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const viewer = yield* optionalViewer(context)
         if (!viewer) return { heartPostIds: [] }
 
-        const database = createD1Database(context.env.DB)
+        const database = yield* databaseClient
         const heartPostIds = yield* listViewerFeedHeartPostIds(
           database,
           viewer.user.id,
@@ -228,10 +226,10 @@ export const setHeart = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const limited = yield* bindingOperation("setHeart.limited", () =>
           context.env.REACTION_RATE_LIMITER.limit({ key: session.user.id }),
         )
@@ -239,7 +237,7 @@ export const setHeart = createServerFn({ method: "POST" })
           return yield* rateLimitedFailure(
             "You're adding hearts too fast. Wait a minute and try again.",
           )
-        const post = yield* bindingOperation("setHeart.post", () =>
+        const post = yield* query("setHeart.post", (database) =>
           database
             .select({ id: schema.posts.id })
             .from(schema.posts)
@@ -255,14 +253,14 @@ export const setHeart = createServerFn({ method: "POST" })
         if (!post) return yield* notFoundFailure("The post was not found.")
         return yield* Effect.gen(function* () {
           if (data.active) {
-            yield* bindingOperation("setHeart.operation", () =>
+            yield* query("setHeart.operation", (database) =>
               database
                 .insert(schema.reactions)
                 .values({ postId: post.id, userId: session.user.id })
                 .onConflictDoNothing(),
             )
           } else {
-            yield* bindingOperation("setHeart.operation", () =>
+            yield* query("setHeart.operation", (database) =>
               database
                 .delete(schema.reactions)
                 .where(
@@ -273,7 +271,7 @@ export const setHeart = createServerFn({ method: "POST" })
                 ),
             )
           }
-          const heartCount = yield* countPostHearts(database, post.id)
+          const heartCount = yield* countPostHearts(context.database, post.id)
           return { heartCount }
         }).pipe(Effect.uninterruptible)
       }),
@@ -291,10 +289,10 @@ export const createComment = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const limited = yield* bindingOperation("createComment.limited", () =>
           context.env.COMMENT_RATE_LIMITER.limit({ key: session.user.id }),
         )
@@ -302,7 +300,7 @@ export const createComment = createServerFn({ method: "POST" })
           return yield* rateLimitedFailure(
             "You're commenting too fast. Wait a minute and try again.",
           )
-        const post = yield* bindingOperation("createComment.post", () =>
+        const post = yield* query("createComment.post", (database) =>
           database
             .select({ id: schema.posts.id, authorId: schema.posts.authorId })
             .from(schema.posts)
@@ -318,7 +316,7 @@ export const createComment = createServerFn({ method: "POST" })
         if (!post) return yield* notFoundFailure("The post was not found.")
         const parentCommentId = data.parentCommentId
         const parent = parentCommentId
-          ? yield* bindingOperation("createComment.operation", () =>
+          ? yield* query("createComment.operation", (database) =>
               database
                 .select({
                   id: schema.comments.id,
@@ -350,7 +348,10 @@ export const createComment = createServerFn({ method: "POST" })
         )[] = []
         if (parent && parent.authorId !== session.user.id) {
           jobs.push(replyEmailJob(parent.authorId, id))
-          const subscriptions = yield* listActivePushSubscriptionIds(database, parent.authorId)
+          const subscriptions = yield* listActivePushSubscriptionIds(
+            context.database,
+            parent.authorId,
+          )
           jobs.push(
             ...subscriptions.map(({ subscriptionId }) =>
               replyPushJob({ recipientUserId: parent.authorId, subscriptionId }, id),
@@ -359,7 +360,10 @@ export const createComment = createServerFn({ method: "POST" })
         }
         if (post.authorId !== session.user.id && (!parent || parent.authorId !== post.authorId)) {
           jobs.push(commentEmailJob(post.authorId, id))
-          const subscriptions = yield* listActivePushSubscriptionIds(database, post.authorId)
+          const subscriptions = yield* listActivePushSubscriptionIds(
+            context.database,
+            post.authorId,
+          )
           jobs.push(
             ...subscriptions.map(({ subscriptionId }) =>
               commentPushJob({ recipientUserId: post.authorId, subscriptionId }, id),
@@ -367,23 +371,21 @@ export const createComment = createServerFn({ method: "POST" })
           )
         }
         return yield* Effect.gen(function* () {
-          yield* bindingOperation("createComment.operation", () =>
-            database.batch([
-              database.insert(schema.comments).values({
-                id,
-                postId: post.id,
-                authorId: session.user.id,
-                parentId: parent?.id,
-                content: data.content,
-              }),
-              ...jobs.map((job) =>
-                database
-                  .insert(schema.outbox)
-                  .values({ id: job.idempotencyKey, kind: job.type, payload: job })
-                  .onConflictDoNothing(),
-              ),
-            ]),
-          )
+          yield* batch("createComment.operation", (database) => [
+            database.insert(schema.comments).values({
+              id,
+              postId: post.id,
+              authorId: session.user.id,
+              parentId: parent?.id,
+              content: data.content,
+            }),
+            ...jobs.map((job) =>
+              database
+                .insert(schema.outbox)
+                .values({ id: job.idempotencyKey, kind: job.type, payload: job })
+                .onConflictDoNothing(),
+            ),
+          ])
           if (jobs.length > 0) {
             context.executionContext.waitUntil(
               context.env.JOBS.sendBatch(jobs.map((job) => ({ body: job }))),
@@ -399,10 +401,10 @@ export const createComment = createServerFn({ method: "POST" })
 export const deleteComment = createServerFn({ method: "POST" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(Schema.Struct({ id: Schema.String.check(Schema.isUUID()) })))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const limited = yield* bindingOperation("deleteComment.limited", () =>
           context.env.USER_RATE_LIMITER.limit({ key: `delete-comment:${session.user.id}` }),
         )
@@ -410,7 +412,7 @@ export const deleteComment = createServerFn({ method: "POST" })
           return yield* rateLimitedFailure(
             "You're deleting comments too fast. Wait a minute and try again.",
           )
-        const comment = yield* bindingOperation("deleteComment.comment", () =>
+        const comment = yield* query("deleteComment.comment", (database) =>
           database
             .select({
               id: schema.comments.id,
@@ -427,28 +429,26 @@ export const deleteComment = createServerFn({ method: "POST" })
           return yield* forbiddenFailure("You cannot delete this comment.")
         }
         const deletedAt = yield* DateTime.nowAsDate
-        const deleteRow = database
+        const deleteRow = context.database
           .update(schema.comments)
           .set({ status: "deleted", deletedAt, content: "[deleted]" })
           .where(eq(schema.comments.id, comment.id))
         return yield* Effect.gen(function* () {
           if (comment.authorId === session.user.id) {
-            yield* bindingOperation("deleteComment.operation", () => deleteRow)
+            yield* query("deleteComment.operation", () => deleteRow)
           } else {
             const auditId = yield* randomUuid
-            yield* bindingOperation("deleteComment.operation", () =>
-              database.batch([
-                deleteRow,
-                database.insert(schema.auditEvents).values({
-                  id: auditId,
-                  actorId: session.user.id,
-                  action: "comment.delete",
-                  entityType: "comment",
-                  entityId: comment.id,
-                  metadata: { authorId: comment.authorId },
-                }),
-              ]),
-            )
+            yield* batch("deleteComment.operation", (database) => [
+              deleteRow,
+              database.insert(schema.auditEvents).values({
+                id: auditId,
+                actorId: session.user.id,
+                action: "comment.delete",
+                entityType: "comment",
+                entityId: comment.id,
+                metadata: { authorId: comment.authorId },
+              }),
+            ])
           }
           return { id: comment.id }
         }).pipe(Effect.uninterruptible)

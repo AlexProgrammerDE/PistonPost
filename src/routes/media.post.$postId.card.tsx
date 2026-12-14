@@ -6,7 +6,7 @@ import { Base64 } from "effect/encoding"
 import { ImageResponse } from "takumi-js/response"
 
 import { TextPostSocialCard } from "@/components/TextPostSocialCard"
-import { createD1Database } from "@/db/d1-database"
+import { databaseClient } from "@/db/database-service"
 import { getPublishedPostRead } from "@/db/public-read-model"
 import { postMarkdownToPlainText } from "@/lib/markdown"
 import { textPostCardUrl } from "@/lib/post-seo"
@@ -45,7 +45,6 @@ const cardFonts = [
 
 const textPostCard = Effect.fn("Route.textPostCard")(function* ({
   request,
-  context,
   params,
 }: {
   request: Request
@@ -58,7 +57,7 @@ const textPostCard = Effect.fn("Route.textPostCard")(function* ({
   )(params.postId)
   if (!Result.isSuccess(postId)) return new Response("Not found", { status: 404 })
 
-  const database = createD1Database(context.env.DB)
+  const database = yield* databaseClient
   const post = yield* getPublishedPostRead(database, postId.success)
   if (post?.type !== "text") return new Response("Not found", { status: 404 })
 

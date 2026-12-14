@@ -6,6 +6,7 @@ import { RepositoryError } from "@/domain/errors"
 import type { EmailNotificationPreference, NotificationPreference } from "@/domain/validation"
 import { randomUuid } from "@/lib/server-uuid"
 
+import { databaseOperation } from "./database-service"
 import * as schema from "./schema"
 
 type Database = D1DatabaseClient | SqliteDatabaseClient
@@ -87,15 +88,16 @@ export function createUserSettingsRepository(database: Database) {
               set: { ...values, updatedAt },
             })
           yield* change
-            ? Effect.tryPromise({
-                try: () =>
-                  database.batch([
-                    updatePreference,
-                    database.insert(schema.emailPreferenceChanges).values(change),
-                  ]),
-                catch: repositoryError,
-              })
-            : Effect.tryPromise({ try: () => updatePreference, catch: repositoryError })
+            ? databaseOperation("userSettings.setNotificationPreference", () =>
+                database.batch([
+                  updatePreference,
+                  database.insert(schema.emailPreferenceChanges).values(change),
+                ]),
+              ).pipe(Effect.mapError((error) => repositoryError(error.cause)))
+            : databaseOperation(
+                "userSettings.setNotificationPreference",
+                () => updatePreference,
+              ).pipe(Effect.mapError((error) => repositoryError(error.cause)))
           return
         }
 

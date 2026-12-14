@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
 
 import { listPublicAtomFeedRecords } from "@/db/atom-feed-read-model"
-import { createD1Database } from "@/db/d1-database"
+import { databaseClient } from "@/db/database-service"
 import { buildAtomFeedXml } from "@/lib/atom-feed"
 import type { AppRequestContext } from "@/server"
 import { FEED_CACHE_TAG } from "@/server/cache-tags"
@@ -17,7 +17,7 @@ const atomFeed = Effect.fn("Route.atomFeed")(function* ({
 }) {
   let body: string | null = null
   if (request.method !== "HEAD") {
-    const records = yield* listPublicAtomFeedRecords(createD1Database(context.env.DB))
+    const records = yield* Effect.flatMap(databaseClient, listPublicAtomFeedRecords)
     body = buildAtomFeedXml(context.runtime.config.PUBLIC_APP_URL.origin, records)
   }
   return new Response(body, {

@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequestHeaders } from "@tanstack/react-start/server"
 import { DateTime, Effect, Schema } from "effect"
 
-import { createD1Database } from "@/db/d1-database"
+import { databaseClient } from "@/db/database-service"
 import { incrementPostViewCount } from "@/db/post-view-repository"
 import {
   getPublishedPostRead,
@@ -14,7 +14,7 @@ import {
 import { decodePublicPostCursor, encodePublicPostCursor } from "@/domain/cursor"
 import { POST_VIEW_SURFACES } from "@/domain/post-view"
 import { serverFunctionValidator } from "@/lib/server-function-error"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import { findRequestSession, requestActor } from "@/server/request-session"
 
 import { findModeratedPostTombstone } from "./post-tombstone"
@@ -41,11 +41,12 @@ const postViewInput = Schema.Struct({
 
 export const getPublicFeed = createServerFn({ method: "GET" })
   .validator(serverFunctionValidator(feedInput))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ data }) =>
       Effect.gen(function* () {
         const cursor = data.cursor ? yield* decodePublicPostCursor(data.cursor) : null
-        const page = yield* listPublicPostReads(createD1Database(context.env.DB), {
+        const database = yield* databaseClient
+        const page = yield* listPublicPostReads(database, {
           cursor,
           limit: data.limit,
           tag: data.tag?.toLocaleLowerCase("en-US"),
@@ -66,8 +67,10 @@ export const getPublishedPost = createServerFn({ method: "GET" })
       Schema.Struct({ id: Schema.Trim.check(Schema.isMinLength(1)).check(Schema.isMaxLength(64)) }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(getPublishedPostRead(createD1Database(context.env.DB), data.id)),
+  .handler(
+    effectHandler(({ data }) =>
+      Effect.flatMap(databaseClient, (database) => getPublishedPostRead(database, data.id)),
+    ),
   )
 
 /**
@@ -81,13 +84,14 @@ export const getModeratedPost = createServerFn({ method: "GET" })
       Schema.Struct({ id: Schema.Trim.check(Schema.isMinLength(1)).check(Schema.isMaxLength(64)) }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const session = yield* findRequestSession(context)
         const now = yield* DateTime.nowAsDate
+        const database = yield* databaseClient
         return yield* findModeratedPostTombstone(
-          createD1Database(context.env.DB),
+          database,
           requestActor(session?.user, now),
           data.id,
           now,
@@ -98,11 +102,11 @@ export const getModeratedPost = createServerFn({ method: "GET" })
 
 export const trackPostViews = createServerFn({ method: "POST" })
   .validator(serverFunctionValidator(postViewInput))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const headers = getRequestHeaders()
-        const database = createD1Database(context.env.DB)
+        const database = yield* databaseClient
         const address = headers.get("cf-connecting-ip") ?? "local"
         const dependencies = {
           analytics: context.env.ANALYTICS,
@@ -139,8 +143,10 @@ export const getPublicProfile = createServerFn({ method: "GET" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(getPublicProfileRead(createD1Database(context.env.DB), data.username)),
+  .handler(
+    effectHandler(({ data }) =>
+      Effect.flatMap(databaseClient, (database) => getPublicProfileRead(database, data.username)),
+    ),
   )
 
 export const getPublicTag = createServerFn({ method: "GET" })
@@ -151,8 +157,10 @@ export const getPublicTag = createServerFn({ method: "GET" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
-      getPublicTagRead(createD1Database(context.env.DB), data.tag.toLocaleLowerCase("en-US")),
+  .handler(
+    effectHandler(({ data }) =>
+      Effect.flatMap(databaseClient, (database) =>
+        getPublicTagRead(database, data.tag.toLocaleLowerCase("en-US")),
+      ),
     ),
   )

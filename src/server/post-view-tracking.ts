@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 
+import type { DatabaseError } from "@/db/database-service"
 import type { PostViewSurface } from "@/domain/post-view"
 
 import { clientNetworkKey } from "./client-network"
@@ -15,8 +16,10 @@ type PostViewTrackingDependencies = {
   readonly analytics: Pick<AnalyticsEngineDataset, "writeDataPoint">
   readonly findPublishedPost: (
     postId: string,
-  ) => Effect.Effect<TrackablePost | null, OperationError>
-  readonly incrementViewCount: (postId: string) => Effect.Effect<number | null, OperationError>
+  ) => Effect.Effect<TrackablePost | null, DatabaseError | OperationError>
+  readonly incrementViewCount: (
+    postId: string,
+  ) => Effect.Effect<number | null, DatabaseError | OperationError>
   readonly limiter: Pick<RateLimit, "limit">
 }
 

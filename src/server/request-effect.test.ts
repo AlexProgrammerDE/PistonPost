@@ -1,11 +1,30 @@
-import { describe, expect, test } from "bun:test"
+import { Database as SqliteClient } from "bun:sqlite"
+import { afterEach, describe, expect, test } from "bun:test"
 
+import { sql } from "drizzle-orm"
 import { Context, Deferred, Effect, Layer } from "effect"
 
+import { createD1Database } from "@/db/d1-database"
+import { databaseClient, DatabaseError, query } from "@/db/database-service"
+import { d1Binding } from "@/db/test-d1-binding"
+import { NotFoundError } from "@/domain/errors"
 import { effectTest } from "@/tests/effect-test"
 
-import { routeHandler } from "./request-effect"
-import { waitUntilEffect } from "./server-function-failure"
+import { routeHandler, runWithRequestDatabase } from "./request-effect"
+import { ServerFunctionFailure, waitUntilEffect } from "./server-function-failure"
+
+type RequestContext = ReturnType<typeof requestContext>
+
+const clients: SqliteClient[] = []
+afterEach(() => {
+  for (const client of clients.splice(0)) client.close()
+})
+
+function requestContext() {
+  const client = new SqliteClient(":memory:")
+  clients.push(client)
+  return { env: { DB: d1Binding(client) } }
+}
 
 class Greeting extends Context.Service<Greeting, string>()(
   "pistonpost/server/request-effect.test/Greeting",
@@ -13,17 +32,20 @@ class Greeting extends Context.Service<Greeting, string>()(
 
 describe("server route handlers", () => {
   test("answer with the program's response", async () => {
-    const handler = routeHandler(({ request }: { request: Request }) =>
+    const handler = routeHandler(({ request }: { request: Request; context: RequestContext }) =>
       Effect.succeed(new Response(request.method)),
     )
-    const response = await handler({ request: new Request("https://example.test") })
+    const response = await handler({
+      request: new Request("https://example.test"),
+      context: requestContext(),
+    })
     expect(await response.text()).toBe("GET")
   })
 
   test("stop the program when the request is cancelled", async () => {
     const controller = new AbortController()
     let finished = false
-    const handler = routeHandler((_arguments: { readonly request: Request }) =>
+    const handler = routeHandler((_arguments: { request: Request; context: RequestContext }) =>
       Effect.never.pipe(
         Effect.onInterrupt(() =>
           Effect.sync(() => {
@@ -35,6 +57,7 @@ describe("server route handlers", () => {
     )
     const pending = handler({
       request: new Request("https://example.test", { signal: controller.signal }),
+      context: requestContext(),
     })
     controller.abort()
     const result = await pending.then(() => "resolved").catch(() => "rejected")
@@ -66,4 +89,55 @@ describe("server route handlers", () => {
       }),
     { layer: Layer.succeed(Greeting)("hello") },
   )
+})
+
+describe("request database", () => {
+  test("opens a session on the request's database binding", async () => {
+    const result = await runWithRequestDatabase(
+      query("request.answer", (database) =>
+        database.get<{ answer: number }>(sql`select 42 as answer`),
+      ),
+      requestContext(),
+      new AbortController().signal,
+    )
+    expect(result).toStrictEqual({ answer: 42 })
+  })
+
+  test("reuses the session that a middleware opened", async () => {
+    const context = requestContext()
+    const database = createD1Database(context.env.DB)
+    const client = await runWithRequestDatabase(
+      databaseClient,
+      { ...context, database },
+      new AbortController().signal,
+    )
+    expect(client).toBe(database)
+  })
+
+  test("maps a typed failure to its public error", async () => {
+    const failure = await runWithRequestDatabase(
+      Effect.fail(NotFoundError.make({ entity: "post", id: "post-1" })),
+      requestContext(),
+      new AbortController().signal,
+    ).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(ServerFunctionFailure)
+    expect((failure as ServerFunctionFailure).error).toStrictEqual({
+      code: "NOT_FOUND",
+      message: "The post was not found.",
+    })
+  })
+
+  test("hides a database failure behind an internal error", async () => {
+    const failure = await runWithRequestDatabase(
+      query("request.broken", () => {
+        throw new Error("D1_ERROR")
+      }),
+      requestContext(),
+      new AbortController().signal,
+    ).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(ServerFunctionFailure)
+    const publicFailure = failure as ServerFunctionFailure
+    expect(publicFailure.error.code).toBe("INTERNAL_ERROR")
+    expect(publicFailure.cause).toBeInstanceOf(DatabaseError)
+  })
 })

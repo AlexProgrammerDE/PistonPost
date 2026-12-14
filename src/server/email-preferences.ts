@@ -1,11 +1,11 @@
 import { createServerFn } from "@tanstack/react-start"
 import { Effect, Schema } from "effect"
 
-import { createD1Database } from "@/db/d1-database"
+import { databaseClient } from "@/db/database-service"
 import { serverFunctionValidator } from "@/lib/server-function-error"
 import { readUnsubscribeKeyring } from "@/server/email-config"
 import { applyUnsubscribeToken } from "@/server/email-preference-service"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 
 export const unsubscribeFromEmail = createServerFn({ method: "POST" })
   .validator(
@@ -15,11 +15,11 @@ export const unsubscribeFromEmail = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const keyring = yield* readUnsubscribeKeyring(context.env.EMAIL_UNSUBSCRIBE_SECRET)
-        const database = createD1Database(context.env.DB)
+        const database = yield* databaseClient
         const preference = yield* applyUnsubscribeToken(
           database,
           data.token,

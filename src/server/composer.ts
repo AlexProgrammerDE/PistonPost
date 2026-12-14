@@ -3,6 +3,7 @@ import { and, count, eq, gte, ne, sql } from "drizzle-orm"
 import { Clock, DateTime, Schema, Struct, Effect } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
+import { batch, query } from "@/db/database-service"
 import { ownedMediaStatusQuery } from "@/db/media-read-model"
 import { postEditStatements } from "@/db/post-edit-statements"
 import * as schema from "@/db/schema"
@@ -31,7 +32,7 @@ import {
 } from "@/lib/video-thumbnail"
 import { bindingOperation } from "@/server/operation"
 import { readOptionalSecret } from "@/server/optional-secret"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import {
   conflictFailure,
   forbiddenFailure,
@@ -84,11 +85,11 @@ function userRateLimit(limiter: RateLimit, key: string, message: string) {
   )
 }
 
-function enforceRecentPostLimit(database: D1DatabaseClient, userId: string) {
+function enforceRecentPostLimit(userId: string) {
   return Clock.currentTimeMillis.pipe(
     Effect.flatMap((now) => {
       const recentWindow = DateTime.toDateUtc(DateTime.makeUnsafe(now - RECENT_POST_WINDOW_MS))
-      return bindingOperation("recentPostLimit.count", () =>
+      return query("recentPostLimit.count", (database) =>
         database
           .select({ value: count() })
           .from(schema.posts)
@@ -138,8 +139,8 @@ export const createPostDraft = createServerFn({ method: "POST" })
       Schema.Struct({ draft: postDraftInputSchema, turnstileToken: turnstileTokenSchema }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const { session } = context
         const limited = yield* bindingOperation("createPostDraft.limited", () =>
@@ -150,7 +151,7 @@ export const createPostDraft = createServerFn({ method: "POST" })
         if (!limited.success)
           return yield* rateLimitedFailure("Too many posts were started at once.")
         // Check before uploads start so people do not send a full gallery that cannot be posted.
-        yield* enforceRecentPostLimit(context.database, session.user.id)
+        yield* enforceRecentPostLimit(session.user.id)
         yield* verifyRequestTurnstile(context, data.turnstileToken, TURNSTILE_ACTIONS.createPost)
         const input = data.draft
         const id = (yield* randomUuid).replaceAll("-", "").slice(0, 16)
@@ -209,8 +210,8 @@ export const createPostDraft = createServerFn({ method: "POST" })
         }
 
         return yield* Effect.gen(function* () {
-          yield* bindingOperation("createPostDraft.operation", () =>
-            context.database.$client.batch(statements),
+          yield* query("createPostDraft.operation", (database) =>
+            database.$client.batch(statements),
           )
           return { id, version: 1 }
         }).pipe(Effect.uninterruptible)
@@ -243,10 +244,10 @@ export const createImageUploadIntents = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const rateLimit = yield* bindingOperation("createImageUploadIntents.rateLimit", () =>
           context.env.UPLOAD_RATE_LIMITER.limit({
             key: `intent:${session.user.id}`,
@@ -258,7 +259,7 @@ export const createImageUploadIntents = createServerFn({ method: "POST" })
           )
         }
 
-        const draft = yield* bindingOperation("createImageUploadIntents.draft", () =>
+        const draft = yield* query("createImageUploadIntents.draft", (database) =>
           database
             .select({
               id: schema.posts.id,
@@ -280,13 +281,11 @@ export const createImageUploadIntents = createServerFn({ method: "POST" })
         }
 
         const slots = imageUploadIntentSlotsStatement(data.postId, session.user.id)
-        const postAssetSlots = yield* bindingOperation(
-          "createImageUploadIntents.postAssetSlots",
-          () =>
-            context.database.$client
-              .prepare(slots.sql)
-              .bind(...slots.params)
-              .first<{ count: number; nextOrdinal: number }>(),
+        const postAssetSlots = yield* query("createImageUploadIntents.postAssetSlots", (database) =>
+          database.$client
+            .prepare(slots.sql)
+            .bind(...slots.params)
+            .first<{ count: number; nextOrdinal: number }>(),
         )
         const firstOrdinal = postAssetSlots?.nextOrdinal ?? 0
         if (
@@ -332,14 +331,12 @@ export const createImageUploadIntents = createServerFn({ method: "POST" })
         const [firstIntent, ...remainingIntents] = intents
         if (!firstIntent) return yield* invalidInputFailure("Choose at least one image.")
         return yield* Effect.gen(function* () {
-          yield* bindingOperation("createImageUploadIntents.operation", () =>
-            database.batch([
-              database.insert(schema.mediaAssets).values(firstIntent.values),
-              ...remainingIntents.map((intent) =>
-                database.insert(schema.mediaAssets).values(intent.values),
-              ),
-            ]),
-          )
+          yield* batch("createImageUploadIntents.operation", (database) => [
+            database.insert(schema.mediaAssets).values(firstIntent.values),
+            ...remainingIntents.map((intent) =>
+              database.insert(schema.mediaAssets).values(intent.values),
+            ),
+          ])
           return intents.map(({ assetId, uploadUrl, expiresInSeconds }) => ({
             assetId,
             uploadUrl,
@@ -367,10 +364,10 @@ const videoIntentInput = Schema.Struct({
 export const createVideoUploadIntent = createServerFn({ method: "POST" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(videoIntentInput))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const rateLimit = yield* bindingOperation("createVideoUploadIntent.rateLimit", () =>
           context.env.UPLOAD_RATE_LIMITER.limit({
             key: `intent:${session.user.id}`,
@@ -382,7 +379,7 @@ export const createVideoUploadIntent = createServerFn({ method: "POST" })
           )
         }
 
-        const draft = yield* bindingOperation("createVideoUploadIntent.draft", () =>
+        const draft = yield* query("createVideoUploadIntent.draft", (database) =>
           database
             .select({ id: schema.posts.id })
             .from(schema.posts)
@@ -398,7 +395,7 @@ export const createVideoUploadIntent = createServerFn({ method: "POST" })
         )
         if (!draft) return yield* notFoundFailure("The video draft was not found.")
 
-        const existing = yield* bindingOperation("createVideoUploadIntent.existing", () =>
+        const existing = yield* query("createVideoUploadIntent.existing", (database) =>
           database
             .select({ id: schema.postMedia.mediaId })
             .from(schema.postMedia)
@@ -464,25 +461,23 @@ export const createVideoUploadIntent = createServerFn({ method: "POST" })
             }
           }
 
-          yield* bindingOperation("video-upload.persist", () =>
-            database.batch([
-              database.insert(schema.mediaAssets).values({
-                id: assetId,
-                ownerId: session.user.id,
-                kind: "video",
-                provider: "stream",
-                status: "uploading",
-                streamUid: upload.id,
-                originalFilename: data.filename,
-                mimeType: data.mimeType,
-                byteSize: data.byteSize,
-                providerMetadata: { thumbnailTimestampPct: data.thumbnailTimestampPct },
-              }),
-              database
-                .insert(schema.postMedia)
-                .values({ postId: data.postId, mediaId: assetId, ordinal: 0 }),
-            ]),
-          ).pipe(
+          yield* batch("video-upload.persist", (database) => [
+            database.insert(schema.mediaAssets).values({
+              id: assetId,
+              ownerId: session.user.id,
+              kind: "video",
+              provider: "stream",
+              status: "uploading",
+              streamUid: upload.id,
+              originalFilename: data.filename,
+              mimeType: data.mimeType,
+              byteSize: data.byteSize,
+              providerMetadata: { thumbnailTimestampPct: data.thumbnailTimestampPct },
+            }),
+            database
+              .insert(schema.postMedia)
+              .values({ postId: data.postId, mediaId: assetId, ordinal: 0 }),
+          ]).pipe(
             Effect.tapError(() =>
               bindingOperation("video-upload.cleanup", () =>
                 context.env.STREAM.video(upload.id).delete(),
@@ -513,12 +508,12 @@ export const getOwnedMediaStatus = createServerFn({ method: "GET" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const { database, session } = context
-        const query = yield* ownedMediaStatusQuery(database, session.user.id, data.ids)
-        return yield* bindingOperation("getOwnedMediaStatus.operation", () => query)
+        const statusQuery = yield* ownedMediaStatusQuery(database, session.user.id, data.ids)
+        return yield* query("getOwnedMediaStatus.operation", () => statusQuery)
       }),
     ),
   )
@@ -526,16 +521,16 @@ export const getOwnedMediaStatus = createServerFn({ method: "GET" })
 export const abortMediaUpload = createServerFn({ method: "POST" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(Schema.Struct({ id: Schema.String.check(Schema.isUUID()) })))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         yield* userRateLimit(
           context.env.USER_RATE_LIMITER,
           `abort-upload:${session.user.id}`,
           "Too many uploads were cancelled at once. Wait a minute and try again.",
         )
-        const asset = yield* bindingOperation("abortMediaUpload.asset", () =>
+        const asset = yield* query("abortMediaUpload.asset", (database) =>
           database
             .select({ id: schema.mediaAssets.id, status: schema.mediaAssets.status })
             .from(schema.mediaAssets)
@@ -553,7 +548,7 @@ export const abortMediaUpload = createServerFn({ method: "POST" })
         }
         const job = mediaCleanupJob(asset.id)
         return yield* Effect.gen(function* () {
-          yield* bindingOperation("abortMediaUpload.operation", () =>
+          yield* query("abortMediaUpload.operation", (database) =>
             database
               .insert(schema.outbox)
               .values({ id: job.idempotencyKey, kind: job.type, payload: job })
@@ -576,10 +571,10 @@ export const publishPost = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const limited = yield* bindingOperation("publishPost.limited", () =>
           context.env.USER_RATE_LIMITER.limit({
             key: `publish:${session.user.id}`,
@@ -589,8 +584,8 @@ export const publishPost = createServerFn({ method: "POST" })
           return yield* rateLimitedFailure(
             "Too many posts were sent at once. Wait a minute and try again.",
           )
-        yield* enforceRecentPostLimit(database, session.user.id)
-        const post = yield* bindingOperation("publishPost.post", () =>
+        yield* enforceRecentPostLimit(session.user.id)
+        const post = yield* query("publishPost.post", (database) =>
           database
             .select(postColumns)
             .from(schema.posts)
@@ -604,7 +599,7 @@ export const publishPost = createServerFn({ method: "POST" })
           )
         }
 
-        const media = yield* bindingOperation("publishPost.media", () =>
+        const media = yield* query("publishPost.media", (database) =>
           database
             .select({
               status: schema.mediaAssets.status,
@@ -658,7 +653,7 @@ export const publishPost = createServerFn({ method: "POST" })
             invalidate,
             now,
           )
-          const results = yield* bindingOperation("publishPost.persist", () =>
+          const results = yield* query("publishPost.persist", (database) =>
             database.$client.batch(prepareStatements(database, publishStatements)),
           )
           if (results.at(-1)?.meta.changes !== 1) {
@@ -682,11 +677,11 @@ export const getOwnedPostForEditing = createServerFn({ method: "GET" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
-        const post = yield* bindingOperation("getOwnedPostForEditing.post", () =>
+        const { session } = context
+        const post = yield* query("getOwnedPostForEditing.post", (database) =>
           database.select(postColumns).from(schema.posts).where(eq(schema.posts.id, data.id)).get(),
         )
         if (!post || post.status === "deleted")
@@ -694,7 +689,7 @@ export const getOwnedPostForEditing = createServerFn({ method: "GET" })
         if (post.authorId !== session.user.id && session.user.role !== "admin") {
           return yield* notFoundFailure("The post was not found.")
         }
-        const tags = yield* bindingOperation("getOwnedPostForEditing.tags", () =>
+        const tags = yield* query("getOwnedPostForEditing.tags", (database) =>
           database
             .select({ name: schema.tags.displayName })
             .from(schema.postTags)
@@ -702,7 +697,7 @@ export const getOwnedPostForEditing = createServerFn({ method: "GET" })
             .where(eq(schema.postTags.postId, post.id))
             .orderBy(schema.postTags.ordinal),
         )
-        const images = yield* bindingOperation("getOwnedPostForEditing.images", () =>
+        const images = yield* query("getOwnedPostForEditing.images", (database) =>
           database
             .select({
               id: schema.mediaAssets.id,
@@ -748,17 +743,17 @@ const updatePostInput = Schema.Struct({
 export const updatePost = createServerFn({ method: "POST" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(updatePostInput))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         // Each save purges the post and feed caches.
         yield* userRateLimit(
           context.env.USER_RATE_LIMITER,
           `edit-post:${session.user.id}`,
           "You're editing too fast. Wait a minute and try again.",
         )
-        const post = yield* bindingOperation("updatePost.post", () =>
+        const post = yield* query("updatePost.post", (database) =>
           database
             .select({
               id: schema.posts.id,
@@ -826,12 +821,12 @@ export const updatePost = createServerFn({ method: "POST" })
                 invalidate.idempotencyKey,
                 now,
               )
-        const statements = prepareStatements(database, [
+        const statements = prepareStatements(context.database, [
           ...editStatements,
           ...(auditStatement === null ? [] : [auditStatement]),
         ])
         return yield* Effect.gen(function* () {
-          const results = yield* bindingOperation("updatePost.persist", () =>
+          const results = yield* query("updatePost.persist", (database) =>
             database.$client.batch(statements),
           )
           // The post update is the last edit statement.
@@ -858,16 +853,16 @@ export const deletePost = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         yield* userRateLimit(
           context.env.USER_RATE_LIMITER,
           `delete-post:${session.user.id}`,
           "You're deleting posts too fast. Wait a minute and try again.",
         )
-        const post = yield* bindingOperation("deletePost.post", () =>
+        const post = yield* query("deletePost.post", (database) =>
           database
             .select({ authorId: schema.posts.authorId, status: schema.posts.status })
             .from(schema.posts)
@@ -879,7 +874,7 @@ export const deletePost = createServerFn({ method: "POST" })
         if (post.authorId !== session.user.id && session.user.role !== "admin") {
           return yield* forbiddenFailure("You cannot delete this post.")
         }
-        const media = yield* bindingOperation("deletePost.media", () =>
+        const media = yield* query("deletePost.media", (database) =>
           database
             .select({ id: schema.postMedia.mediaId })
             .from(schema.postMedia)
@@ -910,9 +905,9 @@ export const deletePost = createServerFn({ method: "POST" })
           invalidate,
           now,
         )
-        const statements = prepareStatements(database, deleteStatements)
+        const statements = prepareStatements(context.database, deleteStatements)
         return yield* Effect.gen(function* () {
-          const results = yield* bindingOperation("deletePost.persist", () =>
+          const results = yield* query("deletePost.persist", (database) =>
             database.$client.batch(statements),
           )
           if (results.at(-1)?.meta.changes !== 1) {

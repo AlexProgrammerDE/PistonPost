@@ -5,6 +5,7 @@ import { Effect } from "effect"
 import { RepositoryError } from "@/domain/errors"
 
 import { notBannedAccount } from "./account-ban"
+import { databaseOperation } from "./database-service"
 import * as schema from "./schema"
 
 type Database = BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema>
@@ -22,57 +23,49 @@ export function createFollowRepository(database: Database) {
       viewerId: string,
       normalizedUsername: string,
     ) {
-      const row = yield* Effect.tryPromise({
-        try: () =>
-          Promise.resolve(
-            database
-              .select({
-                targetId: schema.profiles.userId,
-                followedId: schema.userFollows.followedUserId,
-              })
-              .from(schema.profiles)
-              .leftJoin(
-                schema.userFollows,
-                and(
-                  eq(schema.userFollows.followedUserId, schema.profiles.userId),
-                  eq(schema.userFollows.followerId, viewerId),
-                ),
-              )
-              // A banned account's profile is hidden, so it cannot be followed either.
-              .where(
-                and(
-                  eq(schema.profiles.normalizedUsername, normalizedUsername),
-                  notBannedAccount(schema.profiles.userId),
-                ),
-              )
-              .get(),
-          ),
-        catch: (cause) => repositoryError("follow.findUser", cause),
-      })
+      const row = yield* databaseOperation("follow.findUser", () =>
+        database
+          .select({
+            targetId: schema.profiles.userId,
+            followedId: schema.userFollows.followedUserId,
+          })
+          .from(schema.profiles)
+          .leftJoin(
+            schema.userFollows,
+            and(
+              eq(schema.userFollows.followedUserId, schema.profiles.userId),
+              eq(schema.userFollows.followerId, viewerId),
+            ),
+          )
+          // A banned account's profile is hidden, so it cannot be followed either.
+          .where(
+            and(
+              eq(schema.profiles.normalizedUsername, normalizedUsername),
+              notBannedAccount(schema.profiles.userId),
+            ),
+          )
+          .get(),
+      ).pipe(Effect.mapError((error) => repositoryError(error.operation, error.cause)))
       return row ? { targetId: row.targetId, following: row.followedId !== null } : null
     }),
     findTagFollow: Effect.fn("FollowRepository.findTagFollow")(function* (
       viewerId: string,
       normalizedTag: string,
     ) {
-      const row = yield* Effect.tryPromise({
-        try: () =>
-          Promise.resolve(
-            database
-              .select({ targetId: schema.tags.id, followedId: schema.tagFollows.tagId })
-              .from(schema.tags)
-              .leftJoin(
-                schema.tagFollows,
-                and(
-                  eq(schema.tagFollows.tagId, schema.tags.id),
-                  eq(schema.tagFollows.userId, viewerId),
-                ),
-              )
-              .where(eq(schema.tags.normalizedName, normalizedTag))
-              .get(),
-          ),
-        catch: (cause) => repositoryError("follow.findTag", cause),
-      })
+      const row = yield* databaseOperation("follow.findTag", () =>
+        database
+          .select({ targetId: schema.tags.id, followedId: schema.tagFollows.tagId })
+          .from(schema.tags)
+          .leftJoin(
+            schema.tagFollows,
+            and(
+              eq(schema.tagFollows.tagId, schema.tags.id),
+              eq(schema.tagFollows.userId, viewerId),
+            ),
+          )
+          .where(eq(schema.tags.normalizedName, normalizedTag))
+          .get(),
+      ).pipe(Effect.mapError((error) => repositoryError(error.operation, error.cause)))
       return row ? { targetId: row.targetId, following: row.followedId !== null } : null
     }),
     setUserFollow: Effect.fn("FollowRepository.setUserFollow")(function* (
@@ -80,43 +73,39 @@ export function createFollowRepository(database: Database) {
       targetUserId: string,
       following: boolean,
     ) {
-      yield* Effect.tryPromise({
-        try: () =>
-          following
-            ? database
-                .insert(schema.userFollows)
-                .values({ followerId: viewerId, followedUserId: targetUserId })
-                .onConflictDoNothing()
-            : database
-                .delete(schema.userFollows)
-                .where(
-                  and(
-                    eq(schema.userFollows.followerId, viewerId),
-                    eq(schema.userFollows.followedUserId, targetUserId),
-                  ),
+      yield* databaseOperation("follow.setUser", () =>
+        following
+          ? database
+              .insert(schema.userFollows)
+              .values({ followerId: viewerId, followedUserId: targetUserId })
+              .onConflictDoNothing()
+          : database
+              .delete(schema.userFollows)
+              .where(
+                and(
+                  eq(schema.userFollows.followerId, viewerId),
+                  eq(schema.userFollows.followedUserId, targetUserId),
                 ),
-        catch: (cause) => repositoryError("follow.setUser", cause),
-      })
+              ),
+      ).pipe(Effect.mapError((error) => repositoryError(error.operation, error.cause)))
     }),
     setTagFollow: Effect.fn("FollowRepository.setTagFollow")(function* (
       viewerId: string,
       tagId: string,
       following: boolean,
     ) {
-      yield* Effect.tryPromise({
-        try: () =>
-          following
-            ? database
-                .insert(schema.tagFollows)
-                .values({ userId: viewerId, tagId })
-                .onConflictDoNothing()
-            : database
-                .delete(schema.tagFollows)
-                .where(
-                  and(eq(schema.tagFollows.userId, viewerId), eq(schema.tagFollows.tagId, tagId)),
-                ),
-        catch: (cause) => repositoryError("follow.setTag", cause),
-      })
+      yield* databaseOperation("follow.setTag", () =>
+        following
+          ? database
+              .insert(schema.tagFollows)
+              .values({ userId: viewerId, tagId })
+              .onConflictDoNothing()
+          : database
+              .delete(schema.tagFollows)
+              .where(
+                and(eq(schema.tagFollows.userId, viewerId), eq(schema.tagFollows.tagId, tagId)),
+              ),
+      ).pipe(Effect.mapError((error) => repositoryError(error.operation, error.cause)))
     }),
   }
 }

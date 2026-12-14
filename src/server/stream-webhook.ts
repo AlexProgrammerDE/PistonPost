@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Clock, DateTime, Effect, Result, Schema } from "effect"
 
-import { createD1Database } from "@/db/d1-database"
+import { databaseClient, databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { transitionMediaStatus, type MediaStatus } from "@/domain/media-state"
 import type { AppRequestContext } from "@/server"
@@ -113,7 +113,7 @@ export function storeStreamWebhookState(
   finalizedAt: Date | undefined,
 ) {
   const streamError = payload.errorReasonText?.slice(0, 200)
-  return bindingOperation("processStreamWebhook", () =>
+  return databaseOperation("processStreamWebhook", () =>
     database
       .update(schema.mediaAssets)
       .set({
@@ -155,8 +155,8 @@ const processStreamWebhook = Effect.fn("processStreamWebhook")(function* (
 
   const payload = decodeStreamWebhookPayload(body)
   if (!payload) return new Response("Invalid payload", { status: 400 })
-  const database = createD1Database(context.env.DB)
-  const asset = yield* bindingOperation("processStreamWebhook", () =>
+  const database = yield* databaseClient
+  const asset = yield* databaseOperation("processStreamWebhook", () =>
     database
       .select({
         id: schema.mediaAssets.id,

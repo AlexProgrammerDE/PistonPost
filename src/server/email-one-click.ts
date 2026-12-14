@@ -1,6 +1,6 @@
 import { Effect, Option } from "effect"
 
-import { createD1Database } from "@/db/d1-database"
+import { databaseClient } from "@/db/database-service"
 import type { AppRequestContext } from "@/server"
 import { readUnsubscribeKeyring } from "@/server/email-config"
 import { applyUnsubscribeToken } from "@/server/email-preference-service"
@@ -55,12 +55,8 @@ const oneClickUnsubscribe = Effect.fn("EmailOneClick.unsubscribe")(function* (
 
   return yield* Effect.gen(function* () {
     const keyring = yield* readUnsubscribeKeyring(context.env.EMAIL_UNSUBSCRIBE_SECRET)
-    yield* applyUnsubscribeToken(
-      createD1Database(context.env.DB),
-      parsed.token,
-      keyring.verificationKeys,
-      "one-click",
-    )
+    const database = yield* databaseClient
+    yield* applyUnsubscribeToken(database, parsed.token, keyring.verificationKeys, "one-click")
     return unsubscribeResponse(204)
   }).pipe(
     Effect.catchTag("UnsubscribeTokenError", () => Effect.succeed(unsubscribeResponse(400))),

@@ -3,6 +3,8 @@ import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { DateTime, Cause, Clock, Effect, Exit } from "effect"
 
 import { createD1Database } from "@/db/d1-database"
+import { databaseOperation } from "@/db/database-service"
+import type { DatabaseError } from "@/db/database-service"
 import * as schema from "@/db/schema"
 
 import { missingProviderObject } from "./account-media-purge"
@@ -19,7 +21,7 @@ import {
 const drainOutbox = Effect.fn("Maintenance.drainOutbox")(function* (env: Cloudflare.Env) {
   const database = createD1Database(env.DB)
   const now = yield* DateTime.nowAsDate
-  const pending = yield* bindingOperation("maintenance.drainOutbox", () =>
+  const pending = yield* databaseOperation("maintenance.drainOutbox", () =>
     database
       .select({ payload: schema.outbox.payload })
       .from(schema.outbox)
@@ -43,7 +45,7 @@ const drainOutbox = Effect.fn("Maintenance.drainOutbox")(function* (env: Cloudfl
 const redactProcessedLegacyEmailJobs = Effect.fn("Maintenance.redactProcessedLegacyEmailJobs")(
   function* (env: Cloudflare.Env) {
     const database = createD1Database(env.DB)
-    const legacy = yield* bindingOperation("maintenance.redactProcessedLegacyEmailJobs", () =>
+    const legacy = yield* databaseOperation("maintenance.redactProcessedLegacyEmailJobs", () =>
       database
         .select({ id: schema.outbox.id })
         .from(schema.outbox)
@@ -61,7 +63,7 @@ const redactProcessedLegacyEmailJobs = Effect.fn("Maintenance.redactProcessedLeg
     yield* Effect.forEach(
       legacy,
       ({ id }) =>
-        bindingOperation("maintenance.redactProcessedLegacyEmailJobs", () =>
+        databaseOperation("maintenance.redactProcessedLegacyEmailJobs", () =>
           database
             .update(schema.outbox)
             .set({ payload: { version: 1, type: "redacted", idempotencyKey: id } })
@@ -76,7 +78,7 @@ const redactEmailChangeAddresses = Effect.fn("Maintenance.redactEmailChangeAddre
   env: Cloudflare.Env,
 ) {
   const now = yield* Clock.currentTimeMillis
-  yield* bindingOperation("maintenance.redactEmailChangeAddresses", () =>
+  yield* databaseOperation("maintenance.redactEmailChangeAddresses", () =>
     redactExpiredPreviousEmails(createD1Database(env.DB), now),
   )
 })
@@ -85,7 +87,7 @@ const cleanExpiredPushSubscriptions = Effect.fn("Maintenance.cleanExpiredPushSub
   function* (env: Cloudflare.Env) {
     const database = createD1Database(env.DB)
     const now = yield* DateTime.nowAsDate
-    const expired = yield* bindingOperation("maintenance.cleanExpiredPushSubscriptions", () =>
+    const expired = yield* databaseOperation("maintenance.cleanExpiredPushSubscriptions", () =>
       database
         .select({ id: schema.pushSubscriptions.id })
         .from(schema.pushSubscriptions)
@@ -102,7 +104,7 @@ const cleanExpiredPushSubscriptions = Effect.fn("Maintenance.cleanExpiredPushSub
         .limit(100),
     )
     if (expired.length === 0) return
-    yield* bindingOperation("maintenance.cleanExpiredPushSubscriptions", () =>
+    yield* databaseOperation("maintenance.cleanExpiredPushSubscriptions", () =>
       database.delete(schema.pushSubscriptions).where(
         inArray(
           schema.pushSubscriptions.id,
@@ -156,7 +158,7 @@ const queueAbandonedMedia = Effect.fn("Maintenance.queueAbandonedMedia")(functio
   const database = createD1Database(env.DB)
   const now = yield* Clock.currentTimeMillis
   const { sql: query, params } = abandonedMediaStatement(now)
-  const queued = yield* bindingOperation("maintenance.queueAbandonedMedia", () =>
+  const queued = yield* databaseOperation("maintenance.queueAbandonedMedia", () =>
     database.$client
       .prepare(query)
       .bind(...params)
@@ -209,7 +211,7 @@ const removeAbandonedDrafts = Effect.fn("Maintenance.removeAbandonedDrafts")(fun
 ) {
   const database = createD1Database(env.DB)
   const now = yield* Clock.currentTimeMillis
-  const drafts = yield* bindingOperation("maintenance.removeAbandonedDrafts", () =>
+  const drafts = yield* databaseOperation("maintenance.removeAbandonedDrafts", () =>
     database
       .select({ id: schema.posts.id })
       .from(schema.posts)
@@ -228,7 +230,7 @@ const removeAbandonedDrafts = Effect.fn("Maintenance.removeAbandonedDrafts")(fun
     .flatMap(({ id }) => abandonedDraftStatements(id, now))
     .map(({ sql: query, params }) => database.$client.prepare(query).bind(...params))
   if (!first) return
-  const results = yield* bindingOperation("maintenance.removeAbandonedDrafts", () =>
+  const results = yield* databaseOperation("maintenance.removeAbandonedDrafts", () =>
     database.$client.batch<{ mediaId: string }>([first, ...rest]),
   )
   const jobs = results.flatMap(({ results: rows }) =>
@@ -272,7 +274,7 @@ export const reconcileStreamAssets = Effect.fn("Maintenance.reconcileStreamAsset
 ) {
   // Check the videos that waited longest since their last check first. A video that keeps
   // failing moves to the back, so it cannot hold a slot on every run.
-  const pending = yield* bindingOperation("maintenance.reconcileStream", () =>
+  const pending = yield* databaseOperation("maintenance.reconcileStream", () =>
     database
       .select({ id: schema.mediaAssets.id, streamUid: schema.mediaAssets.streamUid })
       .from(schema.mediaAssets)
@@ -295,7 +297,7 @@ export const reconcileStreamAssets = Effect.fn("Maintenance.reconcileStreamAsset
   if (pending.length === 0) return undefined
   const checkedAt = yield* Clock.currentTimeMillis
   // Only the check time changes, so a Stream webhook that lands meanwhile keeps its state.
-  yield* bindingOperation("maintenance.reconcileStream", () =>
+  yield* databaseOperation("maintenance.reconcileStream", () =>
     database
       .update(schema.mediaAssets)
       .set({
@@ -328,7 +330,7 @@ export const reconcileStreamAssets = Effect.fn("Maintenance.reconcileStreamAsset
         )
         if (!video) {
           // Stream no longer has this video, so it can never finish processing.
-          yield* bindingOperation("maintenance.reconcileStream", () =>
+          yield* databaseOperation("maintenance.reconcileStream", () =>
             database
               .update(schema.mediaAssets)
               .set({ status: "failed" })
@@ -338,7 +340,7 @@ export const reconcileStreamAssets = Effect.fn("Maintenance.reconcileStreamAsset
         }
         const finalizedAt = video.readyToStream ? yield* DateTime.nowAsDate : undefined
         const failed = video.status.state.toLocaleLowerCase("en-US").includes("error")
-        const updated = yield* bindingOperation("maintenance.reconcileStream", () =>
+        const updated = yield* databaseOperation("maintenance.reconcileStream", () =>
           database
             .update(schema.mediaAssets)
             .set({
@@ -380,7 +382,7 @@ const reconcileStream = Effect.fn("Maintenance.reconcileStream")(function* (env:
 /** Prepares MP4 downloads for ready videos that do not have one yet. */
 export const reconcileVideoDownloadAssets = Effect.fn("Maintenance.reconcileVideoDownloadAssets")(
   function* (database: Database, streamVideo: StreamVideoLookup) {
-    const assets = yield* bindingOperation("maintenance.reconcileVideoDownloads", () =>
+    const assets = yield* databaseOperation("maintenance.reconcileVideoDownloads", () =>
       database
         .select({
           id: schema.mediaAssets.id,
@@ -447,7 +449,10 @@ const cleanStagingObjects = Effect.fn("Maintenance.cleanStagingObjects")(functio
 })
 
 const runMaintenance = Effect.fn("Maintenance.runMaintenance")(function* (env: Cloudflare.Env) {
-  yield* runMaintenanceTasks<OperationError | VideoDownloadError | MaintenanceError, never>([
+  yield* runMaintenanceTasks<
+    DatabaseError | OperationError | VideoDownloadError | MaintenanceError,
+    never
+  >([
     { name: "outbox", run: drainOutbox(env) },
     { name: "legacy-email", run: redactProcessedLegacyEmailJobs(env) },
     { name: "email-change-addresses", run: redactEmailChangeAddresses(env) },

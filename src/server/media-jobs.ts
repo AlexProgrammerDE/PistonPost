@@ -3,6 +3,7 @@ import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Effect } from "effect"
 
 import { bannedAccount } from "@/db/account-ban"
+import { databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
 
 import { missingProviderObject } from "./account-media-purge"
@@ -26,7 +27,7 @@ export const syncPostVideoAccess = Effect.fn("Media.syncPostVideoAccess")(functi
   postId: string,
   updateVideoAccess: UpdateVideoAccess,
 ) {
-  const post = yield* bindingOperation("video-access.post", () =>
+  const post = yield* databaseOperation("video-access.post", () =>
     database
       .select({
         status: schema.posts.status,
@@ -39,7 +40,7 @@ export const syncPostVideoAccess = Effect.fn("Media.syncPostVideoAccess")(functi
   if (!post || (post.status !== "published" && post.status !== "moderated"))
     return "post-unavailable"
   const requireSignedURLs = post.status === "moderated" || post.authorBanned
-  const videos = yield* bindingOperation("video-access.videos", () =>
+  const videos = yield* databaseOperation("video-access.videos", () =>
     database
       .select({ streamUid: schema.mediaAssets.streamUid })
       .from(schema.postMedia)
@@ -65,7 +66,7 @@ export const syncPostVideoAccess = Effect.fn("Media.syncPostVideoAccess")(functi
 
 /** Cleanup must not remove media that a live post shows, even if the job was queued earlier. */
 export function mediaAttachedToLivePost(database: Database, mediaId: string) {
-  return bindingOperation("media-cleanup.attached", () =>
+  return databaseOperation("media-cleanup.attached", () =>
     database
       .select({ postId: schema.postMedia.postId })
       .from(schema.postMedia)
@@ -87,14 +88,14 @@ export function mediaAttachedToLivePost(database: Database, mediaId: string) {
  * may remove the row.
  */
 export function settleMediaCleanupInUse(database: Database, id: string, attempt: number) {
-  return bindingOperation("media-cleanup.in-use", () =>
+  return databaseOperation("media-cleanup.in-use", () =>
     database.delete(schema.outbox).where(outboxOwnerCondition(id, attempt)),
   ).pipe(Effect.asVoid)
 }
 
 /** Posts by this author whose Stream videos follow the author's ban state. */
 export function authorVideoPostIds(database: Database, authorId: string) {
-  return bindingOperation("video-access.author-posts", () =>
+  return databaseOperation("video-access.author-posts", () =>
     database
       .selectDistinct({ postId: schema.posts.id })
       .from(schema.posts)

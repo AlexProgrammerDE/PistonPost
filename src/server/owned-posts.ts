@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect"
 import { listOwnedUnlistedPostReads } from "@/db/owned-post-read-model"
 import { decodePublicPostCursor, encodePublicPostCursor } from "@/domain/cursor"
 import { serverFunctionValidator } from "@/lib/server-function-error"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import { authenticatedServerFunctionMiddleware } from "@/server/server-function-middleware"
 
 const ownedUnlistedPostsInput = Schema.Struct({
@@ -23,8 +23,8 @@ const ownedUnlistedPostsInput = Schema.Struct({
 export const getOwnedUnlistedPosts = createServerFn({ method: "GET" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(ownedUnlistedPostsInput))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const { database, session } = context
         const cursor = data.cursor ? yield* decodePublicPostCursor(data.cursor) : null

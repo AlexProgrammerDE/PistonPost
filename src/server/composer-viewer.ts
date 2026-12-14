@@ -4,10 +4,10 @@ import { Effect } from "effect"
 
 import { createRequestAuthEffect } from "@/server/auth"
 import { bindingOperation } from "@/server/operation"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 
-export const getComposerViewer = createServerFn({ method: "GET" }).handler(({ context }) =>
-  runRequestEffect(
+export const getComposerViewer = createServerFn({ method: "GET" }).handler(
+  effectHandler(({ context }) =>
     Effect.gen(function* () {
       const auth = yield* createRequestAuthEffect(context)
       const session = yield* bindingOperation("composer-viewer.session", () =>

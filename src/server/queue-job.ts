@@ -1,5 +1,7 @@
 import { Cause, Effect, Exit, Option, Predicate, Schema } from "effect"
 
+import { DatabaseError } from "@/db/database-service"
+
 import { OperationError } from "./operation"
 import { OutboxRepository, outboxRetryDelayMs } from "./outbox-repository"
 
@@ -13,7 +15,7 @@ export function queueFailure(operation: string, retryAfterSeconds = 30) {
 }
 
 function errorCode(error: unknown) {
-  if (Schema.is(OperationError)(error)) return error.operation
+  if (Schema.is(OperationError)(error) || Schema.is(DatabaseError)(error)) return error.operation
   const tag = Predicate.hasProperty(error, "_tag") ? Reflect.get(error, "_tag") : undefined
   return typeof tag === "string" ? tag : "UnknownError"
 }

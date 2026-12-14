@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { and, eq, ne, or } from "drizzle-orm"
 import { DateTime, Schema, Effect } from "effect"
 
+import { batch, query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { createUserSettingsRepository } from "@/db/user-settings-repository"
 import {
@@ -11,7 +12,7 @@ import {
 } from "@/domain/validation"
 import { serverFunctionValidator } from "@/lib/server-function-error"
 import { bindingOperation } from "@/server/operation"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import {
   conflictFailure,
   notFoundFailure,
@@ -36,11 +37,11 @@ const limitSettingsChange = Effect.fn("Settings.limitChange")(function* (
 
 export const getMyProductSettings = createServerFn({ method: "GET" })
   .middleware([authenticatedServerFunctionMiddleware])
-  .handler(({ context }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context }) =>
       Effect.gen(function* () {
-        const { database, session } = context
-        const row = yield* bindingOperation("getMyProductSettings.row", () =>
+        const { session } = context
+        const row = yield* query("getMyProductSettings.row", (database) =>
           database
             .select({
               name: schema.user.name,
@@ -87,15 +88,15 @@ export const updateProfile = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         yield* limitSettingsChange(context.env, "updateProfile", session.user.id)
         const normalizedUsername = data.username.toLocaleLowerCase("en-US")
-        const [profileCollision, userCollision] = yield* bindingOperation(
+        const [profileCollision, userCollision] = yield* query(
           "updateProfile.collision",
-          () =>
+          (database) =>
             Promise.all([
               database
                 .select({ userId: schema.profiles.userId })
@@ -126,30 +127,28 @@ export const updateProfile = createServerFn({ method: "POST" })
           return yield* conflictFailure("That username is already in use.")
         return yield* Effect.gen(function* () {
           const updatedAt = yield* DateTime.nowAsDate
-          yield* bindingOperation("updateProfile.operation", () =>
-            database.batch([
-              database
-                .update(schema.user)
-                // Better Auth looks usernames up in lowercase. Keep the typed form for display.
-                .set({
-                  name: data.name,
-                  username: normalizedUsername,
-                  displayUsername: data.username,
-                })
-                .where(eq(schema.user.id, session.user.id)),
-              database
-                .update(schema.profiles)
-                .set({
-                  username: data.username,
-                  normalizedUsername,
-                  bio: data.bio || null,
-                  website: data.website || null,
-                  location: data.location || null,
-                  updatedAt,
-                })
-                .where(eq(schema.profiles.userId, session.user.id)),
-            ]),
-          )
+          yield* batch("updateProfile.operation", (database) => [
+            database
+              .update(schema.user)
+              // Better Auth looks usernames up in lowercase. Keep the typed form for display.
+              .set({
+                name: data.name,
+                username: normalizedUsername,
+                displayUsername: data.username,
+              })
+              .where(eq(schema.user.id, session.user.id)),
+            database
+              .update(schema.profiles)
+              .set({
+                username: data.username,
+                normalizedUsername,
+                bio: data.bio || null,
+                website: data.website || null,
+                location: data.location || null,
+                updatedAt,
+              })
+              .where(eq(schema.profiles.userId, session.user.id)),
+          ])
           return { username: data.username }
         }).pipe(Effect.uninterruptible)
       }),
@@ -164,8 +163,8 @@ const notificationPreferenceInputSchema = Schema.Struct({
 export const updateNotificationPreference = createServerFn({ method: "POST" })
   .middleware([authenticatedServerFunctionMiddleware])
   .validator(serverFunctionValidator(notificationPreferenceInputSchema))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const { database, session } = context
         yield* limitSettingsChange(context.env, "updateNotificationPreference", session.user.id)

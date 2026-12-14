@@ -4,9 +4,8 @@ import { DateTime, Clock, Context, Effect, Layer, Schema } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
 import type { SqliteDatabaseClient } from "@/db/database"
+import { databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
-
-import { bindingOperation } from "./operation"
 
 type Database = D1DatabaseClient | SqliteDatabaseClient
 
@@ -81,7 +80,7 @@ export function outboxRetryAfterSeconds(availableAt: Date, now: Date) {
 }
 
 function repositoryOperation<A>(operation: string, task: () => A | PromiseLike<A>) {
-  return bindingOperation(`outbox.${operation}`, task).pipe(
+  return databaseOperation(`outbox.${operation}`, task).pipe(
     Effect.mapError(() => OutboxRepositoryError.make({ operation })),
   )
 }

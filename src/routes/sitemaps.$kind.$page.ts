@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Schema, SchemaGetter, Effect, SchemaIssue, Option } from "effect"
 
-import { createD1Database } from "@/db/d1-database"
+import type { D1DatabaseClient } from "@/db/d1-database"
+import { databaseClient } from "@/db/database-service"
 import {
   getPublicSitemapCounts,
   listPublicPostSitemapRecords,
@@ -36,7 +37,7 @@ const sitemapPageSchema = Schema.Unknown.pipe(
   .check(Schema.isGreaterThan(0))
 
 const sitemapBody = Effect.fn("Route.sitemapBody")(function* (
-  database: ReturnType<typeof createD1Database>,
+  database: D1DatabaseClient,
   origin: string,
   kind: typeof sitemapKindSchema.Type,
   page: number,
@@ -80,7 +81,7 @@ const sitemapPage = Effect.fn("Route.sitemapPage")(function* ({
   const kind = decodedKind.value
   const page = decodedPage.value
   const origin = context.runtime.config.PUBLIC_APP_URL.origin
-  const database = createD1Database(context.env.DB)
+  const database = yield* databaseClient
   const sitemap = yield* sitemapBody(database, origin, kind, page, request.method)
   if (!sitemap.found) return new Response("Sitemap page not found.", { status: 404 })
 

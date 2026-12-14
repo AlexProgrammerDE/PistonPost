@@ -2,6 +2,8 @@ import { eq, inArray, sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Context, Effect, Layer, Schema } from "effect"
 
+import { databaseOperation } from "@/db/database-service"
+import type { DatabaseError } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { randomUuid } from "@/lib/server-uuid"
 
@@ -67,10 +69,18 @@ class AccountStillExists extends Schema.TaggedError<
 class AccountDeletionStore extends Context.Service<
   AccountDeletionStore,
   {
-    readonly accountExists: (userId: string) => Effect.Effect<boolean, OperationError>
-    readonly media: (ids: string[]) => Effect.Effect<OwnedMediaForDeletion[], OperationError>
-    readonly scheduleCachePurge: (job: InternalJob) => Effect.Effect<void, OperationError>
-    readonly complete: (input: AccountDeletionParams) => Effect.Effect<void, OperationError>
+    readonly accountExists: (
+      userId: string,
+    ) => Effect.Effect<boolean, DatabaseError | OperationError>
+    readonly media: (
+      ids: string[],
+    ) => Effect.Effect<OwnedMediaForDeletion[], DatabaseError | OperationError>
+    readonly scheduleCachePurge: (
+      job: InternalJob,
+    ) => Effect.Effect<void, DatabaseError | OperationError>
+    readonly complete: (
+      input: AccountDeletionParams,
+    ) => Effect.Effect<void, DatabaseError | OperationError>
   }
 >()("pistonpost/server/account-deletion-steps/AccountDeletionStore") {}
 
@@ -80,7 +90,7 @@ export function accountDeletionStoreLayer(
 ) {
   return Layer.succeed(AccountDeletionStore, {
     accountExists: (userId) =>
-      bindingOperation("account-deletion.account", () =>
+      databaseOperation("account-deletion.account", () =>
         database
           .select({ id: schema.user.id })
           .from(schema.user)
@@ -93,7 +103,7 @@ export function accountDeletionStoreLayer(
         : Schema.encodeEffect(Schema.String.pipe(Schema.Array, Schema.fromJsonString))(ids).pipe(
             Effect.orDie,
             Effect.flatMap((idsJson) =>
-              bindingOperation("account-deletion.media", () =>
+              databaseOperation("account-deletion.media", () =>
                 database
                   .select({
                     id: schema.mediaAssets.id,
@@ -113,7 +123,7 @@ export function accountDeletionStoreLayer(
     complete: (input) =>
       randomUuid.pipe(
         Effect.flatMap((id) =>
-          bindingOperation("account-deletion.audit", () =>
+          databaseOperation("account-deletion.audit", () =>
             database.insert(schema.auditEvents).values({
               id,
               actorId: null,

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Effect } from "effect"
 
-import { createD1Database } from "@/db/d1-database"
+import { databaseClient } from "@/db/database-service"
 import { getPublicSitemapCounts } from "@/db/public-read-model"
 import { buildSitemapIndexXml } from "@/lib/sitemap"
 import type { AppRequestContext } from "@/server"
@@ -15,7 +15,7 @@ const sitemap = Effect.fn("Route.sitemap")(function* ({
   request: Request
   context: AppRequestContext
 }) {
-  const counts = yield* getPublicSitemapCounts(createD1Database(context.env.DB))
+  const counts = yield* Effect.flatMap(databaseClient, getPublicSitemapCounts)
   const origin = context.runtime.config.PUBLIC_APP_URL.origin
   const body = request.method === "HEAD" ? null : buildSitemapIndexXml(origin, counts)
   return new Response(body, {

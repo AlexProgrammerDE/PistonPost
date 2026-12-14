@@ -6,11 +6,11 @@ import { DateTime, Effect } from "effect"
 
 import { isBannedUser } from "@/db/account-ban"
 import { createD1Database, type D1DatabaseClient } from "@/db/d1-database"
+import { databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { serverFunctionErrorStatus, toServerFunctionClientError } from "@/lib/server-function-error"
 import type { AppRequestContext } from "@/server"
 import { logError } from "@/server/error-log"
-import { bindingOperation } from "@/server/operation"
 import { runRequestEffect } from "@/server/request-effect"
 import { findRequestSession, isActiveAdministrator } from "@/server/request-session"
 import {
@@ -93,7 +93,7 @@ const requireActiveAdministrator = Effect.fn("requireActiveAdministrator")(funct
   database: D1DatabaseClient,
   userId: string,
 ) {
-  const currentUser = yield* bindingOperation("administrator.current-user", () =>
+  const currentUser = yield* databaseOperation("administrator.current-user", () =>
     database
       .select({
         role: schema.user.role,

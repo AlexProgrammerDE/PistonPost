@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { Effect, Schema } from "effect"
 
 import { serverFunctionValidator } from "@/lib/server-function-error"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import { resolveTumblrEmbedHref } from "@/server/tumblr-embed"
 
 export const getTumblrEmbed = createServerFn({ method: "GET" })
@@ -15,8 +15,8 @@ export const getTumblrEmbed = createServerFn({ method: "GET" })
       }),
     ),
   )
-  .handler(({ data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ data }) =>
       resolveTumblrEmbedHref({ url: data.url }).pipe(
         Effect.match({
           onFailure: () => ({ status: "unavailable" as const }),

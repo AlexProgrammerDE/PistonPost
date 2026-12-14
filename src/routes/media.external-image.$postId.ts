@@ -9,7 +9,7 @@ import {
 } from "effect/http"
 
 import { notBannedAccount } from "@/db/account-ban"
-import { createD1Database } from "@/db/d1-database"
+import { query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import {
   externalImageProxyUrl,
@@ -106,8 +106,8 @@ const deliverExternalImage = Effect.fn("Route.deliverExternalImage")(function* (
     })
   }
 
-  const post = yield* bindingOperation("external-image.post", () =>
-    createD1Database(context.env.DB)
+  const post = yield* query("external-image.post", (database) =>
+    database
       .select({
         authorId: schema.posts.authorId,
         textContent: schema.posts.textContent,

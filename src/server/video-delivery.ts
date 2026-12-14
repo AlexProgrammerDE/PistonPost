@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm"
 import { DateTime, Effect } from "effect"
 
 import { bannedAccount } from "@/db/account-ban"
-import { createD1Database } from "@/db/d1-database"
+import { query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import type { AppRequestContext } from "@/server"
 import { createRequestAuthEffect } from "@/server/auth"
@@ -16,8 +16,8 @@ export const getDeliverableVideo = Effect.fn("Video.getDeliverable")(function* (
   context: AppRequestContext,
   mediaId: string,
 ) {
-  const row = yield* bindingOperation("video-delivery.read", () =>
-    createD1Database(context.env.DB)
+  const row = yield* query("video-delivery.read", (database) =>
+    database
       .select({
         streamUid: schema.mediaAssets.streamUid,
         ownerId: schema.mediaAssets.ownerId,

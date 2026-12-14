@@ -2,9 +2,8 @@ import { and, desc, eq } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Effect } from "effect"
 
-import { bindingOperation } from "@/server/operation"
-
 import { bannedAccount } from "./account-ban"
+import { databaseOperation } from "./database-service"
 import type * as databaseSchema from "./schema"
 import { auditEvents, posts, profiles, user } from "./schema"
 
@@ -19,7 +18,7 @@ export const getPostAccessRecord = Effect.fn("PostAccess.record")(function* (
   id: string,
   now: Date,
 ) {
-  const record = yield* bindingOperation("post-access.record", () =>
+  const record = yield* databaseOperation("post-access.record", () =>
     database
       .select({
         id: posts.id,
@@ -50,7 +49,7 @@ export const getPostHiddenAt = Effect.fn("PostAccess.hiddenAt")(function* (
   database: ReadDatabase,
   postId: string,
 ) {
-  const event = yield* bindingOperation("post-access.hidden-at", () =>
+  const event = yield* databaseOperation("post-access.hidden-at", () =>
     database
       .select({ createdAt: auditEvents.createdAt })
       .from(auditEvents)

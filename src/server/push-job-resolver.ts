@@ -3,6 +3,7 @@ import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { DateTime, Context, Effect, Layer, Schema } from "effect"
 
 import { notBannedAccount } from "@/db/account-ban"
+import { databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import type { PushDeliveryJob } from "@/push/jobs"
 import type { PushNotificationPayload, PushTarget } from "@/push/transport"
@@ -37,9 +38,7 @@ function queryFailure() {
 }
 
 function query<T>(run: () => T | PromiseLike<T>) {
-  return Effect.tryPromise({ try: () => Promise.resolve(run()), catch: queryFailure }).pipe(
-    Effect.uninterruptible,
-  )
+  return databaseOperation("push-job.query", run).pipe(Effect.mapError(queryFailure))
 }
 
 function skip(reason: string): ResolvedPush {

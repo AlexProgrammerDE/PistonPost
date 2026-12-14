@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { DateTime, Effect, Schema, Result } from "effect"
 
-import { createD1Database } from "@/db/d1-database"
+import { query } from "@/db/database-service"
 import { imageDeliveryQuery } from "@/db/media-read-model"
 import type * as schema from "@/db/schema"
 import {
@@ -93,8 +93,7 @@ const resolveImageRequest = Effect.fn("Route.resolveImageRequest")(function* ({
     })
   }
 
-  const database = createD1Database(context.env.DB)
-  const [row] = yield* bindingOperation("media-image.read", () =>
+  const [row] = yield* query("media-image.read", (database) =>
     imageDeliveryQuery(database, input.success.mediaId),
   )
   if (!row?.asset.r2Key) return new Response("Not found", { status: 404 })

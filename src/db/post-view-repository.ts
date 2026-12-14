@@ -2,8 +2,7 @@ import { sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Effect } from "effect"
 
-import { bindingOperation } from "@/server/operation"
-
+import { databaseOperation } from "./database-service"
 import type * as databaseSchema from "./schema"
 import { postViewCounts } from "./schema"
 
@@ -13,7 +12,7 @@ export const incrementPostViewCount = Effect.fn("PostView.increment")(function* 
   database: Database,
   postId: string,
 ) {
-  const rows = yield* bindingOperation("post-view.increment", () =>
+  const rows = yield* databaseOperation("post-view.increment", () =>
     database
       .insert(postViewCounts)
       .values({ postId, viewCount: 1 })

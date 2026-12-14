@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { and, eq, ne } from "drizzle-orm"
 import { Clock, Effect, Result, Schema } from "effect"
 
-import { createD1Database } from "@/db/d1-database"
+import { query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { mediaImageUrl } from "@/lib/media-image"
 import { randomUuid } from "@/lib/server-uuid"
@@ -79,8 +79,7 @@ const uploadImage = Effect.fn("Route.uploadImage")(function* ({
     return jsonError("Too many uploads were started at once. Wait a minute and try again.", 429)
   }
 
-  const database = createD1Database(context.env.DB)
-  const asset = yield* bindingOperation("image-upload.asset", () =>
+  const asset = yield* query("image-upload.asset", (database) =>
     database
       .select({
         id: schema.mediaAssets.id,
@@ -118,7 +117,7 @@ const uploadImage = Effect.fn("Route.uploadImage")(function* ({
     )
   }
 
-  const markFailed = bindingOperation("image-upload.mark-failed", () =>
+  const markFailed = query("image-upload.mark-failed", (database) =>
     database
       .update(schema.mediaAssets)
       .set({ status: "failed" })
@@ -177,7 +176,7 @@ const uploadImage = Effect.fn("Route.uploadImage")(function* ({
         const directory = asset.kind === "avatar" ? "avatars" : "images"
         const key = `users/${session.user.id}/${directory}/${asset.id}/${checksum}`
         const reserve = reserveImageUploadKeyStatement(asset.id, key)
-        const reserved = yield* bindingOperation("image-upload.reserve", () =>
+        const reserved = yield* query("image-upload.reserve", (database) =>
           database.$client
             .prepare(reserve.sql)
             .bind(...reserve.params)
@@ -216,7 +215,7 @@ const uploadImage = Effect.fn("Route.uploadImage")(function* ({
 
         let statements
         if (asset.kind === "avatar") {
-          const profile = yield* bindingOperation("image-upload.profile", () =>
+          const profile = yield* query("image-upload.profile", (database) =>
             database
               .select({ userId: schema.profiles.userId })
               .from(schema.profiles)
@@ -239,7 +238,7 @@ const uploadImage = Effect.fn("Route.uploadImage")(function* ({
           if (typeof postId !== "string" || typeof ordinal !== "number") {
             return yield* rejectUpload("Image draft metadata missing")
           }
-          const post = yield* bindingOperation("image-upload.post", () =>
+          const post = yield* query("image-upload.post", (database) =>
             database
               .select({ postId: schema.posts.id, authorId: schema.posts.authorId })
               .from(schema.posts)
@@ -266,7 +265,7 @@ const uploadImage = Effect.fn("Route.uploadImage")(function* ({
         }
 
         const batch = statements
-        const results = yield* bindingOperation("image-upload.finalize", () =>
+        const results = yield* query("image-upload.finalize", (database) =>
           database.$client.batch<{ mediaId: string }>(
             batch.map((statement) =>
               database.$client.prepare(statement.sql).bind(...statement.params),
@@ -274,7 +273,7 @@ const uploadImage = Effect.fn("Route.uploadImage")(function* ({
           ),
         )
         if (results[0]?.meta.changes !== 1) {
-          const current = yield* bindingOperation("image-upload.current", () =>
+          const current = yield* query("image-upload.current", (database) =>
             database
               .select({ status: schema.mediaAssets.status, r2Key: schema.mediaAssets.r2Key })
               .from(schema.mediaAssets)

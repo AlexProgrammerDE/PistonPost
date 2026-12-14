@@ -2,15 +2,15 @@ import { createServerFn } from "@tanstack/react-start"
 import { and, asc, count, desc, eq, gt, isNull, like, lt, or, sql, type SQL } from "drizzle-orm"
 import { Clock, Schema, SchemaGetter, Effect, SchemaIssue } from "effect"
 
-import { createD1Database, type D1DatabaseClient } from "@/db/d1-database"
+import type { D1DatabaseClient } from "@/db/d1-database"
+import { query, withDatabase } from "@/db/database-service"
 import { listActivePushSubscriptionIds } from "@/db/push-subscription-queries"
 import * as schema from "@/db/schema"
 import { moderationEmailJob } from "@/email/jobs"
 import { serverFunctionValidator } from "@/lib/server-function-error"
 import { randomUuid } from "@/lib/server-uuid"
 import { moderationPushJob, type PushDeliveryJob } from "@/push/jobs"
-import { bindingOperation } from "@/server/operation"
-import { runRequestEffect } from "@/server/request-effect"
+import { effectHandler } from "@/server/request-effect"
 import {
   conflictFailure,
   invalidInputFailure,
@@ -133,8 +133,8 @@ const auditStatement = Effect.fn("auditStatement")(function* (
 })
 
 function runAdminStatements(database: D1DatabaseClient, statements: readonly AdminStatement[]) {
-  const [first, ...rest] = statements.map(({ sql: query, params }) =>
-    database.$client.prepare(query).bind(...params),
+  const [first, ...rest] = statements.map(({ sql: text, params }) =>
+    database.$client.prepare(text).bind(...params),
   )
   if (!first) return Promise.resolve([])
   return database.$client.batch([first, ...rest])
@@ -314,16 +314,15 @@ export const getAdminRows = createServerFn({ method: "GET" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ data }) =>
       Effect.gen(function* () {
-        const { database } = context
         const search = `%${data.query}%`
         const cursor = yield* decodeAdminCursor(data.cursor)
         const order = data.direction === "desc" ? desc : asc
         switch (data.section) {
           case "posts": {
-            const rows = yield* bindingOperation("getAdminRows.operation", () =>
+            const rows = yield* query("getAdminRows.operation", (database) =>
               database
                 .select({
                   id: schema.posts.id,
@@ -352,7 +351,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
             return yield* adminPage(rows)
           }
           case "comments": {
-            const rows = yield* bindingOperation("getAdminRows.operation", () =>
+            const rows = yield* query("getAdminRows.operation", (database) =>
               database
                 .select({
                   id: schema.comments.id,
@@ -383,7 +382,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
             return yield* adminPage(rows)
           }
           case "reports": {
-            const rows = yield* bindingOperation("getAdminRows.operation", () =>
+            const rows = yield* query("getAdminRows.operation", (database) =>
               database
                 .select({
                   id: schema.contentReports.id,
@@ -426,7 +425,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
             return yield* adminPage(rows)
           }
           case "media": {
-            const rows = yield* bindingOperation("getAdminRows.operation", () =>
+            const rows = yield* query("getAdminRows.operation", (database) =>
               database
                 .select({
                   id: schema.mediaAssets.id,
@@ -454,7 +453,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
             return yield* adminPage(rows)
           }
           case "audit": {
-            const rows = yield* bindingOperation("getAdminRows.operation", () =>
+            const rows = yield* query("getAdminRows.operation", (database) =>
               database
                 .select({
                   id: schema.auditEvents.id,
@@ -482,7 +481,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
             return yield* adminPage(rows)
           }
           case "jobs": {
-            const rows = yield* bindingOperation("getAdminRows.operation", () =>
+            const rows = yield* query("getAdminRows.operation", (database) =>
               database
                 .select({
                   id: schema.outbox.id,
@@ -517,39 +516,38 @@ export const getAdminRows = createServerFn({ method: "GET" })
 
 export const getAdminOverview = createServerFn({ method: "GET" })
   .middleware([administratorServerFunctionMiddleware])
-  .handler(({ context }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context }) =>
       Effect.gen(function* () {
         // Administrator authorization has already run against the primary.
         // These display counts can lag; action handlers still read current state.
-        const database = createD1Database(context.env.DB, "first-unconstrained")
         const [posts, comments, reports, users, failedMedia, pendingJobs, auditEvents] =
           yield* Effect.all(
             [
-              bindingOperation("getAdminOverview.operation", () =>
+              query("getAdminOverview.operation", (database) =>
                 database.select({ value: count() }).from(schema.posts).get(),
               ),
-              bindingOperation("getAdminOverview.operation", () =>
+              query("getAdminOverview.operation", (database) =>
                 database.select({ value: count() }).from(schema.comments).get(),
               ),
-              bindingOperation("getAdminOverview.operation", () =>
+              query("getAdminOverview.operation", (database) =>
                 database
                   .select({ value: count() })
                   .from(schema.contentReports)
                   .where(eq(schema.contentReports.status, "open"))
                   .get(),
               ),
-              bindingOperation("getAdminOverview.operation", () =>
+              query("getAdminOverview.operation", (database) =>
                 database.select({ value: count() }).from(schema.user).get(),
               ),
-              bindingOperation("getAdminOverview.operation", () =>
+              query("getAdminOverview.operation", (database) =>
                 database
                   .select({ value: count() })
                   .from(schema.mediaAssets)
                   .where(eq(schema.mediaAssets.status, "failed"))
                   .get(),
               ),
-              bindingOperation("getAdminOverview.operation", () =>
+              query("getAdminOverview.operation", (database) =>
                 database
                   .select({ value: count() })
                   .from(schema.outbox)
@@ -558,7 +556,7 @@ export const getAdminOverview = createServerFn({ method: "GET" })
                   )
                   .get(),
               ),
-              bindingOperation("getAdminOverview.operation", () =>
+              query("getAdminOverview.operation", (database) =>
                 database.select({ value: count() }).from(schema.auditEvents).get(),
               ),
             ],
@@ -574,7 +572,7 @@ export const getAdminOverview = createServerFn({ method: "GET" })
           jobs: pendingJobs?.value ?? 0,
           audit: auditEvents?.value ?? 0,
         }
-      }),
+      }).pipe(withDatabase(context.env.DB, "first-unconstrained")),
     ),
   )
 
@@ -587,11 +585,11 @@ export const retryAdminJob = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
-        const job = yield* bindingOperation("retryAdminJob.job", () =>
+        const { session } = context
+        const job = yield* query("retryAdminJob.job", (database) =>
           database
             .select({ payload: schema.outbox.payload, processedAt: schema.outbox.processedAt })
             .from(schema.outbox)
@@ -607,7 +605,7 @@ export const retryAdminJob = createServerFn({ method: "POST" })
             { id: data.id, actorId: session.user.id, auditId },
             now,
           )
-          const results = yield* bindingOperation("retryAdminJob.operation", () =>
+          const results = yield* query("retryAdminJob.operation", (database) =>
             runAdminStatements(database, statements),
           )
           if (results.at(-1)?.meta.changes !== 1) {
@@ -625,11 +623,11 @@ export const retryAdminJob = createServerFn({ method: "POST" })
 export const cleanupAdminMedia = createServerFn({ method: "POST" })
   .middleware([administratorServerFunctionMiddleware])
   .validator(serverFunctionValidator(Schema.Struct({ id: Schema.String.check(Schema.isUUID()) })))
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
-        const asset = yield* bindingOperation("cleanupAdminMedia.asset", () =>
+        const { session } = context
+        const asset = yield* query("cleanupAdminMedia.asset", (database) =>
           database
             .select({ status: schema.mediaAssets.status })
             .from(schema.mediaAssets)
@@ -653,7 +651,7 @@ export const cleanupAdminMedia = createServerFn({ method: "POST" })
             { mediaId: data.id, actorId: session.user.id, auditId },
             now,
           )
-          const results = yield* bindingOperation("cleanupAdminMedia.operation", () =>
+          const results = yield* query("cleanupAdminMedia.operation", (database) =>
             runAdminStatements(database, statements),
           )
           if (results[0]?.meta.changes !== 1) {
@@ -678,13 +676,13 @@ export const moderateEntity = createServerFn({ method: "POST" })
       }),
     ),
   )
-  .handler(({ context, data }) =>
-    runRequestEffect(
+  .handler(
+    effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const target =
           data.target === "post"
-            ? yield* bindingOperation("moderateEntity.operation", () =>
+            ? yield* query("moderateEntity.operation", (database) =>
                 database
                   .select({
                     id: schema.posts.id,
@@ -699,7 +697,7 @@ export const moderateEntity = createServerFn({ method: "POST" })
                   .where(eq(schema.posts.id, data.id))
                   .get(),
               )
-            : yield* bindingOperation("moderateEntity.operation", () =>
+            : yield* query("moderateEntity.operation", (database) =>
                 database
                   .select({
                     id: schema.comments.id,
@@ -737,7 +735,10 @@ export const moderateEntity = createServerFn({ method: "POST" })
             jobs.push(videoAccessJob(target.postId, moderationEventId))
           if (target.authorId !== session.user.id) {
             jobs.push(moderationEmailJob(target.authorId, moderationEventId))
-            const subscriptions = yield* listActivePushSubscriptionIds(database, target.authorId)
+            const subscriptions = yield* listActivePushSubscriptionIds(
+              context.database,
+              target.authorId,
+            )
             jobs.push(
               ...subscriptions.map(({ subscriptionId }) =>
                 moderationPushJob(
@@ -762,7 +763,7 @@ export const moderateEntity = createServerFn({ method: "POST" })
             jobs,
             now,
           )
-          const results = yield* bindingOperation("moderateEntity.operation", () =>
+          const results = yield* query("moderateEntity.operation", (database) =>
             runAdminStatements(database, statements),
           )
           if (results.at(-1)?.meta.changes !== 1) {

@@ -4,6 +4,7 @@ import { Cause, Effect, Layer, Option, Schema } from "effect"
 import { initializeUserProfile } from "@/auth/profile"
 import { createAuth } from "@/auth/server"
 import { createD1Database } from "@/db/d1-database"
+import { databaseOperation } from "@/db/database-service"
 import { listActivePushSubscriptionIds } from "@/db/push-subscription-queries"
 import * as schema from "@/db/schema"
 import { securityEmailJob } from "@/email/jobs"
@@ -83,7 +84,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
     userId: string,
     sessionId: string,
   ) {
-    const sessions = yield* bindingOperation("auth.device-sessions", () =>
+    const sessions = yield* databaseOperation("auth.device-sessions", () =>
       database
         .select({ id: schema.session.id })
         .from(schema.session)
@@ -94,7 +95,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
     yield* enqueueSecurityNotification(context, userId, "auth.new-device", sessionId)
   })
   const beforeDeleteUser = Effect.fn("Auth.beforeDeleteUser")(function* (userId: string) {
-    const mediaIds = yield* bindingOperation("auth.owned-media", () =>
+    const mediaIds = yield* databaseOperation("auth.owned-media", () =>
       database
         .select({ id: schema.mediaAssets.id })
         .from(schema.mediaAssets)
@@ -157,7 +158,7 @@ export const recordAuthAudit = Effect.fn("Auth.recordAudit")(function* (
   userId: string,
 ) {
   const id = yield* randomUuid
-  yield* bindingOperation("auth.audit", () =>
+  yield* databaseOperation("auth.audit", () =>
     createD1Database(context.env.DB).insert(schema.auditEvents).values({
       id,
       actorId: userId,
@@ -195,7 +196,7 @@ export const enqueueSecurityNotification = Effect.fn("Auth.enqueueSecurityNotifi
     ),
   ]
   yield* Effect.gen(function* () {
-    yield* bindingOperation("auth.stage-security-notification", () =>
+    yield* databaseOperation("auth.stage-security-notification", () =>
       database.batch([
         database.insert(schema.auditEvents).values({
           id: auditEventId,

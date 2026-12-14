@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
 
-import { createD1Database } from "@/db/d1-database"
+import { databaseClient, query, databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { randomUuid } from "@/lib/server-uuid"
 import type { AppRequestContext } from "@/server"
@@ -80,12 +80,9 @@ function readJsonBody(request: Request) {
   )
 }
 
-const findSessionOwner = Effect.fn("Auth.findSessionOwner")(function* (
-  context: AppRequestContext,
-  sessionToken: string,
-) {
-  const rows = yield* bindingOperation("auth.admin-session-owner", () =>
-    createD1Database(context.env.DB)
+const findSessionOwner = Effect.fn("Auth.findSessionOwner")(function* (sessionToken: string) {
+  const rows = yield* query("auth.admin-session-owner", (database) =>
+    database
       .select({ userId: schema.session.userId })
       .from(schema.session)
       .where(eq(schema.session.token, sessionToken))
@@ -96,7 +93,6 @@ const findSessionOwner = Effect.fn("Auth.findSessionOwner")(function* (
 
 /** Resolves the admin audit before the handler runs, because revocation deletes the session row. */
 const resolveAdminAudit = Effect.fn("Auth.resolveAdminAudit")(function* (
-  context: AppRequestContext,
   request: Request,
   path: string,
   action: string,
@@ -121,7 +117,7 @@ const resolveAdminAudit = Effect.fn("Auth.resolveAdminAudit")(function* (
   const sessionToken =
     path === "/admin/revoke-user-session" ? stringField(body, "sessionToken") : undefined
   const targetUserId = sessionToken
-    ? yield* findSessionOwner(context, sessionToken)
+    ? yield* findSessionOwner(sessionToken)
     : stringField(body, "userId")
   if (!targetUserId) return undefined
   const audit: AdminAudit = {
@@ -137,7 +133,7 @@ const recordAdminAuditEffect = Effect.fn("Auth.recordAdminAudit")(function* (
   context: AppRequestContext,
   audit: AdminAudit,
 ) {
-  const database = createD1Database(context.env.DB)
+  const database = yield* databaseClient
   const auditEventId = yield* randomUuid
   const changesVisibility = contentVisibilityActions.has(audit.action)
   // Stream videos are reachable by their public UID, so a ban must also switch them to signed
@@ -156,7 +152,7 @@ const recordAdminAuditEffect = Effect.fn("Auth.recordAdminAudit")(function* (
       ]
     : []
   yield* Effect.gen(function* () {
-    yield* bindingOperation("auth.admin-audit", () =>
+    yield* databaseOperation("auth.admin-audit", () =>
       database.batch([
         database.insert(schema.auditEvents).values({
           id: auditEventId,
@@ -206,7 +202,7 @@ const handleAuth = Effect.fn("Route.handleAuth")(function* ({
         )
       : null
   const adminAudit = adminAction
-    ? yield* resolveAdminAudit(context, request, path, adminAction, session)
+    ? yield* resolveAdminAudit(request, path, adminAction, session)
     : undefined
   // Once Better Auth runs the request, its audit and notifications are queued even when the
   // client goes away.
