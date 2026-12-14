@@ -67,32 +67,30 @@ export function productBatchStoreLayer(database: D1DatabaseClient | SqliteDataba
           .orderBy(schema.user.id)
           .limit(100),
       ),
-    stage: (jobs) =>
-      bindingOperation("product-batch.stage-recipients", async () => {
-        const [first, ...remaining] = jobs
-        if (!first) return
-        if ("batch" in database) {
-          const statements = (job: ProductEmailJob) =>
-            [
-              database
-                .insert(schema.outbox)
-                .values({ id: job.idempotencyKey, kind: job.type, payload: job })
-                .onConflictDoNothing(),
-              database
-                .insert(schema.emailCampaignDeliveries)
-                .values({
-                  id: job.idempotencyKey,
-                  campaignId: job.campaignId,
-                  recipientUserId: job.recipientUserId,
-                })
-                .onConflictDoNothing(),
-            ] as const
-          await database.batch([
-            ...statements(first),
-            ...remaining.flatMap((job) => statements(job)),
-          ])
-          return
-        }
+    stage: (jobs) => {
+      const [first, ...remaining] = jobs
+      if (!first) return Effect.void
+      if ("batch" in database) {
+        const statements = (job: ProductEmailJob) =>
+          [
+            database
+              .insert(schema.outbox)
+              .values({ id: job.idempotencyKey, kind: job.type, payload: job })
+              .onConflictDoNothing(),
+            database
+              .insert(schema.emailCampaignDeliveries)
+              .values({
+                id: job.idempotencyKey,
+                campaignId: job.campaignId,
+                recipientUserId: job.recipientUserId,
+              })
+              .onConflictDoNothing(),
+          ] as const
+        return bindingOperation("product-batch.stage-recipients", () =>
+          database.batch([...statements(first), ...remaining.flatMap((job) => statements(job))]),
+        ).pipe(Effect.asVoid)
+      }
+      return bindingOperation("product-batch.stage-recipients", () => {
         database.transaction((transaction) => {
           for (const job of jobs) {
             transaction
@@ -111,7 +109,8 @@ export function productBatchStoreLayer(database: D1DatabaseClient | SqliteDataba
               .run()
           }
         })
-      }),
+      })
+    },
     continue: (job) =>
       bindingOperation("product-batch.continuation", () =>
         db

@@ -761,6 +761,7 @@
         "src/server/account-deletion-steps.ts",
         "src/server/account-media-purge.ts",
         "src/server/auth.ts",
+        "src/server/email-config.ts",
         "src/server/email-job-resolver.ts",
         "src/server/email-preference-service.ts",
         "src/server/maintenance-runner.ts",

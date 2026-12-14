@@ -23,7 +23,7 @@ function invalidationParams(invalidate: InternalJob, now: number) {
 }
 
 /** Writes an audit event only when the guarded change claimed its outbox row. */
-export function guardedAuditStatement(event: AuditEvent, guardId: string): Statement {
+export function guardedAuditStatement(event: AuditEvent, guardId: string, now: number): Statement {
   return {
     sql: `insert into audit_events (id, actor_id, action, entity_type, entity_id, metadata, created_at)
       select ?, ?, ?, ?, ?, ?, ? where ${outboxGuard}`,
@@ -34,7 +34,7 @@ export function guardedAuditStatement(event: AuditEvent, guardId: string): State
       event.entityType,
       event.entityId,
       JSON.stringify(event.metadata),
-      Date.now(),
+      now,
       guardId,
     ],
   }
@@ -47,8 +47,11 @@ type PostPublish = { id: string; version: number; authorId: string }
  * The status change runs in the same batch and depends on that claim.
  * The last statement is the status change.
  */
-export function postPublishStatements(input: PostPublish, invalidate: InternalJob): Statement[] {
-  const now = Date.now()
+export function postPublishStatements(
+  input: PostPublish,
+  invalidate: InternalJob,
+  now: number,
+): Statement[] {
   return [
     {
       // Every attached file must still be ready and must not have a cleanup queued, which a
@@ -85,8 +88,11 @@ type PostDelete = {
  * expected version of a post that the actor may delete. The last statement is the
  * status change.
  */
-export function postDeleteStatements(input: PostDelete, invalidate: InternalJob): Statement[] {
-  const now = Date.now()
+export function postDeleteStatements(
+  input: PostDelete,
+  invalidate: InternalJob,
+  now: number,
+): Statement[] {
   const guardId = invalidate.idempotencyKey
   return [
     {
@@ -123,7 +129,7 @@ export function postDeleteStatements(input: PostDelete, invalidate: InternalJob)
         params: [job.idempotencyKey, job.type, JSON.stringify(job), now, now, guardId],
       }
     }),
-    ...(input.audit ? [guardedAuditStatement(input.audit, guardId)] : []),
+    ...(input.audit ? [guardedAuditStatement(input.audit, guardId, now)] : []),
     {
       sql: `update posts set status = 'deleted', deleted_at = ?, updated_at = ?, version = version + 1
         where id = ? and version = ? and status != 'deleted' and ${outboxGuard}`,

@@ -64,11 +64,11 @@ function constantTimeEqual(left: Uint8Array, right: Uint8Array) {
   return difference === 0
 }
 
-export async function verifyStreamWebhook(
+/** Checks the signature and rejects a timestamp more than five minutes from the clock. */
+export const verifyStreamWebhook = Effect.fn("StreamWebhook.verify")(function* (
   body: string,
   signatureHeader: string | null,
   secret: string,
-  now: number,
 ) {
   if (!signatureHeader) return false
   const parts = new Map(
@@ -81,21 +81,24 @@ export async function verifyStreamWebhook(
   const signature = parts.get("sig1")
   const timestamp = Number(time)
   if (!time || !signature || !Number.isSafeInteger(timestamp)) return false
+  const now = yield* Clock.currentTimeMillis
   if (Math.abs(now - timestamp * 1000) > 5 * 60 * 1000) return false
 
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
+  const key = yield* bindingOperation("processStreamWebhook", () =>
+    crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    ),
   )
-  const expected = new Uint8Array(
-    await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${time}.${body}`)),
+  const expected = yield* bindingOperation("processStreamWebhook", () =>
+    crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${time}.${body}`)),
   )
   const received = decodeHex(signature)
-  return received !== null && constantTimeEqual(expected, received)
-}
+  return received !== null && constantTimeEqual(new Uint8Array(expected), received)
+})
 
 type StreamWebhookPayload = NonNullable<ReturnType<typeof decodeStreamWebhookPayload>>
 
@@ -129,8 +132,10 @@ export function storeStreamWebhookState(
   )
 }
 
-async function readSecret(secret: string | SecretsStoreSecret) {
-  return typeof secret === "string" ? secret : secret.get()
+function readSecret(secret: string | SecretsStoreSecret) {
+  return typeof secret === "string"
+    ? Effect.succeed(secret)
+    : bindingOperation("processStreamWebhook", () => secret.get())
 }
 
 const processStreamWebhook = Effect.fn("processStreamWebhook")(function* (
@@ -144,13 +149,8 @@ const processStreamWebhook = Effect.fn("processStreamWebhook")(function* (
   const body = yield* bindingOperation("processStreamWebhook", () => request.text())
   if (body.length > 64 * 1024) return new Response("Payload too large", { status: 413 })
 
-  const secret = yield* bindingOperation("processStreamWebhook", () =>
-    readSecret(context.env.STREAM_WEBHOOK_SECRET),
-  )
-  const now = yield* Clock.currentTimeMillis
-  const valid = yield* bindingOperation("processStreamWebhook", () =>
-    verifyStreamWebhook(body, request.headers.get("Webhook-Signature"), secret, now),
-  )
+  const secret = yield* readSecret(context.env.STREAM_WEBHOOK_SECRET)
+  const valid = yield* verifyStreamWebhook(body, request.headers.get("Webhook-Signature"), secret)
   if (!valid) return new Response("Invalid signature", { status: 403 })
 
   const payload = decodeStreamWebhookPayload(body)

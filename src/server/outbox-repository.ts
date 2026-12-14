@@ -148,10 +148,10 @@ export function createOutboxRepository(
         skipReason: status === "skipped" ? reason : null,
         completedAt,
       }
-      yield* repositoryOperation("complete-product", async () => {
-        if ("batch" in database) {
-          // Update the delivery first, while the matching claim is still present, in the same batch.
-          await database.batch([
+      if ("batch" in database) {
+        // Update the delivery first, while the matching claim is still present, in the same batch.
+        yield* repositoryOperation("complete-product", () =>
+          database.batch([
             db
               .update(schema.emailCampaignDeliveries)
               .set(values)
@@ -170,9 +170,11 @@ export function createOutboxRepository(
                 lastError: null,
               })
               .where(outboxOwnerCondition(id, attempt)),
-          ])
-          return
-        }
+          ]),
+        )
+        return
+      }
+      yield* repositoryOperation("complete-product", () => {
         database.transaction((transaction) => {
           transaction
             .update(schema.emailCampaignDeliveries)

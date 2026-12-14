@@ -62,11 +62,15 @@ export function allowedTurnstileHostnames(publicAppUrl: string) {
 export const verifyTurnstile = Effect.fn("verifyTurnstile")(function* (
   input: TurnstileVerificationInput,
 ) {
-  const secret = yield* Effect.tryPromise({
-    try: async () =>
-      (typeof input.secret === "string" ? input.secret : await input.secret.get()).trim(),
-    catch: () => verificationError("configuration"),
-  })
+  const binding = input.secret
+  const secret = (
+    typeof binding === "string"
+      ? binding
+      : yield* Effect.tryPromise({
+          try: () => binding.get(),
+          catch: () => verificationError("configuration"),
+        })
+  ).trim()
   if (!secret) return yield* verificationError("configuration")
 
   const expectedHostnames = yield* Effect.try({
@@ -80,22 +84,35 @@ export const verifyTurnstile = Effect.fn("verifyTurnstile")(function* (
     response: input.token,
     idempotency_key: idempotencyKey,
   }).pipe(Effect.mapError(() => verificationError("provider")))
-  const body = yield* Effect.tryPromise({
-    try: async (signal) => {
-      const response = await requestFetch(TURNSTILE_SITEVERIFY_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: requestBody,
-        signal,
-      })
-      if (!response.ok) {
-        await response.body?.cancel()
-        throw verificationError("provider")
+  const body = yield* Effect.gen(function* () {
+    // The request signal also cancels the response body, so it lives until the body is read.
+    const signal = yield* Effect.abortSignal
+    const response = yield* Effect.tryPromise({
+      try: () =>
+        requestFetch(TURNSTILE_SITEVERIFY_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: requestBody,
+          signal,
+        }),
+      catch: () => verificationError("provider"),
+    })
+    if (!response.ok) {
+      const responseBody = response.body
+      if (responseBody) {
+        yield* Effect.tryPromise({
+          try: () => responseBody.cancel(),
+          catch: () => verificationError("provider"),
+        }).pipe(Effect.ignore)
       }
-      return response.json()
-    },
-    catch: () => verificationError("provider"),
+      return yield* verificationError("provider")
+    }
+    return yield* Effect.tryPromise({
+      try: () => response.json(),
+      catch: () => verificationError("provider"),
+    })
   }).pipe(
+    Effect.scoped,
     Effect.timeoutOrElse({
       duration: "10 seconds",
       orElse: () => Effect.fail(verificationError("provider")),

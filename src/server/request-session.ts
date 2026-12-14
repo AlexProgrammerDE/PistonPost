@@ -1,22 +1,30 @@
 import { getRequestHeaders } from "@tanstack/react-start/server"
+import { Effect } from "effect"
 
 import { isBannedUser } from "@/db/account-ban"
 import type { Actor } from "@/domain/model"
 import type { AppRequestContext } from "@/server"
-import { createRequestAuth } from "@/server/auth"
+import { createRequestAuthEffect } from "@/server/auth"
+
+import { bindingOperation } from "./operation"
 
 /**
  * Read the session from D1 for this request. Better Auth runs without a
  * cookie cache, so `session.user.role` and `session.user.banned` are current.
  */
-export async function findRequestSession(context: AppRequestContext) {
+export const findRequestSession = Effect.fn("RequestSession.find")(function* (
+  context: AppRequestContext,
+) {
   const headers = getRequestHeaders()
   if (!headers.has("cookie")) return null
 
-  const auth = await createRequestAuth(context)
-  return auth.api.getSession({ headers, query: { disableCookieCache: true } })
-}
+  const auth = yield* createRequestAuthEffect(context)
+  return yield* bindingOperation("request-session.get", () =>
+    auth.api.getSession({ headers, query: { disableCookieCache: true } }),
+  )
+})
 
+/** Without `now`, the ban check uses the current time. */
 export function isActiveAdministrator(
   user:
     | {
@@ -25,7 +33,7 @@ export function isActiveAdministrator(
         readonly banExpires?: Date | null
       }
     | undefined,
-  now = new Date(),
+  now?: Date,
 ) {
   return user?.role === "admin" && !isBannedUser(user, now)
 }
@@ -44,7 +52,7 @@ export function requestActor(
       }
     | null
     | undefined,
-  now = new Date(),
+  now: Date,
 ): Actor {
   if (!user || isBannedUser(user, now)) return { kind: "anonymous" }
   return {

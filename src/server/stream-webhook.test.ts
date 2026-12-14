@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test"
 
+import { Effect } from "effect"
+import { TestClock } from "effect/testing"
+
 import { decodeStreamWebhookPayload, verifyStreamWebhook } from "./stream-webhook"
 
 async function signature(body: string, time: number, secret: string) {
@@ -17,6 +20,15 @@ async function signature(body: string, time: number, secret: string) {
   return `time=${time.toString()},sig1=${hex}`
 }
 
+function verifyAt(now: number, body: string, header: string | null) {
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now)
+      return yield* verifyStreamWebhook(body, header, "webhook-secret")
+    }).pipe(Effect.provide(TestClock.layer())),
+  )
+}
+
 describe("Stream webhook verification", () => {
   it("accepts an intact, recent body", async () => {
     const now = Date.now()
@@ -24,7 +36,7 @@ describe("Stream webhook verification", () => {
     const body = '{"uid":"video-one","readyToStream":true}'
     const header = await signature(body, time, "webhook-secret")
 
-    expect(await verifyStreamWebhook(body, header, "webhook-secret", now)).toBeTrue()
+    expect(await verifyAt(now, body, header)).toBeTrue()
   })
 
   it("rejects changed bodies and stale timestamps", async () => {
@@ -34,8 +46,9 @@ describe("Stream webhook verification", () => {
     const currentHeader = await signature(body, Math.floor(now / 1000), "webhook-secret")
     const staleHeader = await signature(body, staleTime, "webhook-secret")
 
-    expect(await verifyStreamWebhook(`${body}\n`, currentHeader, "webhook-secret", now)).toBeFalse()
-    expect(await verifyStreamWebhook(body, staleHeader, "webhook-secret", now)).toBeFalse()
+    expect(await verifyAt(now, `${body}\n`, currentHeader)).toBeFalse()
+    expect(await verifyAt(now, body, staleHeader)).toBeFalse()
+    expect(await verifyAt(now, body, null)).toBeFalse()
   })
 })
 

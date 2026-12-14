@@ -116,8 +116,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
     turnstileSecret,
     production: runtime.config.APP_ENV === "production",
     backgroundTasks: betterAuthBackgroundTasks,
-    isManagedUserAvatar: (userId, image) =>
-      bindingOperation("auth.managed-avatar", () => isManagedUserAvatar(database, userId, image)),
+    isManagedUserAvatar: (userId, image) => isManagedUserAvatar(database, userId, image),
     sendEmail: (message) =>
       deliverImmediateEmail({
         content: message.content,

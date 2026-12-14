@@ -94,6 +94,7 @@ function deletePost(
           : null,
       },
       cacheInvalidationJob("post"),
+      Date.now(),
     ),
   ).at(-1)
 }
@@ -168,7 +169,11 @@ function publish(
 ) {
   return run(
     database,
-    postPublishStatements({ id: "post", version, authorId }, cacheInvalidationJob("post")),
+    postPublishStatements(
+      { id: "post", version, authorId },
+      cacheInvalidationJob("post"),
+      Date.now(),
+    ),
   ).at(-1)
 }
 

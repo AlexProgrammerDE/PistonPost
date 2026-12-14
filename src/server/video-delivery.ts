@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm"
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 
 import { bannedAccount } from "@/db/account-ban"
 import { createD1Database } from "@/db/d1-database"
@@ -53,7 +53,8 @@ const getDeliverableVideoEffect = Effect.fn("Video.getDeliverable")(function* (
     const session = yield* bindingOperation("video-delivery.session", () =>
       auth.api.getSession({ headers: request.headers }),
     )
-    if (!canViewMedia(audience, row.ownerId, session?.user)) return null
+    const now = yield* DateTime.nowAsDate
+    if (!canViewMedia(audience, row.ownerId, session?.user, now)) return null
   }
 
   return {

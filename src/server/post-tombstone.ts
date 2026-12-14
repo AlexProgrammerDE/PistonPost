@@ -1,4 +1,5 @@
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
+import { Effect } from "effect"
 
 import { getPostAccessRecord, getPostHiddenAt } from "@/db/post-access-read-model"
 import type * as databaseSchema from "@/db/schema"
@@ -25,15 +26,15 @@ export type ModeratedPostTombstone = {
   readonly viewer: "owner" | "admin"
 }
 
-export async function findModeratedPostTombstone(
+export const findModeratedPostTombstone = Effect.fn("PostTombstone.findModerated")(function* (
   database: ReadDatabase,
   actor: Actor,
   id: string,
   now: Date,
-): Promise<ModeratedPostTombstone | null> {
-  const record = await getPostAccessRecord(database, id, now)
+) {
+  const record = yield* getPostAccessRecord(database, id, now)
   if (!record || postDetailAccess(actor, record) !== "tombstone") return null
-  const hiddenAt = await getPostHiddenAt(database, record.id)
+  const hiddenAt = yield* getPostHiddenAt(database, record.id)
   return {
     kind: "moderated",
     id: record.id,
@@ -47,5 +48,5 @@ export async function findModeratedPostTombstone(
       normalizedUsername: record.authorNormalizedUsername,
     },
     viewer: isAdministrator(actor) ? "admin" : "owner",
-  }
-}
+  } satisfies ModeratedPostTombstone
+})

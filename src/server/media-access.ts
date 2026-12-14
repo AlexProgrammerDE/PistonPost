@@ -22,11 +22,12 @@ type MediaViewer = {
   readonly banExpires?: Date | null
 }
 
+/** Without `now`, the ban check uses the current time. */
 export function canViewMedia(
   audience: MediaAudience,
   ownerId: string | null,
   viewer: MediaViewer | null | undefined,
-  now = new Date(),
+  now?: Date,
 ) {
   if (audience === "public") return true
   if (!viewer) return false

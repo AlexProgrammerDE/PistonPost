@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
+import { Effect } from "effect"
+
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
@@ -50,28 +52,26 @@ function setupAvatar(status: "pending" | "ready" = "ready") {
   return { database, userId: user.id, mediaId }
 }
 
+function isManaged(...args: Parameters<typeof isManagedUserAvatar>) {
+  return Effect.runPromise(isManagedUserAvatar(...args))
+}
+
 describe("managed avatar policy", () => {
   it("accepts only the user's active, ready Cloudflare-backed avatar", async () => {
     const { database, userId, mediaId } = setupAvatar()
 
-    expect(await isManagedUserAvatar(database, userId, mediaImageUrl(mediaId, "avatar"))).toBeTrue()
+    expect(await isManaged(database, userId, mediaImageUrl(mediaId, "avatar"))).toBeTrue()
+    expect(await isManaged(database, userId, "https://tracker.example/pixel.png")).toBeFalse()
+    expect(await isManaged(database, userId, "data:image/png;base64,AAAA")).toBeFalse()
     expect(
-      await isManagedUserAvatar(database, userId, "https://tracker.example/pixel.png"),
+      await isManaged(database, userId, `${mediaImageUrl(mediaId, "avatar")}&width=32`),
     ).toBeFalse()
-    expect(await isManagedUserAvatar(database, userId, "data:image/png;base64,AAAA")).toBeFalse()
-    expect(
-      await isManagedUserAvatar(database, userId, `${mediaImageUrl(mediaId, "avatar")}&width=32`),
-    ).toBeFalse()
-    expect(
-      await isManagedUserAvatar(database, "another-user", mediaImageUrl(mediaId, "avatar")),
-    ).toBeFalse()
+    expect(await isManaged(database, "another-user", mediaImageUrl(mediaId, "avatar"))).toBeFalse()
   })
 
   it("rejects an avatar until its upload is ready", async () => {
     const { database, userId, mediaId } = setupAvatar("pending")
 
-    expect(
-      await isManagedUserAvatar(database, userId, mediaImageUrl(mediaId, "avatar")),
-    ).toBeFalse()
+    expect(await isManaged(database, userId, mediaImageUrl(mediaId, "avatar"))).toBeFalse()
   })
 })

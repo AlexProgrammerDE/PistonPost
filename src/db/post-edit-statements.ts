@@ -16,8 +16,11 @@ type PostEdit = {
 
 // The outbox insert claims this edit inside the same atomic batch as all content
 // changes. Its unique ID gates every write, including when a competing save wins.
-export function postEditStatements(input: PostEdit, invalidate: InternalJob): Statement[] {
-  const now = Date.now()
+export function postEditStatements(
+  input: PostEdit,
+  invalidate: InternalJob,
+  now: number,
+): Statement[] {
   const guard = "exists (select 1 from outbox where id = ?)"
   const images = JSON.stringify(input.images ?? [])
   const statements: Statement[] = [

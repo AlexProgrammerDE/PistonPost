@@ -38,14 +38,27 @@ function trackingError(operation: PostViewTrackingError["operation"], cause: unk
   return PostViewTrackingError.make({ operation, cause })
 }
 
-async function createRateLimitKey(kind: "open" | "view", address: string, postId: string) {
+function createRateLimitKey(kind: "open" | "view", address: string, postId: string) {
   const network = clientNetworkKey(address)
   const input = new TextEncoder().encode(`${kind}\0${network}\0${postId}`)
-  const digest = await crypto.subtle.digest("SHA-256", input)
-  const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("")
-  return `post-${kind}:${fingerprint}`
+  return Effect.tryPromise({
+    try: () => crypto.subtle.digest("SHA-256", input),
+    catch: (cause) => trackingError("fingerprint", cause),
+  }).pipe(
+    Effect.map((digest) => {
+      const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("")
+      return `post-${kind}:${fingerprint}`
+    }),
+  )
+}
+
+function limitRate(dependencies: PostViewTrackingDependencies, key: string) {
+  return Effect.tryPromise({
+    try: () => dependencies.limiter.limit({ key }),
+    catch: (cause) => trackingError("rate-limit", cause),
+  })
 }
 
 function writeAnalyticsEvent(
@@ -68,23 +81,13 @@ function writeAnalyticsEvent(
 
 export const recordPostView = Effect.fn("PostView.record")(
   function* (dependencies: PostViewTrackingDependencies, input: RecordPostViewInput) {
-    const viewKey = yield* Effect.tryPromise({
-      try: () => createRateLimitKey("view", input.address, input.postId),
-      catch: (cause) => trackingError("fingerprint", cause),
-    })
-    const viewRateLimit = yield* Effect.tryPromise({
-      try: () => dependencies.limiter.limit({ key: viewKey }),
-      catch: (cause) => trackingError("rate-limit", cause),
-    })
+    const viewKey = yield* createRateLimitKey("view", input.address, input.postId)
+    const viewRateLimit = yield* limitRate(dependencies, viewKey)
     const openRateLimit =
       input.surface === "detail"
-        ? yield* Effect.tryPromise({
-            try: async () => {
-              const key = await createRateLimitKey("open", input.address, input.postId)
-              return dependencies.limiter.limit({ key })
-            },
-            catch: (cause) => trackingError("rate-limit", cause),
-          })
+        ? yield* createRateLimitKey("open", input.address, input.postId).pipe(
+            Effect.flatMap((key) => limitRate(dependencies, key)),
+          )
         : null
     if (!viewRateLimit.success && !openRateLimit?.success) return null
 

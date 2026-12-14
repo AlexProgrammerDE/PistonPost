@@ -653,6 +653,7 @@ export const publishPost = createServerFn({ method: "POST" })
           }
 
           const invalidate = cacheInvalidationJob(post.id)
+          const now = yield* Clock.currentTimeMillis
           const results = yield* bindingOperation("publishPost.persist", () =>
             database.$client.batch(
               prepareStatements(
@@ -660,6 +661,7 @@ export const publishPost = createServerFn({ method: "POST" })
                 postPublishStatements(
                   { id: post.id, version: data.version, authorId: session.user.id },
                   invalidate,
+                  now,
                 ),
               ),
             ),
@@ -802,6 +804,7 @@ export const updatePost = createServerFn({ method: "POST" })
           { concurrency: 4 },
         )
         const invalidate = cacheInvalidationJob(post.id)
+        const now = yield* Clock.currentTimeMillis
         const editStatements = postEditStatements(
           {
             ...data,
@@ -810,6 +813,7 @@ export const updatePost = createServerFn({ method: "POST" })
             tags: tagsWithIds,
           },
           invalidate,
+          now,
         )
         const auditId = post.authorId === session.user.id ? null : yield* randomUuid
         const statements = prepareStatements(database, [
@@ -827,6 +831,7 @@ export const updatePost = createServerFn({ method: "POST" })
                     metadata: { authorId: post.authorId },
                   },
                   invalidate.idempotencyKey,
+                  now,
                 ),
               ]),
         ])
@@ -888,6 +893,7 @@ export const deletePost = createServerFn({ method: "POST" })
         const cleanupJobs = media.map(({ id }) => mediaCleanupJob(id))
         const invalidate = cacheInvalidationJob(data.id)
         const auditId = post.authorId === session.user.id ? null : yield* randomUuid
+        const now = yield* Clock.currentTimeMillis
         const statements = prepareStatements(
           database,
           postDeleteStatements(
@@ -909,6 +915,7 @@ export const deletePost = createServerFn({ method: "POST" })
                     },
             },
             invalidate,
+            now,
           ),
         )
         return yield* Effect.gen(function* () {

@@ -14,7 +14,6 @@ import {
 import { decodePublicPostCursor, encodePublicPostCursor } from "@/domain/cursor"
 import { POST_VIEW_SURFACES } from "@/domain/post-view"
 import { serverFunctionValidator } from "@/lib/server-function-error"
-import { bindingOperation } from "@/server/operation"
 import { runRequestEffect } from "@/server/request-effect"
 import { findRequestSession, requestActor } from "@/server/request-session"
 
@@ -85,17 +84,13 @@ export const getModeratedPost = createServerFn({ method: "GET" })
   .handler(({ context, data }) =>
     runRequestEffect(
       Effect.gen(function* () {
-        const session = yield* bindingOperation("getModeratedPost.session", () =>
-          findRequestSession(context),
-        )
+        const session = yield* findRequestSession(context)
         const now = yield* DateTime.nowAsDate
-        return yield* bindingOperation("getModeratedPost.operation", () =>
-          findModeratedPostTombstone(
-            createD1Database(context.env.DB),
-            requestActor(session?.user, now),
-            data.id,
-            now,
-          ),
+        return yield* findModeratedPostTombstone(
+          createD1Database(context.env.DB),
+          requestActor(session?.user, now),
+          data.id,
+          now,
         )
       }),
     ),

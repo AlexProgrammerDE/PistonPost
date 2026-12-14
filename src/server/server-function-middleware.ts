@@ -8,6 +8,7 @@ import { createD1Database } from "@/db/d1-database"
 import * as schema from "@/db/schema"
 import { serverFunctionErrorStatus, toServerFunctionClientError } from "@/lib/server-function-error"
 import { logError } from "@/server/error-log"
+import { runRequestEffect } from "@/server/request-effect"
 import { findRequestSession, isActiveAdministrator } from "@/server/request-session"
 import {
   forbiddenFailure,
@@ -57,7 +58,7 @@ export const serverFunctionErrorMiddleware = createMiddleware({ type: "function"
 
 export const authenticatedServerFunctionMiddleware = createMiddleware({ type: "function" }).server(
   async ({ context, next }) => {
-    const session = await findRequestSession(context)
+    const session = await runRequestEffect(findRequestSession(context))
     if (!session) throw unauthenticatedFailure()
     if (isBannedUser(session.user)) throw forbiddenFailure("This account is banned.")
     return next({

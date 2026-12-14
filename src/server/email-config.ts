@@ -1,4 +1,4 @@
-import { Schema, Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 const unsubscribeKeyringSchema = Schema.Struct({
   current: Schema.String.check(Schema.isMinLength(32)).check(Schema.isMaxLength(4096)),
@@ -9,18 +9,40 @@ const unsubscribeKeyringSchema = Schema.Struct({
     .pipe(Schema.withDecodingDefaultType(Effect.sync(() => []))),
 })
 
-export async function readUnsubscribeKeyring(binding: string | SecretsStoreSecret) {
-  const value = (typeof binding === "string" ? binding : await binding.get()).trim()
-  if (!value) throw new Error("Email configuration EMAIL_UNSUBSCRIBE_SECRET is unavailable.")
+export class EmailConfigError extends Schema.TaggedError<
+  EmailConfigError,
+  { readonly brand: unique symbol }
+>()("EmailConfigError", { message: Schema.String, cause: Schema.optional(Schema.Unknown) }) {}
+
+const unavailable = "Email configuration EMAIL_UNSUBSCRIBE_SECRET is unavailable."
+
+export const readUnsubscribeKeyring = Effect.fn("EmailConfig.readUnsubscribeKeyring")(function* (
+  binding: string | SecretsStoreSecret,
+) {
+  const secret =
+    typeof binding === "string"
+      ? binding
+      : yield* Effect.tryPromise({
+          try: () => binding.get(),
+          catch: (cause) => EmailConfigError.make({ message: unavailable, cause }),
+        })
+  const value = secret.trim()
+  if (!value) return yield* EmailConfigError.make({ message: unavailable })
   if (!value.startsWith("{")) {
     if (value.length < 32)
-      throw new Error("EMAIL_UNSUBSCRIBE_SECRET must be at least 32 characters.")
+      return yield* EmailConfigError.make({
+        message: "EMAIL_UNSUBSCRIBE_SECRET must be at least 32 characters.",
+      })
     return { current: value, verificationKeys: [value] } as const
   }
 
-  const parsed = await Schema.decodePromise(Schema.fromJsonString(unsubscribeKeyringSchema), {
+  const parsed = yield* Schema.decodeEffect(Schema.fromJsonString(unsubscribeKeyringSchema), {
     errors: "all",
-  })(value)
+  })(value).pipe(
+    Effect.mapError((cause) =>
+      EmailConfigError.make({ message: "EMAIL_UNSUBSCRIBE_SECRET is not a valid keyring.", cause }),
+    ),
+  )
   const verificationKeys: [string, ...string[]] = [
     parsed.current,
     ...new Set(parsed.previous.filter((key) => key !== parsed.current)),
@@ -29,4 +51,4 @@ export async function readUnsubscribeKeyring(binding: string | SecretsStoreSecre
     current: parsed.current,
     verificationKeys,
   } as const
-}
+})

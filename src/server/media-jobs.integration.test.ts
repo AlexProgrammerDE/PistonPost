@@ -146,6 +146,7 @@ describe("media cleanup that found its media in use", () => {
     const statements = postDeleteStatements(
       { id: "post", version: 1, actorId: "test-user", mediaIds: [mediaId], audit: null },
       cacheInvalidationJob("post"),
+      Date.now(),
     )
     db.$client.transaction(() => {
       for (const { sql, params } of statements) db.$client.query(sql).run(...params)

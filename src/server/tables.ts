@@ -104,7 +104,12 @@ type AdminAudit = {
 
 type AdminOutboxJob = { idempotencyKey: string; type: string }
 
-function auditStatement(event: AdminAudit, guard: string, guardParams: AdminStatement["params"]) {
+function auditStatement(
+  event: AdminAudit,
+  guard: string,
+  guardParams: AdminStatement["params"],
+  now: number,
+) {
   return {
     sql: `insert into audit_events (id, actor_id, action, entity_type, entity_id, metadata, created_at)
       select ?, ?, ?, ?, ?, ?, ? where ${guard}`,
@@ -115,7 +120,7 @@ function auditStatement(event: AdminAudit, guard: string, guardParams: AdminStat
       event.entityType,
       event.entityId,
       JSON.stringify(event.metadata),
-      Date.now(),
+      now,
       ...guardParams,
     ],
   } satisfies AdminStatement
@@ -157,6 +162,7 @@ export function retryJobStatements(
       },
       retryableJob,
       [input.id, now],
+      now,
     ),
     {
       sql: `update outbox set available_at = ?, lease_expires_at = null, dead_lettered_at = null,
@@ -196,6 +202,7 @@ export function adminMediaCleanupStatements(
       },
       "exists (select 1 from outbox where id = ? and processed_at is null and lease_expires_at is null)",
       [job.idempotencyKey],
+      now,
     ),
   ]
 }
@@ -255,6 +262,7 @@ export function moderationStatements(
       },
       guard,
       [claim.idempotencyKey],
+      now,
     ),
     {
       sql: `update ${table} set status = ?, moderation_reason = ?, updated_at = ?

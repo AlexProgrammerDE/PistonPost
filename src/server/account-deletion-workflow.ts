@@ -26,9 +26,8 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<
       accountMediaPurgeLayer({
         deleteR2: (key) => this.env.MEDIA.delete(key),
         deleteStream: (uid) => this.env.STREAM.video(uid).delete(),
-        deleteRecord: async (id) => {
-          await database.delete(schema.mediaAssets).where(inArray(schema.mediaAssets.id, [id]))
-        },
+        deleteRecord: (id) =>
+          database.delete(schema.mediaAssets).where(inArray(schema.mediaAssets.id, [id])),
       }),
     )
   }

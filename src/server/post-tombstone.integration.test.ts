@@ -13,6 +13,10 @@ import { requestActor } from "./request-session"
 
 let close: (() => void) | undefined
 
+function findTombstone(...args: Parameters<typeof findModeratedPostTombstone>) {
+  return Effect.runPromise(findModeratedPostTombstone(...args))
+}
+
 afterEach(() => {
   close?.()
   close = undefined
@@ -125,7 +129,7 @@ async function postPageResults(database: TestDatabase, postId: string) {
     const post = await Effect.runPromise(getPublishedPostRead(database, postId))
     const tombstone = post
       ? null
-      : await findModeratedPostTombstone(database, requestActor(viewer, now), postId, now)
+      : await findTombstone(database, requestActor(viewer, now), postId, now)
     results[name] = post ? "post" : tombstone ? "tombstone" : "not-found"
   }
   return results
@@ -158,18 +162,8 @@ describe("post page visibility", () => {
 
   it("tells the owner and an administrator what was hidden, when, and why", async () => {
     const database = seedDatabase()
-    const owner = await findModeratedPostTombstone(
-      database,
-      requestActor(viewers.owner, now),
-      "moderated",
-      now,
-    )
-    const admin = await findModeratedPostTombstone(
-      database,
-      requestActor(viewers.admin, now),
-      "moderated",
-      now,
-    )
+    const owner = await findTombstone(database, requestActor(viewers.owner, now), "moderated", now)
+    const admin = await findTombstone(database, requestActor(viewers.admin, now), "moderated", now)
     const expected = {
       kind: "moderated" as const,
       id: "moderated",
@@ -187,7 +181,7 @@ describe("post page visibility", () => {
   it("leaves the hide time empty when the audit log has no hide event", async () => {
     const database = seedDatabase()
     database.delete(auditEvents).where(eq(auditEvents.entityId, "moderated")).run()
-    const tombstone = await findModeratedPostTombstone(
+    const tombstone = await findTombstone(
       database,
       requestActor(viewers.owner, now),
       "moderated",
@@ -203,13 +197,11 @@ describe("post page visibility", () => {
       { ...viewers.admin, banned: true, banExpires },
       { ...viewers.owner, banned: true, banExpires: null },
     ]) {
-      expect(
-        await findModeratedPostTombstone(database, requestActor(viewer, now), "moderated", now),
-      ).toBeNull()
+      expect(await findTombstone(database, requestActor(viewer, now), "moderated", now)).toBeNull()
     }
     const expiredBan = { ...viewers.admin, banned: true, banExpires: publishedAt }
     expect(
-      await findModeratedPostTombstone(database, requestActor(expiredBan, now), "moderated", now),
+      await findTombstone(database, requestActor(expiredBan, now), "moderated", now),
     ).not.toBeNull()
   })
 

@@ -49,14 +49,15 @@ export const syncPostVideoAccess = Effect.fn("Media.syncPostVideoAccess")(functi
   yield* Effect.forEach(
     videos.flatMap(({ streamUid }) => (streamUid ? [streamUid] : [])),
     (streamUid) =>
-      bindingOperation("video-access.update", async () => {
-        try {
-          await updateVideoAccess(streamUid, requireSignedURLs)
-        } catch (error) {
-          // A video that Stream already removed cannot be played either way.
-          if (!missingProviderObject(error)) throw error
-        }
-      }),
+      bindingOperation("video-access.update", () =>
+        updateVideoAccess(streamUid, requireSignedURLs),
+      ).pipe(
+        // A video that Stream already removed cannot be played either way.
+        Effect.catchIf(
+          ({ cause }) => missingProviderObject(cause),
+          () => Effect.void,
+        ),
+      ),
     { concurrency: 4 },
   )
   return requireSignedURLs ? "signed-urls-required" : "public-playback"

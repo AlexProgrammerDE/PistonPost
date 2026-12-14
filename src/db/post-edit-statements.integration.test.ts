@@ -77,6 +77,7 @@ function save(
       images,
     },
     invalidate,
+    Date.now(),
   )
   const changes = database.$client.transaction(() =>
     statements.map(({ sql, params }) => database.$client.query(sql).run(...params).changes),
@@ -308,6 +309,7 @@ describe("atomic post edits", () => {
             images,
           },
           cacheInvalidationJob("post"),
+          Date.now(),
         ).every(({ params }) => params.length < 20),
       ).toBe(true)
     } finally {

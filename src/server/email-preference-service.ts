@@ -24,23 +24,27 @@ function repositoryQueryError(cause: unknown) {
   })
 }
 
-async function userExists(database: PreferenceDatabase, userId: string) {
+function userExists(database: PreferenceDatabase, userId: string) {
   if ("batch" in database) {
-    return Boolean(
-      await database
+    return Effect.tryPromise({
+      try: () =>
+        database
+          .select({ id: schema.user.id })
+          .from(schema.user)
+          .where(eq(schema.user.id, userId))
+          .get(),
+      catch: repositoryQueryError,
+    }).pipe(Effect.map(Boolean))
+  }
+  return Effect.try({
+    try: () =>
+      database
         .select({ id: schema.user.id })
         .from(schema.user)
         .where(eq(schema.user.id, userId))
         .get(),
-    )
-  }
-  return Boolean(
-    database
-      .select({ id: schema.user.id })
-      .from(schema.user)
-      .where(eq(schema.user.id, userId))
-      .get(),
-  )
+    catch: repositoryQueryError,
+  }).pipe(Effect.map(Boolean))
 }
 
 export const applyUnsubscribeToken = Effect.fn("EmailPreferences.applyUnsubscribeToken")(function* (
@@ -52,10 +56,7 @@ export const applyUnsubscribeToken = Effect.fn("EmailPreferences.applyUnsubscrib
   const claims = yield* Effect.firstSuccessOf(
     verificationKeys.map((secret) => verifyUnsubscribeToken(token, secret)),
   )
-  const recipientExists = yield* Effect.tryPromise({
-    try: () => userExists(database, claims.userId),
-    catch: repositoryQueryError,
-  })
+  const recipientExists = yield* userExists(database, claims.userId)
   if (!recipientExists) return claims.preference
 
   const repository = createUserSettingsRepository(database)

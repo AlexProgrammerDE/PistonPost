@@ -460,10 +460,12 @@ const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
   const vapidPrivateKey = yield* Effect.cached(
     readSecret(env.VAPID_PRIVATE_KEY, "VAPID_PRIVATE_KEY"),
   )
-  const unsubscribeSecret = Effect.tryPromise({
-    try: () => readUnsubscribeKeyring(env.EMAIL_UNSUBSCRIBE_SECRET),
-    catch: (cause) => OperationError.make({ operation: "queue.unsubscribe-secret", cause }),
-  }).pipe(Effect.map((keyring) => keyring.current))
+  const unsubscribeSecret = readUnsubscribeKeyring(env.EMAIL_UNSUBSCRIBE_SECRET).pipe(
+    Effect.mapBoth({
+      onFailure: (cause) => OperationError.make({ operation: "queue.unsubscribe-secret", cause }),
+      onSuccess: (keyring) => keyring.current,
+    }),
+  )
   yield* Effect.forEach(
     batch.messages,
     (message) => {

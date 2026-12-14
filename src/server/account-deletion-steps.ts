@@ -32,19 +32,18 @@ export const startAccountDeletion = Effect.fn("AccountDeletion.start")(function*
   const id = `account-delete-${params.userId}`
   // get() throws for an unknown instance, so create directly and treat a duplicate ID as an
   // earlier deletion request for the same account.
-  const created = yield* bindingOperation("account-deletion.create", async () => {
-    try {
-      await workflow.create({ id, params })
-      return true
-    } catch (error) {
-      if (!(error instanceof Error) || !/already.?exists/iu.test(error.message)) throw error
-      return false
-    }
-  })
-  if (created) return id
-  const { status } = yield* bindingOperation("account-deletion.status", async () =>
-    (await workflow.get(id)).status(),
+  const created = yield* bindingOperation("account-deletion.create", () =>
+    workflow.create({ id, params }),
+  ).pipe(
+    Effect.as(true),
+    Effect.catchIf(
+      ({ cause }) => cause instanceof Error && /already.?exists/iu.test(cause.message),
+      () => Effect.succeed(false),
+    ),
   )
+  if (created) return id
+  const instance = yield* bindingOperation("account-deletion.status", () => workflow.get(id))
+  const { status } = yield* bindingOperation("account-deletion.status", () => instance.status())
   if (status !== "errored" && status !== "terminated") return id
   const retryId = `${id}-${yield* randomUuid}`
   yield* bindingOperation("account-deletion.create", () => workflow.create({ id: retryId, params }))

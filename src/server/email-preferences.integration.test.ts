@@ -67,24 +67,33 @@ describe("email unsubscribe preferences", () => {
   })
 })
 
+function parse(contentType: string, body: string) {
+  return Effect.runPromise(
+    parseOneClickUnsubscribeRequest(
+      new Request("https://post.pistonmaster.net/email/unsubscribe?token=signed", {
+        method: "POST",
+        headers: { "Content-Type": contentType },
+        body,
+      }),
+    ),
+  )
+}
+
 describe("one-click unsubscribe request", () => {
   it("accepts only the RFC 8058 form field and the exact signed URL", async () => {
-    const valid = await parseOneClickUnsubscribeRequest(
-      new Request("https://post.pistonmaster.net/email/unsubscribe?token=signed", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: "List-Unsubscribe=One-Click",
-      }),
-    )
-    const invalid = await parseOneClickUnsubscribeRequest(
-      new Request("https://post.pistonmaster.net/email/unsubscribe?token=signed", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: "List-Unsubscribe=One-Click&return=/settings",
-      }),
-    )
-
-    expect(valid).toEqual({ kind: "valid", token: "signed" })
-    expect(invalid).toEqual({ kind: "invalid", status: 400 })
+    expect(await parse("application/x-www-form-urlencoded", "List-Unsubscribe=One-Click")).toEqual({
+      kind: "valid",
+      token: "signed",
+    })
+    expect(
+      await parse(
+        "application/x-www-form-urlencoded",
+        "List-Unsubscribe=One-Click&return=/settings",
+      ),
+    ).toEqual({ kind: "invalid", status: 400 })
+    expect(await parse("multipart/form-data; boundary=missing", "not multipart")).toEqual({
+      kind: "invalid",
+      status: 400,
+    })
   })
 })

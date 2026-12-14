@@ -9,7 +9,7 @@ export type OwnedMediaForDeletion = {
 export type AccountMediaPurgeServices = {
   deleteR2: (key: string) => Promise<void>
   deleteStream: (uid: string) => Promise<void>
-  deleteRecord: (id: string) => Promise<void>
+  deleteRecord: (id: string) => PromiseLike<unknown>
 }
 
 export class AccountMediaPurgeError extends Schema.TaggedError<
@@ -68,7 +68,7 @@ export function accountMediaPurgeLayer(services: AccountMediaPurgeServices) {
       Effect.tryPromise({
         try: () => services.deleteRecord(assetId),
         catch: () => AccountMediaPurgeError.make({ assetId, operation: "database" }),
-      }).pipe(Effect.uninterruptible),
+      }).pipe(Effect.asVoid, Effect.uninterruptible),
   })
 }
 
