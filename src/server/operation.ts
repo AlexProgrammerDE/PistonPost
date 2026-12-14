@@ -8,7 +8,7 @@ export class OperationError extends Schema.TaggedError<
 /** An executing binding operation must settle before its owner can finish. */
 export function bindingOperation<A>(operation: string, task: () => A | PromiseLike<A>) {
   return Effect.tryPromise({
-    try: async () => task(),
+    try: () => Promise.resolve(task()),
     catch: (cause) => OperationError.make({ operation, cause }),
   }).pipe(Effect.uninterruptible)
 }

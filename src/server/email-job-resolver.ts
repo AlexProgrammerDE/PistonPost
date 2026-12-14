@@ -54,7 +54,7 @@ function queryFailure() {
 }
 
 function promiseQuery<T>(query: () => T | PromiseLike<T>) {
-  return Effect.tryPromise({ try: async () => query(), catch: queryFailure }).pipe(
+  return Effect.tryPromise({ try: () => Promise.resolve(query()), catch: queryFailure }).pipe(
     Effect.uninterruptible,
   )
 }

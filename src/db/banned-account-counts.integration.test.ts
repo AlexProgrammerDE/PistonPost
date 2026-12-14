@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
 import { eq } from "drizzle-orm"
+import { Effect } from "effect"
 
 import { createPost, createUser } from "./factories"
 import { listOwnedUnlistedPostReads } from "./owned-post-read-model"
@@ -111,7 +112,7 @@ async function counts(database: TestDatabase) {
       cursor: null,
       limit: 12,
     }),
-    countPostHearts(database, "public-post"),
+    Effect.runPromise(countPostHearts(database, "public-post")),
     getPublicProfileRead(database, "author"),
   ])
   const feedPost = feed.posts.find((post) => post.id === "public-post")

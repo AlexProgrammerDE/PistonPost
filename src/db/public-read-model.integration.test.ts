@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
 import { eq } from "drizzle-orm"
+import { Effect } from "effect"
 
 import { createPost, createUser } from "./factories"
 import {
@@ -82,11 +83,13 @@ describe("following feed read model", () => {
       ])
       .run()
 
-    const heartPostIds = await listViewerFeedHeartPostIds(database, "viewer", [
-      "public-post",
-      "unlisted-post",
-      "draft-post",
-    ])
+    const heartPostIds = await Effect.runPromise(
+      listViewerFeedHeartPostIds(database, "viewer", [
+        "public-post",
+        "unlisted-post",
+        "draft-post",
+      ]),
+    )
 
     expect(heartPostIds).toEqual(["public-post"])
   })

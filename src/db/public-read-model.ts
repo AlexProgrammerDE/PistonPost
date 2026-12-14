@@ -1,9 +1,10 @@
 import { and, asc, count, countDistinct, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
-import { Number } from "effect"
+import { Effect, Number } from "effect"
 
 import type { PublicPostCursor } from "@/domain/model"
 import { isSearchIndexingTrusted, searchIndexingTrustCondition } from "@/lib/search-indexing"
+import { bindingOperation } from "@/server/operation"
 
 import { notBannedAccount } from "./account-ban"
 import type * as databaseSchema from "./schema"
@@ -112,42 +113,48 @@ export type PublishedPostTrackingContext = {
   readonly visibility: "public" | "unlisted"
 }
 
-export async function listViewerFeedHeartPostIds(
+export const listViewerFeedHeartPostIds = Effect.fn("listViewerFeedHeartPostIds")(function* (
   database: ReadDatabase,
   viewerId: string,
   postIds: readonly string[],
 ) {
   if (postIds.length === 0) return []
 
-  const hearts = await database
-    .select({ postId: reactions.postId })
-    .from(reactions)
-    .innerJoin(posts, eq(posts.id, reactions.postId))
-    .where(
-      and(
-        eq(reactions.userId, viewerId),
-        inArray(reactions.postId, postIds),
-        eq(posts.status, "published"),
-        // Owners also see hearts on their own unlisted posts, which their profile lists.
-        or(eq(posts.visibility, "public"), eq(posts.authorId, viewerId)),
+  const hearts = yield* bindingOperation("getFeedHeartStates.heartPostIds", () =>
+    database
+      .select({ postId: reactions.postId })
+      .from(reactions)
+      .innerJoin(posts, eq(posts.id, reactions.postId))
+      .where(
+        and(
+          eq(reactions.userId, viewerId),
+          inArray(reactions.postId, postIds),
+          eq(posts.status, "published"),
+          // Owners also see hearts on their own unlisted posts, which their profile lists.
+          or(eq(posts.visibility, "public"), eq(posts.authorId, viewerId)),
+        ),
       ),
-    )
-
+  )
   return hearts.map((heart) => heart.postId)
-}
+})
 
 /**
  * Counts the hearts on a post. Hearts from banned accounts do not count while the ban applies,
  * matching comment and follower counts.
  */
-export async function countPostHearts(database: ReadDatabase, postId: string) {
-  const aggregate = await database
-    .select({ value: count() })
-    .from(reactions)
-    .where(and(eq(reactions.postId, postId), notBannedAccount(reactions.userId)))
-    .get()
+export const countPostHearts = Effect.fn("countPostHearts")(function* (
+  database: ReadDatabase,
+  postId: string,
+) {
+  const aggregate = yield* bindingOperation("setHeart.aggregate", () =>
+    database
+      .select({ value: count() })
+      .from(reactions)
+      .where(and(eq(reactions.postId, postId), notBannedAccount(reactions.userId)))
+      .get(),
+  )
   return aggregate?.value ?? 0
-}
+})
 
 type BasePostRow = {
   readonly id: string

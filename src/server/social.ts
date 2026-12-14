@@ -207,8 +207,10 @@ export const getFeedHeartStates = createServerFn({ method: "GET" })
         if (!viewer) return { heartPostIds: [] }
 
         const database = createD1Database(context.env.DB)
-        const heartPostIds = yield* bindingOperation("getFeedHeartStates.heartPostIds", () =>
-          listViewerFeedHeartPostIds(database, viewer.user.id, data.postIds),
+        const heartPostIds = yield* listViewerFeedHeartPostIds(
+          database,
+          viewer.user.id,
+          data.postIds,
         )
 
         return { heartPostIds }
@@ -271,9 +273,7 @@ export const setHeart = createServerFn({ method: "POST" })
                 ),
             )
           }
-          const heartCount = yield* bindingOperation("setHeart.aggregate", () =>
-            countPostHearts(database, post.id),
-          )
+          const heartCount = yield* countPostHearts(database, post.id)
           return { heartCount }
         }).pipe(Effect.uninterruptible)
       }),
