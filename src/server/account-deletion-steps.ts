@@ -155,13 +155,12 @@ export const scheduleAccountCachePurge = Effect.fn("AccountDeletion.scheduleCach
   input: AccountDeletionParams,
 ) {
   const store = yield* AccountDeletionStore
-  yield* store.scheduleCachePurge(
-    cacheInvalidationTagsJob(
-      `account:${input.userId}`,
-      [ownerCacheTag(input.userId), FEED_CACHE_TAG, SITEMAP_CACHE_TAG],
-      `cache.invalidate:account:${input.userId}`,
-    ),
+  const job = yield* cacheInvalidationTagsJob(
+    `account:${input.userId}`,
+    [ownerCacheTag(input.userId), FEED_CACHE_TAG, SITEMAP_CACHE_TAG],
+    `cache.invalidate:account:${input.userId}`,
   )
+  yield* store.scheduleCachePurge(job)
   return { scheduled: input.mediaIds.length }
 })
 

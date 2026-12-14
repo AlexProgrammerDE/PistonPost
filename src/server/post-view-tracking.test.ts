@@ -39,7 +39,7 @@ function setup(
       },
       incrementViewCount(postId: string) {
         incrementedPostIds.push(postId)
-        return Promise.resolve(incrementedPostIds.length)
+        return Effect.succeed(incrementedPostIds.length)
       },
       limiter: {
         limit({ key }: RateLimitOptions) {

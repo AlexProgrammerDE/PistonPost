@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
+import { Effect } from "effect"
+
 import { createPost, createUser } from "./factories"
 import { incrementPostViewCount } from "./post-view-repository"
 import { posts, postViewCounts, user } from "./schema"
@@ -23,7 +25,9 @@ describe("post view repository", () => {
       .run()
 
     await Promise.all(
-      Array.from({ length: 10 }, () => incrementPostViewCount(database, "viewed-post")),
+      Array.from({ length: 10 }, () =>
+        Effect.runPromise(incrementPostViewCount(database, "viewed-post")),
+      ),
     )
     expect(database.select().from(postViewCounts).get()).toEqual({
       postId: "viewed-post",

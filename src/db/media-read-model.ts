@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
+import { Effect, Schema } from "effect"
 
 import { bannedAccount } from "./account-ban"
 import type * as databaseSchema from "./schema"
@@ -7,11 +8,15 @@ import { mediaAssets, postMedia, posts, profiles } from "./schema"
 
 type ReadDatabase = BaseSQLiteDatabase<"sync" | "async", unknown, typeof databaseSchema>
 
-export function ownedMediaStatusQuery(
+const encodeMediaIds = Schema.encodeEffect(Schema.String.pipe(Schema.Array, Schema.fromJsonString))
+
+/** Builds the status read for the owner's media. The caller runs the returned query. */
+export const ownedMediaStatusQuery = Effect.fn("MediaRead.ownedStatusQuery")(function* (
   database: ReadDatabase,
   ownerId: string,
   mediaIds: readonly string[],
 ) {
+  const mediaIdsJson = yield* encodeMediaIds(mediaIds).pipe(Effect.orDie)
   return database
     .select({ id: mediaAssets.id, status: mediaAssets.status })
     .from(mediaAssets)
@@ -19,10 +24,10 @@ export function ownedMediaStatusQuery(
       and(
         eq(mediaAssets.ownerId, ownerId),
         // One JSON parameter keeps large galleries within D1's bound-parameter limit.
-        inArray(mediaAssets.id, sql`(select value from json_each(${JSON.stringify(mediaIds)}))`),
+        inArray(mediaAssets.id, sql`(select value from json_each(${mediaIdsJson}))`),
       ),
     )
-}
+})
 
 /** Reads a ready image with the post or profile that decides who may load it. */
 export function imageDeliveryQuery(database: ReadDatabase, mediaId: string) {

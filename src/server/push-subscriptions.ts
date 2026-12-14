@@ -43,9 +43,7 @@ const activeSubscriptionCount = Effect.fn("activeSubscriptionCount")(function* (
   database: D1DatabaseClient,
   userId: string,
 ) {
-  return (yield* bindingOperation("activeSubscriptionCount.operation", () =>
-    listActivePushSubscriptionIds(database, userId),
-  )).length
+  return (yield* listActivePushSubscriptionIds(database, userId)).length
 })
 
 const saveSubscription = Effect.fn("saveSubscription")(function* (

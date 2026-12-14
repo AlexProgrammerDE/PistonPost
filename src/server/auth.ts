@@ -192,9 +192,7 @@ const enqueueSecurityNotificationEffect = Effect.fn("Auth.enqueueSecurityNotific
 ) {
   const database = createD1Database(context.env.DB)
   const auditEventId = yield* randomUuid
-  const subscriptions = yield* bindingOperation("auth.security-subscriptions", () =>
-    listActivePushSubscriptionIds(database, userId),
-  )
+  const subscriptions = yield* listActivePushSubscriptionIds(database, userId)
   // An email change warns the previous address too, because the new address may be an attacker's.
   const warnedEmail = action === EMAIL_CHANGE_AUDIT_ACTION ? previousEmail : undefined
   const jobs: (ReturnType<typeof securityEmailJob> | PushDeliveryJob)[] = [

@@ -143,10 +143,12 @@ describe("media cleanup that found its media in use", () => {
     if (claim._tag !== "Claimed") throw new Error("The cleanup was not claimed.")
     await Effect.runPromise(settleMediaCleanupInUse(db, job.idempotencyKey, claim.attempt))
 
-    const statements = postDeleteStatements(
-      { id: "post", version: 1, actorId: "test-user", mediaIds: [mediaId], audit: null },
-      cacheInvalidationJob("post"),
-      Date.now(),
+    const statements = Effect.runSync(
+      postDeleteStatements(
+        { id: "post", version: 1, actorId: "test-user", mediaIds: [mediaId], audit: null },
+        Effect.runSync(cacheInvalidationJob("post")),
+        Date.now(),
+      ),
     )
     db.$client.transaction(() => {
       for (const { sql, params } of statements) db.$client.query(sql).run(...params)

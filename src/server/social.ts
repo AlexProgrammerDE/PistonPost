@@ -350,9 +350,7 @@ export const createComment = createServerFn({ method: "POST" })
         )[] = []
         if (parent && parent.authorId !== session.user.id) {
           jobs.push(replyEmailJob(parent.authorId, id))
-          const subscriptions = yield* bindingOperation("createComment.subscriptions", () =>
-            listActivePushSubscriptionIds(database, parent.authorId),
-          )
+          const subscriptions = yield* listActivePushSubscriptionIds(database, parent.authorId)
           jobs.push(
             ...subscriptions.map(({ subscriptionId }) =>
               replyPushJob({ recipientUserId: parent.authorId, subscriptionId }, id),
@@ -361,9 +359,7 @@ export const createComment = createServerFn({ method: "POST" })
         }
         if (post.authorId !== session.user.id && (!parent || parent.authorId !== post.authorId)) {
           jobs.push(commentEmailJob(post.authorId, id))
-          const subscriptions = yield* bindingOperation("createComment.subscriptions", () =>
-            listActivePushSubscriptionIds(database, post.authorId),
-          )
+          const subscriptions = yield* listActivePushSubscriptionIds(database, post.authorId)
           jobs.push(
             ...subscriptions.map(({ subscriptionId }) =>
               commentPushJob({ recipientUserId: post.authorId, subscriptionId }, id),

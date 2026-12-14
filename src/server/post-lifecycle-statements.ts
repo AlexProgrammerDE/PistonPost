@@ -1,6 +1,15 @@
+import { Effect, Schema } from "effect"
+
 import { mediaCleanupJob, type InternalJob } from "@/server/jobs"
 
 export type Statement = { sql: string; params: (string | number | null)[] }
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
+
+/** Encodes a JSON statement parameter. Statement values are plain data, so a failure is a defect. */
+export function jsonParam(value: unknown) {
+  return encodeJson(value).pipe(Effect.orDie)
+}
 
 type AuditEvent = {
   id: string
@@ -19,12 +28,19 @@ function claimInvalidation(postCondition: string) {
 }
 
 function invalidationParams(invalidate: InternalJob, now: number) {
-  return [invalidate.idempotencyKey, invalidate.type, JSON.stringify(invalidate), now, now]
+  return jsonParam(invalidate).pipe(
+    Effect.map((payload) => [invalidate.idempotencyKey, invalidate.type, payload, now, now]),
+  )
 }
 
 /** Writes an audit event only when the guarded change claimed its outbox row. */
-export function guardedAuditStatement(event: AuditEvent, guardId: string, now: number): Statement {
-  return {
+export const guardedAuditStatement = Effect.fn("guardedAuditStatement")(function* (
+  event: AuditEvent,
+  guardId: string,
+  now: number,
+) {
+  const metadata = yield* jsonParam(event.metadata)
+  const statement: Statement = {
     sql: `insert into audit_events (id, actor_id, action, entity_type, entity_id, metadata, created_at)
       select ?, ?, ?, ?, ?, ?, ? where ${outboxGuard}`,
     params: [
@@ -33,12 +49,13 @@ export function guardedAuditStatement(event: AuditEvent, guardId: string, now: n
       event.action,
       event.entityType,
       event.entityId,
-      JSON.stringify(event.metadata),
+      metadata,
       now,
       guardId,
     ],
   }
-}
+  return statement
+})
 
 type PostPublish = { id: string; version: number; authorId: string }
 
@@ -47,12 +64,13 @@ type PostPublish = { id: string; version: number; authorId: string }
  * The status change runs in the same batch and depends on that claim.
  * The last statement is the status change.
  */
-export function postPublishStatements(
+export const postPublishStatements = Effect.fn("postPublishStatements")(function* (
   input: PostPublish,
   invalidate: InternalJob,
   now: number,
-): Statement[] {
-  return [
+) {
+  const claimParams = yield* invalidationParams(invalidate, now)
+  const statements: Statement[] = [
     {
       // Every attached file must still be ready and must not have a cleanup queued, which a
       // cancelled upload can get after the check before this batch.
@@ -64,7 +82,7 @@ export function postPublishStatements(
               or exists (select 1 from outbox where id = 'media.cleanup:' || m.id))
           )`,
       ),
-      params: [...invalidationParams(invalidate, now), input.id, input.authorId, input.version],
+      params: [...claimParams, input.id, input.authorId, input.version],
     },
     {
       sql: `update posts set status = 'published', published_at = ?, updated_at = ?, version = version + 1
@@ -72,7 +90,8 @@ export function postPublishStatements(
       params: [now, now, input.id, input.version, invalidate.idempotencyKey],
     },
   ]
-}
+  return statements
+})
 
 type PostDelete = {
   id: string
@@ -88,25 +107,29 @@ type PostDelete = {
  * expected version of a post that the actor may delete. The last statement is the
  * status change.
  */
-export function postDeleteStatements(
+export const postDeleteStatements = Effect.fn("postDeleteStatements")(function* (
   input: PostDelete,
   invalidate: InternalJob,
   now: number,
-): Statement[] {
+) {
   const guardId = invalidate.idempotencyKey
-  return [
+  const claimParams = yield* invalidationParams(invalidate, now)
+  const cleanupJobs = yield* Effect.forEach(
+    input.mediaIds,
+    (mediaId) => {
+      const job = mediaCleanupJob(mediaId)
+      return jsonParam(job).pipe(Effect.map((payload) => ({ job, payload })))
+    },
+    { concurrency: 1 },
+  )
+  const audit = input.audit ? yield* guardedAuditStatement(input.audit, guardId, now) : null
+  const statements: Statement[] = [
     {
       sql: claimInvalidation(
         `p.id = ? and p.version = ? and p.status != 'deleted'
           and (p.author_id = ? or exists (select 1 from user where id = ? and role = 'admin'))`,
       ),
-      params: [
-        ...invalidationParams(invalidate, now),
-        input.id,
-        input.version,
-        input.actorId,
-        input.actorId,
-      ],
+      params: [...claimParams, input.id, input.version, input.actorId, input.actorId],
     },
     {
       sql: `delete from comments where post_id = ? and ${outboxGuard}`,
@@ -120,20 +143,18 @@ export function postDeleteStatements(
       sql: `delete from post_tags where post_id = ? and ${outboxGuard}`,
       params: [input.id, guardId],
     },
-    ...input.mediaIds.map((mediaId) => {
-      const job = mediaCleanupJob(mediaId)
-      return {
-        sql: `insert into outbox (id, kind, payload, attempts, available_at, created_at)
+    ...cleanupJobs.map(({ job, payload }) => ({
+      sql: `insert into outbox (id, kind, payload, attempts, available_at, created_at)
           select ?, ?, ?, 0, ?, ? where ${outboxGuard}
           on conflict(id) do nothing`,
-        params: [job.idempotencyKey, job.type, JSON.stringify(job), now, now, guardId],
-      }
-    }),
-    ...(input.audit ? [guardedAuditStatement(input.audit, guardId, now)] : []),
+      params: [job.idempotencyKey, job.type, payload, now, now, guardId],
+    })),
+    ...(audit ? [audit] : []),
     {
       sql: `update posts set status = 'deleted', deleted_at = ?, updated_at = ?, version = version + 1
         where id = ? and version = ? and status != 'deleted' and ${outboxGuard}`,
       params: [now, now, input.id, input.version, guardId],
     },
   ]
-}
+  return statements
+})

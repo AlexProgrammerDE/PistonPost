@@ -1,9 +1,10 @@
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
-import { Number } from "effect"
+import { Effect, Number } from "effect"
 
 import type { PublicPostCursor } from "@/domain/model"
 import { isSearchIndexingTrusted } from "@/lib/search-indexing"
+import { bindingOperation } from "@/server/operation"
 
 import { notBannedAccount } from "./account-ban"
 import type { PublicFeedPage, PublicPostRead } from "./public-read-model"
@@ -39,10 +40,10 @@ export type OwnedUnlistedPostsInput = {
  * Hydration matches `hydratePublicPosts` in `public-read-model.ts`, which is not exported. Keep the
  * two in step until that helper can be shared.
  */
-export async function listOwnedUnlistedPostReads(
+export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(function* (
   database: ReadDatabase,
   input: OwnedUnlistedPostsInput,
-): Promise<PublicFeedPage> {
+) {
   const limit = Number.clamp(input.limit, { minimum: 1, maximum: 30 })
   const cursorFilter = input.cursor
     ? or(
@@ -51,88 +52,104 @@ export async function listOwnedUnlistedPostReads(
       )
     : undefined
 
-  const rows = await database
-    .select({
-      id: posts.id,
-      type: posts.type,
-      title: posts.title,
-      textContent: posts.textContent,
-      visibility: posts.visibility,
-      publishedAt: posts.publishedAt,
-      updatedAt: posts.updatedAt,
-      authorId: posts.authorId,
-      authorUsername: profiles.username,
-      authorNormalizedUsername: profiles.normalizedUsername,
-      authorName: user.name,
-      authorImage: user.image,
-      authorCreatedAt: user.createdAt,
-      authorEmailVerified: user.emailVerified,
-      authorRole: user.role,
-      viewCount: sql<number>`coalesce(${postViewCounts.viewCount}, 0)`,
-    })
-    .from(posts)
-    .innerJoin(user, eq(user.id, posts.authorId))
-    .innerJoin(profiles, eq(profiles.userId, posts.authorId))
-    .leftJoin(postViewCounts, eq(postViewCounts.postId, posts.id))
-    .where(
-      and(
-        eq(posts.authorId, input.ownerId),
-        eq(profiles.normalizedUsername, input.username),
-        eq(posts.status, "published"),
-        eq(posts.visibility, "unlisted"),
-        cursorFilter,
-      ),
-    )
-    .orderBy(desc(posts.publishedAt), desc(posts.id))
-    .limit(limit + 1)
+  const rows = yield* bindingOperation("owned-post-read.posts", () =>
+    database
+      .select({
+        id: posts.id,
+        type: posts.type,
+        title: posts.title,
+        textContent: posts.textContent,
+        visibility: posts.visibility,
+        publishedAt: posts.publishedAt,
+        updatedAt: posts.updatedAt,
+        authorId: posts.authorId,
+        authorUsername: profiles.username,
+        authorNormalizedUsername: profiles.normalizedUsername,
+        authorName: user.name,
+        authorImage: user.image,
+        authorCreatedAt: user.createdAt,
+        authorEmailVerified: user.emailVerified,
+        authorRole: user.role,
+        viewCount: sql<number>`coalesce(${postViewCounts.viewCount}, 0)`,
+      })
+      .from(posts)
+      .innerJoin(user, eq(user.id, posts.authorId))
+      .innerJoin(profiles, eq(profiles.userId, posts.authorId))
+      .leftJoin(postViewCounts, eq(postViewCounts.postId, posts.id))
+      .where(
+        and(
+          eq(posts.authorId, input.ownerId),
+          eq(profiles.normalizedUsername, input.username),
+          eq(posts.status, "published"),
+          eq(posts.visibility, "unlisted"),
+          cursorFilter,
+        ),
+      )
+      .orderBy(desc(posts.publishedAt), desc(posts.id))
+      .limit(limit + 1),
+  )
 
   const pageRows = rows
     .slice(0, limit)
     .filter((row): row is typeof row & { publishedAt: Date } => row.publishedAt !== null)
   const postIds = pageRows.map((row) => row.id)
-  if (postIds.length === 0) return { posts: [], nextCursor: null }
+  if (postIds.length === 0) {
+    const empty: PublicFeedPage = { posts: [], nextCursor: null }
+    return empty
+  }
 
-  const [mediaRows, tagRows, reactionRows, commentRows] = await Promise.all([
-    database
-      .select({
-        postId: postMedia.postId,
-        id: mediaAssets.id,
-        kind: mediaAssets.kind,
-        width: mediaAssets.width,
-        height: mediaAssets.height,
-        duration: mediaAssets.duration,
-        altText: mediaAssets.altText,
-        placeholderColor: sql<
-          string | null
-        >`json_extract(${mediaAssets.providerMetadata}, '$.placeholderColor')`,
-      })
-      .from(postMedia)
-      .innerJoin(mediaAssets, eq(mediaAssets.id, postMedia.mediaId))
-      .where(and(inArray(postMedia.postId, postIds), eq(mediaAssets.status, "ready")))
-      .orderBy(postMedia.ordinal),
-    database
-      .select({ postId: postTags.postId, slug: tags.normalizedName, name: tags.displayName })
-      .from(postTags)
-      .innerJoin(tags, eq(tags.id, postTags.tagId))
-      .where(inArray(postTags.postId, postIds))
-      .orderBy(postTags.ordinal),
-    database
-      .select({ postId: reactions.postId, count: sql<number>`count(*)` })
-      .from(reactions)
-      .where(and(inArray(reactions.postId, postIds), notBannedAccount(reactions.userId)))
-      .groupBy(reactions.postId),
-    database
-      .select({ postId: comments.postId, count: sql<number>`count(*)` })
-      .from(comments)
-      .where(
-        and(
-          inArray(comments.postId, postIds),
-          eq(comments.status, "published"),
-          notBannedAccount(comments.authorId),
-        ),
-      )
-      .groupBy(comments.postId),
-  ])
+  const [mediaRows, tagRows, reactionRows, commentRows] = yield* Effect.all(
+    [
+      bindingOperation("owned-post-read.media", () =>
+        database
+          .select({
+            postId: postMedia.postId,
+            id: mediaAssets.id,
+            kind: mediaAssets.kind,
+            width: mediaAssets.width,
+            height: mediaAssets.height,
+            duration: mediaAssets.duration,
+            altText: mediaAssets.altText,
+            placeholderColor: sql<
+              string | null
+            >`json_extract(${mediaAssets.providerMetadata}, '$.placeholderColor')`,
+          })
+          .from(postMedia)
+          .innerJoin(mediaAssets, eq(mediaAssets.id, postMedia.mediaId))
+          .where(and(inArray(postMedia.postId, postIds), eq(mediaAssets.status, "ready")))
+          .orderBy(postMedia.ordinal),
+      ),
+      bindingOperation("owned-post-read.tags", () =>
+        database
+          .select({ postId: postTags.postId, slug: tags.normalizedName, name: tags.displayName })
+          .from(postTags)
+          .innerJoin(tags, eq(tags.id, postTags.tagId))
+          .where(inArray(postTags.postId, postIds))
+          .orderBy(postTags.ordinal),
+      ),
+      bindingOperation("owned-post-read.hearts", () =>
+        database
+          .select({ postId: reactions.postId, count: sql<number>`count(*)` })
+          .from(reactions)
+          .where(and(inArray(reactions.postId, postIds), notBannedAccount(reactions.userId)))
+          .groupBy(reactions.postId),
+      ),
+      bindingOperation("owned-post-read.comments", () =>
+        database
+          .select({ postId: comments.postId, count: sql<number>`count(*)` })
+          .from(comments)
+          .where(
+            and(
+              inArray(comments.postId, postIds),
+              eq(comments.status, "published"),
+              notBannedAccount(comments.authorId),
+            ),
+          )
+          .groupBy(comments.postId),
+      ),
+    ],
+    { concurrency: "unbounded" },
+  )
 
   const reads = pageRows.map<PublicPostRead>((row) => ({
     id: row.id,
@@ -162,8 +179,9 @@ export async function listOwnedUnlistedPostReads(
   }))
 
   const last = reads.at(-1)
-  return {
+  const page: PublicFeedPage = {
     posts: reads,
     nextCursor: rows.length > limit && last ? { publishedAt: last.publishedAt, id: last.id } : null,
   }
-}
+  return page
+})

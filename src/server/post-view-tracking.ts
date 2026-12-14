@@ -16,7 +16,7 @@ type PostViewTrackingDependencies = {
   readonly findPublishedPost: (
     postId: string,
   ) => Effect.Effect<TrackablePost | null, OperationError>
-  readonly incrementViewCount: (postId: string) => Promise<number | null>
+  readonly incrementViewCount: (postId: string) => Effect.Effect<number | null, OperationError>
   readonly limiter: Pick<RateLimit, "limit">
 }
 
@@ -97,10 +97,10 @@ export const recordPostView = Effect.fn("PostView.record")(
     if (!post) return null
 
     const viewCount = viewRateLimit.success
-      ? yield* Effect.tryPromise({
-          try: () => dependencies.incrementViewCount(post.id),
-          catch: (cause) => trackingError("increment", cause),
-        }).pipe(Effect.orElseSucceed(() => null))
+      ? yield* dependencies.incrementViewCount(post.id).pipe(
+          Effect.mapError((cause) => trackingError("increment", cause)),
+          Effect.orElseSucceed(() => null),
+        )
       : null
     if (viewCount !== null) {
       yield* writeAnalyticsEvent(dependencies, post, "post.impression", input.surface)

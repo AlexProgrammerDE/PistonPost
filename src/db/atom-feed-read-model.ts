@@ -1,7 +1,9 @@
 import { and, desc, eq } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
+import { Effect } from "effect"
 
 import { searchIndexingTrustCondition } from "@/lib/search-indexing"
+import { bindingOperation } from "@/server/operation"
 
 import { notBannedAccount } from "./account-ban"
 import type * as databaseSchema from "./schema"
@@ -25,34 +27,36 @@ export type PublicAtomFeedRecord = {
   }
 }
 
-export async function listPublicAtomFeedRecords(
+export const listPublicAtomFeedRecords = Effect.fn("AtomFeed.records")(function* (
   database: ReadDatabase,
-): Promise<readonly PublicAtomFeedRecord[]> {
-  const rows = await database
-    .select({
-      id: posts.id,
-      type: posts.type,
-      title: posts.title,
-      textContent: posts.textContent,
-      publishedAt: posts.publishedAt,
-      updatedAt: posts.updatedAt,
-      authorName: user.name,
-      authorUsername: profiles.username,
-      authorNormalizedUsername: profiles.normalizedUsername,
-    })
-    .from(posts)
-    .innerJoin(user, eq(user.id, posts.authorId))
-    .innerJoin(profiles, eq(profiles.userId, posts.authorId))
-    .where(
-      and(
-        eq(posts.status, "published"),
-        eq(posts.visibility, "public"),
-        searchIndexingTrustCondition(),
-        notBannedAccount(posts.authorId),
-      ),
-    )
-    .orderBy(desc(posts.publishedAt), desc(posts.id))
-    .limit(ATOM_FEED_ITEM_LIMIT)
+) {
+  const rows = yield* bindingOperation("atom-feed.records", () =>
+    database
+      .select({
+        id: posts.id,
+        type: posts.type,
+        title: posts.title,
+        textContent: posts.textContent,
+        publishedAt: posts.publishedAt,
+        updatedAt: posts.updatedAt,
+        authorName: user.name,
+        authorUsername: profiles.username,
+        authorNormalizedUsername: profiles.normalizedUsername,
+      })
+      .from(posts)
+      .innerJoin(user, eq(user.id, posts.authorId))
+      .innerJoin(profiles, eq(profiles.userId, posts.authorId))
+      .where(
+        and(
+          eq(posts.status, "published"),
+          eq(posts.visibility, "public"),
+          searchIndexingTrustCondition(),
+          notBannedAccount(posts.authorId),
+        ),
+      )
+      .orderBy(desc(posts.publishedAt), desc(posts.id))
+      .limit(ATOM_FEED_ITEM_LIMIT),
+  )
 
   return rows.flatMap((row): readonly PublicAtomFeedRecord[] =>
     row.publishedAt
@@ -73,4 +77,4 @@ export async function listPublicAtomFeedRecords(
         ]
       : [],
   )
-}
+})

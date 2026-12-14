@@ -1,4 +1,6 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+
+import { randomUuid } from "@/lib/server-uuid"
 
 import { FEED_CACHE_TAG, isCacheTag, postCacheTag, SITEMAP_CACHE_TAG } from "./cache-tags"
 
@@ -51,20 +53,24 @@ export function videoAccessJob(
   }
 }
 
-export function cacheInvalidationTagsJob(
+/** Without an idempotency key, each call creates a new job. Invalid tags are a defect. */
+export const cacheInvalidationTagsJob = Effect.fn("cacheInvalidationTagsJob")(function* (
   scope: string,
   tags: readonly string[],
-  idempotencyKey = `cache.invalidate:${scope}:${crypto.randomUUID()}`,
-): InternalJob {
-  // oxlint-disable-next-line effecttsgo/schema-sync -- synchronous job builders validate tag limits and throw on bad input.
-  return Schema.decodeSync(cacheInvalidationJobSchema, { errors: "all" })({
+  idempotencyKey?: string,
+) {
+  const key = idempotencyKey ?? `cache.invalidate:${scope}:${yield* randomUuid}`
+  const job: InternalJob = yield* Schema.decodeEffect(cacheInvalidationJobSchema, {
+    errors: "all",
+  })({
     type: "cache.invalidate",
-    idempotencyKey,
+    idempotencyKey: key,
     tags: [...new Set(tags)],
-  })
-}
+  }).pipe(Effect.orDie)
+  return job
+})
 
-export function cacheInvalidationJob(postId: string): InternalJob {
+export function cacheInvalidationJob(postId: string) {
   return cacheInvalidationTagsJob(`post:${postId}`, [
     postCacheTag(postId),
     FEED_CACHE_TAG,

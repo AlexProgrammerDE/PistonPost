@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
+import { Effect } from "effect"
+
 import { createPost, createUser } from "./factories"
 import { listOwnedUnlistedPostReads } from "./owned-post-read-model"
 import { comments, posts, profiles, reactions, user } from "./schema"
@@ -104,12 +106,14 @@ describe("owned unlisted posts read model", () => {
       .values({ id: "comment", postId: "unlisted-b", authorId: "other", content: "Nice" })
       .run()
 
-    const page = await listOwnedUnlistedPostReads(database, {
-      ownerId: "owner",
-      username: "owner",
-      cursor: null,
-      limit: 12,
-    })
+    const page = await Effect.runPromise(
+      listOwnedUnlistedPostReads(database, {
+        ownerId: "owner",
+        username: "owner",
+        cursor: null,
+        limit: 12,
+      }),
+    )
 
     expect(page.posts.map((post) => post.id)).toEqual(["unlisted-c", "unlisted-b", "unlisted-a"])
     expect(page.nextCursor).toBeNull()
@@ -125,32 +129,38 @@ describe("owned unlisted posts read model", () => {
   it("pages with a cursor through posts that share a publish time", async () => {
     const database = seedDatabase()
 
-    const first = await listOwnedUnlistedPostReads(database, {
-      ownerId: "owner",
-      username: "owner",
-      cursor: null,
-      limit: 1,
-    })
+    const first = await Effect.runPromise(
+      listOwnedUnlistedPostReads(database, {
+        ownerId: "owner",
+        username: "owner",
+        cursor: null,
+        limit: 1,
+      }),
+    )
     expect(first.posts.map((post) => post.id)).toEqual(["unlisted-c"])
     expect(first.nextCursor).toEqual({
       publishedAt: new Date("2026-01-03T00:00:00.000Z"),
       id: "unlisted-c",
     })
 
-    const second = await listOwnedUnlistedPostReads(database, {
-      ownerId: "owner",
-      username: "owner",
-      cursor: first.nextCursor,
-      limit: 1,
-    })
+    const second = await Effect.runPromise(
+      listOwnedUnlistedPostReads(database, {
+        ownerId: "owner",
+        username: "owner",
+        cursor: first.nextCursor,
+        limit: 1,
+      }),
+    )
     expect(second.posts.map((post) => post.id)).toEqual(["unlisted-b"])
 
-    const last = await listOwnedUnlistedPostReads(database, {
-      ownerId: "owner",
-      username: "owner",
-      cursor: second.nextCursor,
-      limit: 1,
-    })
+    const last = await Effect.runPromise(
+      listOwnedUnlistedPostReads(database, {
+        ownerId: "owner",
+        username: "owner",
+        cursor: second.nextCursor,
+        limit: 1,
+      }),
+    )
     expect(last.posts.map((post) => post.id)).toEqual(["unlisted-a"])
     expect(last.nextCursor).toBeNull()
   })
@@ -158,18 +168,22 @@ describe("owned unlisted posts read model", () => {
   it("returns nothing when the viewer looks at another user's profile", async () => {
     const database = seedDatabase()
 
-    const onOtherProfile = await listOwnedUnlistedPostReads(database, {
-      ownerId: "owner",
-      username: "other",
-      cursor: null,
-      limit: 12,
-    })
-    const visitorOnOwnerProfile = await listOwnedUnlistedPostReads(database, {
-      ownerId: "other",
-      username: "owner",
-      cursor: null,
-      limit: 12,
-    })
+    const onOtherProfile = await Effect.runPromise(
+      listOwnedUnlistedPostReads(database, {
+        ownerId: "owner",
+        username: "other",
+        cursor: null,
+        limit: 12,
+      }),
+    )
+    const visitorOnOwnerProfile = await Effect.runPromise(
+      listOwnedUnlistedPostReads(database, {
+        ownerId: "other",
+        username: "owner",
+        cursor: null,
+        limit: 12,
+      }),
+    )
 
     expect(onOtherProfile).toEqual({ posts: [], nextCursor: null })
     expect(visitorOnOwnerProfile).toEqual({ posts: [], nextCursor: null })

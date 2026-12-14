@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { Effect } from "effect"
+
 import { cacheInvalidationJob } from "@/server/jobs"
 
 import { createPost, createUser } from "./factories"
@@ -64,20 +66,22 @@ function save(
   version = 1,
   actorId = "test-user",
 ) {
-  const invalidate = cacheInvalidationJob("post")
-  const statements = postEditStatements(
-    {
-      id: "post",
-      version,
-      actorId,
-      title: "Edited gallery",
-      textContent: null,
-      visibility: "unlisted",
-      tags: [{ id: "tag-cats", display: "Cats", normalized: "cats", ordinal: 0 }],
-      images,
-    },
-    invalidate,
-    Date.now(),
+  const invalidate = Effect.runSync(cacheInvalidationJob("post"))
+  const statements = Effect.runSync(
+    postEditStatements(
+      {
+        id: "post",
+        version,
+        actorId,
+        title: "Edited gallery",
+        textContent: null,
+        visibility: "unlisted",
+        tags: [{ id: "tag-cats", display: "Cats", normalized: "cats", ordinal: 0 }],
+        images,
+      },
+      invalidate,
+      Date.now(),
+    ),
   )
   const changes = database.$client.transaction(() =>
     statements.map(({ sql, params }) => database.$client.query(sql).run(...params).changes),
@@ -297,19 +301,21 @@ describe("atomic post edits", () => {
         database.$client.query("select media_id from post_media order by ordinal").all(),
       ).toEqual(images.map(({ id }) => ({ media_id: id })))
       expect(
-        postEditStatements(
-          {
-            id: "post",
-            version: 2,
-            actorId: "test-user",
-            title: "Gallery",
-            textContent: null,
-            visibility: "public",
-            tags: [],
-            images,
-          },
-          cacheInvalidationJob("post"),
-          Date.now(),
+        Effect.runSync(
+          postEditStatements(
+            {
+              id: "post",
+              version: 2,
+              actorId: "test-user",
+              title: "Gallery",
+              textContent: null,
+              visibility: "public",
+              tags: [],
+              images,
+            },
+            Effect.runSync(cacheInvalidationJob("post")),
+            Date.now(),
+          ),
         ).every(({ params }) => params.length < 20),
       ).toBe(true)
     } finally {

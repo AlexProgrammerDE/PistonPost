@@ -136,7 +136,7 @@ const recordAdminAuditEffect = Effect.fn("Auth.recordAdminAudit")(function* (
     : []
   const jobs = changesVisibility
     ? [
-        cacheInvalidationTagsJob(
+        yield* cacheInvalidationTagsJob(
           `account-ban:${audit.targetUserId}`,
           [ownerCacheTag(audit.targetUserId), FEED_CACHE_TAG, SITEMAP_CACHE_TAG],
           `cache.invalidate:account-ban:${audit.targetUserId}:${auditEventId}`,

@@ -73,4 +73,38 @@ describe("account ban rule", () => {
       expect(isBannedUser(state, now)).toBe(state.expected)
     }
   })
+
+  test("without a time, the SQL condition compares against the database clock", () => {
+    const database = createMigratedTestDatabase()
+    close = () => {
+      database.$client.close()
+    }
+    const currentTime = Date.now()
+    const accounts = [
+      { id: "ends-soon", banExpires: new Date(currentTime + 60_000), expected: true },
+      { id: "ended", banExpires: new Date(currentTime - 60_000), expected: false },
+    ]
+    database
+      .insert(user)
+      .values(
+        accounts.map((account) =>
+          createUser({
+            id: account.id,
+            email: `${account.id}@example.com`,
+            banned: true,
+            banExpires: account.banExpires,
+          }),
+        ),
+      )
+      .run()
+
+    for (const account of accounts) {
+      const row = database
+        .select({ banned: bannedAccount(user.id) })
+        .from(user)
+        .where(eq(user.id, account.id))
+        .get()
+      expect(row?.banned).toBe(account.expected)
+    }
+  })
 })

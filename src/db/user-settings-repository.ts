@@ -78,27 +78,29 @@ export function createUserSettingsRepository(database: Database) {
         const change = isEmailPreference(preference)
           ? { id: yield* randomUuid, userId, preference, enabled, source }
           : null
-        yield* Effect.tryPromise({
-          try: async () => {
-            if (isD1Database(database)) {
-              const updatePreference = database
-                .insert(schema.userSettings)
-                .values({ userId, ...values })
-                .onConflictDoUpdate({
-                  target: schema.userSettings.userId,
-                  set: { ...values, updatedAt },
-                })
-              if (!change) {
-                await updatePreference
-                return
-              }
-              await database.batch([
-                updatePreference,
-                database.insert(schema.emailPreferenceChanges).values(change),
-              ])
-              return
-            }
+        if (isD1Database(database)) {
+          const updatePreference = database
+            .insert(schema.userSettings)
+            .values({ userId, ...values })
+            .onConflictDoUpdate({
+              target: schema.userSettings.userId,
+              set: { ...values, updatedAt },
+            })
+          yield* change
+            ? Effect.tryPromise({
+                try: () =>
+                  database.batch([
+                    updatePreference,
+                    database.insert(schema.emailPreferenceChanges).values(change),
+                  ]),
+                catch: repositoryError,
+              })
+            : Effect.tryPromise({ try: () => updatePreference, catch: repositoryError })
+          return
+        }
 
+        yield* Effect.try({
+          try: () => {
             database.transaction((transaction) => {
               transaction
                 .insert(schema.userSettings)

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
 import { eq } from "drizzle-orm"
+import { Effect } from "effect"
 
 import { findReportTargetOwner } from "./content-report-targets"
 import { createPost, createUser } from "./factories"
@@ -71,30 +72,46 @@ describe("content report targets", () => {
   it("finds the owner of visible posts, comments, and profiles", async () => {
     const database = seedDatabase()
 
-    expect(await findReportTargetOwner(database, { type: "post", id: "author-post" })).toEqual({
+    expect(
+      await Effect.runPromise(findReportTargetOwner(database, { type: "post", id: "author-post" })),
+    ).toEqual({
       ownerId: "author",
     })
     expect(
-      await findReportTargetOwner(database, { type: "comment", id: "author-comment" }),
+      await Effect.runPromise(
+        findReportTargetOwner(database, { type: "comment", id: "author-comment" }),
+      ),
     ).toEqual({ ownerId: "author" })
     expect(
-      await findReportTargetOwner(database, { type: "profile", normalizedUsername: "author" }),
+      await Effect.runPromise(
+        findReportTargetOwner(database, { type: "profile", normalizedUsername: "author" }),
+      ),
     ).toEqual({ ownerId: "author" })
-    expect(await findReportTargetOwner(database, { type: "post", id: "draft-post" })).toBeNull()
+    expect(
+      await Effect.runPromise(findReportTargetOwner(database, { type: "post", id: "draft-post" })),
+    ).toBeNull()
   })
 
   it("does not find content hidden by an active ban", async () => {
     const database = seedDatabase()
 
-    expect(await findReportTargetOwner(database, { type: "post", id: "banned-post" })).toBeNull()
     expect(
-      await findReportTargetOwner(database, { type: "comment", id: "banned-comment" }),
+      await Effect.runPromise(findReportTargetOwner(database, { type: "post", id: "banned-post" })),
     ).toBeNull()
     expect(
-      await findReportTargetOwner(database, { type: "comment", id: "comment-on-banned-post" }),
+      await Effect.runPromise(
+        findReportTargetOwner(database, { type: "comment", id: "banned-comment" }),
+      ),
     ).toBeNull()
     expect(
-      await findReportTargetOwner(database, { type: "profile", normalizedUsername: "banned" }),
+      await Effect.runPromise(
+        findReportTargetOwner(database, { type: "comment", id: "comment-on-banned-post" }),
+      ),
+    ).toBeNull()
+    expect(
+      await Effect.runPromise(
+        findReportTargetOwner(database, { type: "profile", normalizedUsername: "banned" }),
+      ),
     ).toBeNull()
 
     database
@@ -103,11 +120,15 @@ describe("content report targets", () => {
       .where(eq(user.id, "banned"))
       .run()
 
-    expect(await findReportTargetOwner(database, { type: "post", id: "banned-post" })).toEqual({
+    expect(
+      await Effect.runPromise(findReportTargetOwner(database, { type: "post", id: "banned-post" })),
+    ).toEqual({
       ownerId: "banned",
     })
     expect(
-      await findReportTargetOwner(database, { type: "profile", normalizedUsername: "banned" }),
+      await Effect.runPromise(
+        findReportTargetOwner(database, { type: "profile", normalizedUsername: "banned" }),
+      ),
     ).toEqual({ ownerId: "banned" })
   })
 })

@@ -4,7 +4,6 @@ import { Effect, Schema } from "effect"
 import { listOwnedUnlistedPostReads } from "@/db/owned-post-read-model"
 import { decodePublicPostCursor, encodePublicPostCursor } from "@/domain/cursor"
 import { serverFunctionValidator } from "@/lib/server-function-error"
-import { bindingOperation } from "@/server/operation"
 import { runRequestEffect } from "@/server/request-effect"
 import { authenticatedServerFunctionMiddleware } from "@/server/server-function-middleware"
 
@@ -29,14 +28,12 @@ export const getOwnedUnlistedPosts = createServerFn({ method: "GET" })
       Effect.gen(function* () {
         const { database, session } = context
         const cursor = data.cursor ? yield* decodePublicPostCursor(data.cursor) : null
-        const page = yield* bindingOperation("getOwnedUnlistedPosts.page", () =>
-          listOwnedUnlistedPostReads(database, {
-            ownerId: session.user.id,
-            username: data.username.toLocaleLowerCase("en-US"),
-            cursor,
-            limit: data.limit,
-          }),
-        )
+        const page = yield* listOwnedUnlistedPostReads(database, {
+          ownerId: session.user.id,
+          username: data.username.toLocaleLowerCase("en-US"),
+          cursor,
+          limit: data.limit,
+        })
 
         return {
           posts: page.posts,

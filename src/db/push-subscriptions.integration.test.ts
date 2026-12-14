@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
 import { sql } from "drizzle-orm"
+import { Effect } from "effect"
 
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
@@ -79,7 +80,7 @@ describe("push subscription storage", () => {
       ])
       .run()
 
-    expect(await listActivePushSubscriptionIds(database, "test-user")).toEqual([
+    expect(await Effect.runPromise(listActivePushSubscriptionIds(database, "test-user"))).toEqual([
       { subscriptionId: "active" },
     ])
   })

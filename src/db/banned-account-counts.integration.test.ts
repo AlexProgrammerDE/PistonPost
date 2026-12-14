@@ -106,12 +106,14 @@ async function counts(database: TestDatabase) {
   const [feed, detail, unlisted, publicHearts, profile] = await Promise.all([
     Effect.runPromise(listPublicPostReads(database, { cursor: null, limit: 12 })),
     Effect.runPromise(getPublishedPostRead(database, "public-post")),
-    listOwnedUnlistedPostReads(database, {
-      ownerId: "author",
-      username: "author",
-      cursor: null,
-      limit: 12,
-    }),
+    Effect.runPromise(
+      listOwnedUnlistedPostReads(database, {
+        ownerId: "author",
+        username: "author",
+        cursor: null,
+        limit: 12,
+      }),
+    ),
     Effect.runPromise(countPostHearts(database, "public-post")),
     Effect.runPromise(getPublicProfileRead(database, "author")),
   ])

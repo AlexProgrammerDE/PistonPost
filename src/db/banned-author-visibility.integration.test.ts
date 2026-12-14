@@ -183,7 +183,7 @@ async function publicView(database: TestDatabase) {
     Effect.runPromise(listPublicPostSitemapRecords(database, 0, 50)),
     Effect.runPromise(listPublicProfileSitemapRecords(database, 0, 50)),
     Effect.runPromise(listPublicTagSitemapRecords(database, 0, 50)),
-    listPublicAtomFeedRecords(database),
+    Effect.runPromise(listPublicAtomFeedRecords(database)),
   ])
   return {
     feed: feed.posts.map((item) => item.id),

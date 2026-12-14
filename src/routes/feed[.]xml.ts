@@ -5,6 +5,7 @@ import { createD1Database } from "@/db/d1-database"
 import { buildAtomFeedXml } from "@/lib/atom-feed"
 import type { AppRequestContext } from "@/server"
 import { FEED_CACHE_TAG } from "@/server/cache-tags"
+import { runServerEffect } from "@/server/server-function-failure"
 
 async function atomFeed({ request, context }: { request: Request; context: AppRequestContext }) {
   const body =
@@ -12,7 +13,9 @@ async function atomFeed({ request, context }: { request: Request; context: AppRe
       ? null
       : buildAtomFeedXml(
           context.runtime.config.PUBLIC_APP_URL.origin,
-          await listPublicAtomFeedRecords(createD1Database(context.env.DB)),
+          await runServerEffect(listPublicAtomFeedRecords(createD1Database(context.env.DB)), {
+            signal: request.signal,
+          }),
         )
   return new Response(body, {
     headers: {

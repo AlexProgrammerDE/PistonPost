@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
+import { Effect } from "effect"
+
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
@@ -76,25 +78,27 @@ function deletePost(
 ) {
   return run(
     database,
-    postDeleteStatements(
-      {
-        id: "post",
-        version,
-        actorId,
-        mediaIds,
-        audit: audit
-          ? {
-              id: crypto.randomUUID(),
-              actorId,
-              action: "post.delete",
-              entityType: "post",
-              entityId: "post",
-              metadata: { authorId: "test-user" },
-            }
-          : null,
-      },
-      cacheInvalidationJob("post"),
-      Date.now(),
+    Effect.runSync(
+      postDeleteStatements(
+        {
+          id: "post",
+          version,
+          actorId,
+          mediaIds,
+          audit: audit
+            ? {
+                id: crypto.randomUUID(),
+                actorId,
+                action: "post.delete",
+                entityType: "post",
+                entityId: "post",
+                metadata: { authorId: "test-user" },
+              }
+            : null,
+        },
+        Effect.runSync(cacheInvalidationJob("post")),
+        Date.now(),
+      ),
     ),
   ).at(-1)
 }
@@ -169,10 +173,12 @@ function publish(
 ) {
   return run(
     database,
-    postPublishStatements(
-      { id: "post", version, authorId },
-      cacheInvalidationJob("post"),
-      Date.now(),
+    Effect.runSync(
+      postPublishStatements(
+        { id: "post", version, authorId },
+        Effect.runSync(cacheInvalidationJob("post")),
+        Date.now(),
+      ),
     ),
   ).at(-1)
 }

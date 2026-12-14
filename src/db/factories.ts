@@ -1,3 +1,4 @@
+import { DateTime } from "effect"
 import { ulid } from "ulid"
 
 import type { Post } from "@/domain/model"
@@ -6,8 +7,10 @@ import type { user } from "./schema"
 
 type UserInsert = typeof user.$inferInsert
 
+const fixtureTime = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")
+
 export function createPost(overrides: Partial<Post> = {}): Post {
-  const now = new Date("2026-01-01T00:00:00.000Z")
+  const now = DateTime.toDateUtc(fixtureTime)
   return {
     id: ulid(now.getTime()),
     authorId: "test-user",
@@ -27,7 +30,7 @@ export function createPost(overrides: Partial<Post> = {}): Post {
 }
 
 export function createUser(overrides: Partial<UserInsert> = {}): UserInsert {
-  const now = new Date("2026-01-01T00:00:00.000Z")
+  const now = DateTime.toDateUtc(fixtureTime)
   return {
     id: "test-user",
     name: "Test User",

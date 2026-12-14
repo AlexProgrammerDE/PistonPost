@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { eq } from "drizzle-orm"
+import { Effect } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
@@ -69,7 +70,9 @@ function seedJob(db: Database, values: Partial<typeof schema.outbox.$inferInsert
 function retry(db: Database, now = Date.now()) {
   return run(
     db,
-    retryJobStatements({ id: "job", actorId: "admin", auditId: crypto.randomUUID() }, now),
+    Effect.runSync(
+      retryJobStatements({ id: "job", actorId: "admin", auditId: crypto.randomUUID() }, now),
+    ),
   )
 }
 
@@ -81,24 +84,29 @@ function seedPost(db: Database, status: "published" | "moderated") {
 
 function moderate(db: Database, action: "hide" | "restore") {
   const eventId = crypto.randomUUID()
-  const jobs = [cacheInvalidationJob("post"), videoAccessJob("post", eventId)] as const
+  const jobs = [
+    Effect.runSync(cacheInvalidationJob("post")),
+    videoAccessJob("post", eventId),
+  ] as const
   return {
     jobs,
     changes: run(
       db,
-      moderationStatements(
-        {
-          target: "post",
-          id: "post",
-          action,
-          reason: "Breaks the rules",
-          actorId: "admin",
-          eventId,
-          expectedStatus: action === "hide" ? "published" : "moderated",
-          nextStatus: action === "hide" ? "moderated" : "published",
-        },
-        jobs,
-        Date.now(),
+      Effect.runSync(
+        moderationStatements(
+          {
+            target: "post",
+            id: "post",
+            action,
+            reason: "Breaks the rules",
+            actorId: "admin",
+            eventId,
+            expectedStatus: action === "hide" ? "published" : "moderated",
+            nextStatus: action === "hide" ? "moderated" : "published",
+          },
+          jobs,
+          Date.now(),
+        ),
       ),
     ),
   }
@@ -150,9 +158,11 @@ describe("administrator media cleanup", () => {
   const cleanup = (db: Database) =>
     run(
       db,
-      adminMediaCleanupStatements(
-        { mediaId, actorId: "admin", auditId: crypto.randomUUID() },
-        Date.now(),
+      Effect.runSync(
+        adminMediaCleanupStatements(
+          { mediaId, actorId: "admin", auditId: crypto.randomUUID() },
+          Date.now(),
+        ),
       ),
     )
 

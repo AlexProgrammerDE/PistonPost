@@ -18,8 +18,9 @@ import {
 } from "@/server/server-function-failure"
 import { administratorServerFunctionMiddleware } from "@/server/server-function-middleware"
 
-import { cacheInvalidationJob, mediaCleanupJob, videoAccessJob } from "./jobs"
+import { cacheInvalidationJob, mediaCleanupJob, videoAccessJob, type InternalJob } from "./jobs"
 import { resolveModerationTransition } from "./moderation-state"
+import { jsonParam } from "./post-lifecycle-statements"
 
 const adminSection = Schema.Literals(["posts", "comments", "reports", "media", "jobs", "audit"])
 const adminPageSize = 20
@@ -62,8 +63,10 @@ function decodeAdminCursor(value: string | undefined) {
   )
 }
 
+const encodeAdminCursorJson = Schema.encodeEffect(Schema.fromJsonString(adminCursor))
+
 function encodeAdminCursor(value: (typeof adminCursor)["Type"]) {
-  return btoa(JSON.stringify(value))
+  return encodeAdminCursorJson(value).pipe(Effect.orDie, Effect.map(btoa))
 }
 
 function adminCursorCondition(
@@ -79,17 +82,19 @@ function adminCursorCondition(
   return or(compareDate, and(eq(createdAt, cursor.createdAt), compareId))
 }
 
-function adminPage<T extends { createdAt: Date; id: string }>(rows: T[]) {
+const adminPage = Effect.fn("adminPage")(function* <T extends { createdAt: Date; id: string }>(
+  rows: T[],
+) {
   const page = rows.slice(0, adminPageSize)
   const last = page.at(-1)
   return {
     rows: page,
     nextCursor:
       rows.length > adminPageSize && last
-        ? encodeAdminCursor({ createdAt: last.createdAt, id: last.id })
+        ? yield* encodeAdminCursor({ createdAt: last.createdAt, id: last.id })
         : null,
   }
-}
+})
 
 export type AdminStatement = { sql: string; params: (string | number | null)[] }
 
@@ -104,12 +109,13 @@ type AdminAudit = {
 
 type AdminOutboxJob = { idempotencyKey: string; type: string }
 
-function auditStatement(
+const auditStatement = Effect.fn("auditStatement")(function* (
   event: AdminAudit,
   guard: string,
   guardParams: AdminStatement["params"],
   now: number,
 ) {
+  const metadata = yield* jsonParam(event.metadata)
   return {
     sql: `insert into audit_events (id, actor_id, action, entity_type, entity_id, metadata, created_at)
       select ?, ?, ?, ?, ?, ?, ? where ${guard}`,
@@ -119,12 +125,12 @@ function auditStatement(
       event.action,
       event.entityType,
       event.entityId,
-      JSON.stringify(event.metadata),
+      metadata,
       now,
       ...guardParams,
     ],
   } satisfies AdminStatement
-}
+})
 
 function runAdminStatements(database: D1DatabaseClient, statements: readonly AdminStatement[]) {
   const [first, ...rest] = statements.map(({ sql: query, params }) =>
@@ -141,29 +147,30 @@ const retryableJob =
  * Resets an unfinished job that no worker holds. The delivery receipt and audit event depend
  * on the same condition in the same batch. The last statement is the outbox reset.
  */
-export function retryJobStatements(
+export const retryJobStatements = Effect.fn("retryJobStatements")(function* (
   input: { id: string; actorId: string; auditId: string },
   now: number,
-): AdminStatement[] {
-  return [
+) {
+  const audit = yield* auditStatement(
+    {
+      id: input.auditId,
+      actorId: input.actorId,
+      action: "job.retry",
+      entityType: "outbox",
+      entityId: input.id,
+      metadata: {},
+    },
+    retryableJob,
+    [input.id, now],
+    now,
+  )
+  const statements: AdminStatement[] = [
     {
       sql: `update email_campaign_deliveries set status = 'queued', skip_reason = null, completed_at = null
         where id = ? and ${retryableJob}`,
       params: [input.id, input.id, now],
     },
-    auditStatement(
-      {
-        id: input.auditId,
-        actorId: input.actorId,
-        action: "job.retry",
-        entityType: "outbox",
-        entityId: input.id,
-        metadata: {},
-      },
-      retryableJob,
-      [input.id, now],
-      now,
-    ),
+    audit,
     {
       sql: `update outbox set available_at = ?, lease_expires_at = null, dead_lettered_at = null,
           completed_reason = null, last_error = null
@@ -171,41 +178,45 @@ export function retryJobStatements(
       params: [now, input.id, now],
     },
   ]
-}
+  return statements
+})
 
 /**
  * Queues media cleanup, or resets an earlier cleanup that finished, failed, or dead-lettered.
  * A cleanup that a worker currently holds is left alone. The first statement is the claim.
  */
-export function adminMediaCleanupStatements(
+export const adminMediaCleanupStatements = Effect.fn("adminMediaCleanupStatements")(function* (
   input: { mediaId: string; actorId: string; auditId: string },
   now: number,
-): AdminStatement[] {
+) {
   const job = mediaCleanupJob(input.mediaId)
-  return [
+  const payload = yield* jsonParam(job)
+  const audit = yield* auditStatement(
+    {
+      id: input.auditId,
+      actorId: input.actorId,
+      action: "media.cleanup",
+      entityType: "media",
+      entityId: input.mediaId,
+      metadata: {},
+    },
+    "exists (select 1 from outbox where id = ? and processed_at is null and lease_expires_at is null)",
+    [job.idempotencyKey],
+    now,
+  )
+  const statements: AdminStatement[] = [
     {
       sql: `insert into outbox (id, kind, payload, attempts, available_at, created_at)
         values (?, ?, ?, 0, ?, ?)
         on conflict(id) do update set available_at = excluded.available_at, processed_at = null,
           lease_expires_at = null, dead_lettered_at = null, completed_reason = null, last_error = null
         where outbox.lease_expires_at is null or outbox.lease_expires_at <= ?`,
-      params: [job.idempotencyKey, job.type, JSON.stringify(job), now, now, now],
+      params: [job.idempotencyKey, job.type, payload, now, now, now],
     },
-    auditStatement(
-      {
-        id: input.auditId,
-        actorId: input.actorId,
-        action: "media.cleanup",
-        entityType: "media",
-        entityId: input.mediaId,
-        metadata: {},
-      },
-      "exists (select 1 from outbox where id = ? and processed_at is null and lease_expires_at is null)",
-      [job.idempotencyKey],
-      now,
-    ),
+    audit,
   ]
-}
+  return statements
+})
 
 type Moderation = {
   target: "post" | "comment"
@@ -225,45 +236,43 @@ const moderationTables = { post: "posts", comment: "comments" } as const
  * The audit event, the remaining jobs, and the status change depend on that claim.
  * The last statement is the status change.
  */
-export function moderationStatements(
+export const moderationStatements = Effect.fn("moderationStatements")(function* (
   input: Moderation,
   [claim, ...jobs]: readonly [AdminOutboxJob, ...AdminOutboxJob[]],
   now: number,
-): AdminStatement[] {
+) {
   const table = moderationTables[input.target]
   const guard = "exists (select 1 from outbox where id = ?)"
-  const outboxValues = (job: AdminOutboxJob) => [
-    job.idempotencyKey,
-    job.type,
-    JSON.stringify(job),
+  const outboxValues = (job: AdminOutboxJob) =>
+    jsonParam(job).pipe(Effect.map((payload) => [job.idempotencyKey, job.type, payload, now, now]))
+  const claimValues = yield* outboxValues(claim)
+  const jobValues = yield* Effect.forEach(jobs, outboxValues, { concurrency: 1 })
+  const audit = yield* auditStatement(
+    {
+      id: input.eventId,
+      actorId: input.actorId,
+      action: `${input.target}.${input.action}`,
+      entityType: input.target,
+      entityId: input.id,
+      metadata: { reason: input.reason },
+    },
+    guard,
+    [claim.idempotencyKey],
     now,
-    now,
-  ]
-  return [
+  )
+  const statements: AdminStatement[] = [
     {
       sql: `insert into outbox (id, kind, payload, attempts, available_at, created_at)
         select ?, ?, ?, 0, ?, ? from ${table} t where t.id = ? and t.status = ?`,
-      params: [...outboxValues(claim), input.id, input.expectedStatus],
+      params: [...claimValues, input.id, input.expectedStatus],
     },
-    ...jobs.map((job) => ({
+    ...jobValues.map((values) => ({
       sql: `insert into outbox (id, kind, payload, attempts, available_at, created_at)
         select ?, ?, ?, 0, ?, ? where ${guard}
         on conflict(id) do nothing`,
-      params: [...outboxValues(job), claim.idempotencyKey],
+      params: [...values, claim.idempotencyKey],
     })),
-    auditStatement(
-      {
-        id: input.eventId,
-        actorId: input.actorId,
-        action: `${input.target}.${input.action}`,
-        entityType: input.target,
-        entityId: input.id,
-        metadata: { reason: input.reason },
-      },
-      guard,
-      [claim.idempotencyKey],
-      now,
-    ),
+    audit,
     {
       sql: `update ${table} set status = ?, moderation_reason = ?, updated_at = ?
         where id = ? and status = ? and ${guard}`,
@@ -277,7 +286,8 @@ export function moderationStatements(
       ],
     },
   ]
-}
+  return statements
+})
 
 /** Links a media row to the post that shows it, or to nothing while it is unattached. */
 export const adminMediaPostHref = sql<string | null>`(
@@ -339,7 +349,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
                 .orderBy(order(schema.posts.createdAt), order(schema.posts.id))
                 .limit(adminPageSize + 1),
             )
-            return adminPage(rows)
+            return yield* adminPage(rows)
           }
           case "comments": {
             const rows = yield* bindingOperation("getAdminRows.operation", () =>
@@ -370,7 +380,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
                 .orderBy(order(schema.comments.createdAt), order(schema.comments.id))
                 .limit(adminPageSize + 1),
             )
-            return adminPage(rows)
+            return yield* adminPage(rows)
           }
           case "reports": {
             const rows = yield* bindingOperation("getAdminRows.operation", () =>
@@ -413,7 +423,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
                 .orderBy(order(schema.contentReports.createdAt), order(schema.contentReports.id))
                 .limit(adminPageSize + 1),
             )
-            return adminPage(rows)
+            return yield* adminPage(rows)
           }
           case "media": {
             const rows = yield* bindingOperation("getAdminRows.operation", () =>
@@ -441,7 +451,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
                 .orderBy(order(schema.mediaAssets.createdAt), order(schema.mediaAssets.id))
                 .limit(adminPageSize + 1),
             )
-            return adminPage(rows)
+            return yield* adminPage(rows)
           }
           case "audit": {
             const rows = yield* bindingOperation("getAdminRows.operation", () =>
@@ -469,7 +479,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
                 .orderBy(order(schema.auditEvents.createdAt), order(schema.auditEvents.id))
                 .limit(adminPageSize + 1),
             )
-            return adminPage(rows)
+            return yield* adminPage(rows)
           }
           case "jobs": {
             const rows = yield* bindingOperation("getAdminRows.operation", () =>
@@ -497,7 +507,7 @@ export const getAdminRows = createServerFn({ method: "GET" })
                 .orderBy(order(schema.outbox.createdAt), order(schema.outbox.id))
                 .limit(adminPageSize + 1),
             )
-            return adminPage(rows)
+            return yield* adminPage(rows)
           }
         }
         return yield* invalidInputFailure("Unsupported administration section.")
@@ -593,11 +603,12 @@ export const retryAdminJob = createServerFn({ method: "POST" })
         return yield* Effect.gen(function* () {
           const auditId = yield* randomUuid
           const now = yield* Clock.currentTimeMillis
+          const statements = yield* retryJobStatements(
+            { id: data.id, actorId: session.user.id, auditId },
+            now,
+          )
           const results = yield* bindingOperation("retryAdminJob.operation", () =>
-            runAdminStatements(
-              database,
-              retryJobStatements({ id: data.id, actorId: session.user.id, auditId }, now),
-            ),
+            runAdminStatements(database, statements),
           )
           if (results.at(-1)?.meta.changes !== 1) {
             return yield* conflictFailure(
@@ -638,14 +649,12 @@ export const cleanupAdminMedia = createServerFn({ method: "POST" })
         return yield* Effect.gen(function* () {
           const auditId = yield* randomUuid
           const now = yield* Clock.currentTimeMillis
+          const statements = yield* adminMediaCleanupStatements(
+            { mediaId: data.id, actorId: session.user.id, auditId },
+            now,
+          )
           const results = yield* bindingOperation("cleanupAdminMedia.operation", () =>
-            runAdminStatements(
-              database,
-              adminMediaCleanupStatements(
-                { mediaId: data.id, actorId: session.user.id, auditId },
-                now,
-              ),
-            ),
+            runAdminStatements(database, statements),
           )
           if (results[0]?.meta.changes !== 1) {
             return yield* conflictFailure("This media item is already being removed.")
@@ -716,21 +725,19 @@ export const moderateEntity = createServerFn({ method: "POST" })
         return yield* Effect.gen(function* () {
           const moderationEventId = yield* randomUuid
           const jobs: [
-            ReturnType<typeof cacheInvalidationJob>,
+            InternalJob,
             ...(
               | ReturnType<typeof moderationEmailJob>
               | ReturnType<typeof videoAccessJob>
               | PushDeliveryJob
             )[],
-          ] = [cacheInvalidationJob(target.postId)]
+          ] = [yield* cacheInvalidationJob(target.postId)]
           // Stream videos are uploaded without signed URLs. Hiding a post must also stop playback.
           if ("type" in target && target.type === "video")
             jobs.push(videoAccessJob(target.postId, moderationEventId))
           if (target.authorId !== session.user.id) {
             jobs.push(moderationEmailJob(target.authorId, moderationEventId))
-            const subscriptions = yield* bindingOperation("moderateEntity.subscriptions", () =>
-              listActivePushSubscriptionIds(database, target.authorId),
-            )
+            const subscriptions = yield* listActivePushSubscriptionIds(database, target.authorId)
             jobs.push(
               ...subscriptions.map(({ subscriptionId }) =>
                 moderationPushJob(
@@ -741,24 +748,22 @@ export const moderateEntity = createServerFn({ method: "POST" })
             )
           }
           const now = yield* Clock.currentTimeMillis
+          const statements = yield* moderationStatements(
+            {
+              target: data.target,
+              id: data.id,
+              action: data.action,
+              reason: data.reason,
+              actorId: session.user.id,
+              eventId: moderationEventId,
+              expectedStatus,
+              nextStatus,
+            },
+            jobs,
+            now,
+          )
           const results = yield* bindingOperation("moderateEntity.operation", () =>
-            runAdminStatements(
-              database,
-              moderationStatements(
-                {
-                  target: data.target,
-                  id: data.id,
-                  action: data.action,
-                  reason: data.reason,
-                  actorId: session.user.id,
-                  eventId: moderationEventId,
-                  expectedStatus,
-                  nextStatus,
-                },
-                jobs,
-                now,
-              ),
-            ),
+            runAdminStatements(database, statements),
           )
           if (results.at(-1)?.meta.changes !== 1) {
             return yield* conflictFailure(

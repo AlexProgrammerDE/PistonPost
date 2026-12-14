@@ -1,4 +1,9 @@
-import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers"
+import {
+  WorkflowEntrypoint,
+  type WorkflowEvent,
+  type WorkflowStep,
+  type WorkflowStepConfig,
+} from "cloudflare:workers"
 import { inArray } from "drizzle-orm"
 import { Effect, Layer } from "effect"
 
@@ -32,27 +37,40 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<
     )
   }
 
-  override async run(event: Readonly<WorkflowEvent<AccountDeletionParams>>, step: WorkflowStep) {
+  override run(event: Readonly<WorkflowEvent<AccountDeletionParams>>, step: WorkflowStep) {
     const input = event.payload
-    // Better Auth deletes the user row after this instance starts. Wait about ten minutes for it.
-    await step.do(
-      "confirm account deleted",
-      { retries: { limit: 6, delay: "10 seconds", backoff: "exponential" } },
-      () => Effect.runPromise(confirmAccountDeleted(input).pipe(Effect.provide(this.services()))),
-    )
-    await step.do(
-      "delete owned media",
-      { retries: { limit: 8, delay: "10 seconds", backoff: "exponential" } },
-      () => Effect.runPromise(deleteOwnedAccountMedia(input).pipe(Effect.provide(this.services()))),
-    )
-    await step.do(
-      "schedule cached media purge",
-      { retries: { limit: 8, delay: "10 seconds", backoff: "exponential" } },
-      () =>
-        Effect.runPromise(scheduleAccountCachePurge(input).pipe(Effect.provide(this.services()))),
-    )
-    await step.do("verify account purge", () =>
-      Effect.runPromise(verifyAccountPurge(input).pipe(Effect.provide(this.services()))),
+    const services = this.services()
+    // Each step callback is its own runtime boundary because the Workflows runtime retries it.
+    const runStep = <A extends Rpc.Serializable<A>, E>(
+      name: string,
+      config: WorkflowStepConfig | undefined,
+      effect: Effect.Effect<A, E, Layer.Success<typeof services>>,
+    ) => {
+      const callback = () => Effect.runPromise(effect.pipe(Effect.provide(services)))
+      return Effect.promise(() =>
+        config === undefined ? step.do(name, callback) : step.do(name, config, callback),
+      )
+    }
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        // Better Auth deletes the user row after this instance starts. Wait about ten minutes for it.
+        yield* runStep(
+          "confirm account deleted",
+          { retries: { limit: 6, delay: "10 seconds", backoff: "exponential" } },
+          confirmAccountDeleted(input),
+        )
+        yield* runStep(
+          "delete owned media",
+          { retries: { limit: 8, delay: "10 seconds", backoff: "exponential" } },
+          deleteOwnedAccountMedia(input),
+        )
+        yield* runStep(
+          "schedule cached media purge",
+          { retries: { limit: 8, delay: "10 seconds", backoff: "exponential" } },
+          scheduleAccountCachePurge(input),
+        )
+        yield* runStep("verify account purge", undefined, verifyAccountPurge(input))
+      }),
     )
   }
 }

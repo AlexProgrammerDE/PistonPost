@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
+import { Effect } from "effect"
+
 import { listPublicAtomFeedRecords } from "./atom-feed-read-model"
 import { createPost, createUser } from "./factories"
 import { posts, profiles, user } from "./schema"
@@ -79,7 +81,7 @@ describe("Atom feed read model", () => {
       ])
       .run()
 
-    const records = await listPublicAtomFeedRecords(database)
+    const records = await Effect.runPromise(listPublicAtomFeedRecords(database))
 
     expect(records.map((record) => record.id)).toEqual(["admin-post", "trusted-post"])
     expect(records.map((record) => record.author.normalizedUsername)).toEqual(["admin", "trusted"])

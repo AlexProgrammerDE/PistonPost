@@ -677,10 +677,8 @@
       // Date values are constructed at synchronous query, statement, and framework boundaries.
       "files": [
         "src/db/account-ban.ts",
-        "src/db/factories.ts",
         "src/db/post-edit-statements.ts",
         "src/db/public-read-model.ts",
-        "src/db/push-subscription-queries.ts",
         "src/push/transport.ts",
         "src/server/image-upload-statements.ts",
         "src/server/media-access.ts",
@@ -693,21 +691,15 @@
       }
     },
     {
-      // These synchronous SQL and cursor builders serialize the values bound to the existing storage format.
-      "files": [
-        "src/db/media-read-model.ts",
-        "src/db/post-edit-statements.ts",
-        "src/server/image-upload-statements.ts",
-        "src/server/post-lifecycle-statements.ts",
-        "src/server/tables.ts"
-      ],
+      // The upload route builds these statements synchronously and binds the existing storage format.
+      "files": ["src/server/image-upload-statements.ts"],
       "rules": {
         "effecttsgo/global-json": "off"
       }
     },
     {
-      // These synchronous helpers supply IDs to framework error and job payloads.
-      "files": ["src/server/jobs.ts", "src/server/server-function-failure.ts"],
+      // This synchronous helper supplies IDs to framework error payloads.
+      "files": ["src/server/server-function-failure.ts"],
       "rules": {
         "effecttsgo/crypto-random-uuid": "off"
       }

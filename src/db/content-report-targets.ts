@@ -1,5 +1,8 @@
 import { and, eq } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
+import { Effect } from "effect"
+
+import { bindingOperation } from "@/server/operation"
 
 import { notBannedAccount } from "./account-ban"
 import type * as databaseSchema from "./schema"
@@ -12,16 +15,9 @@ export type ContentReportTarget =
   | { readonly type: "comment"; readonly id: string }
   | { readonly type: "profile"; readonly normalizedUsername: string }
 
-/**
- * Find the owner of content that a viewer can report. Only content that public reads show is
- * reportable, so hidden content, including everything from a banned account, is not found.
- */
-export async function findReportTargetOwner(
-  database: Database,
-  target: ContentReportTarget,
-): Promise<{ readonly ownerId: string } | null> {
+function reportTargetOwnerQuery(database: Database, target: ContentReportTarget) {
   if (target.type === "post") {
-    const row = await database
+    return database
       .select({ ownerId: posts.authorId })
       .from(posts)
       .where(
@@ -32,10 +28,9 @@ export async function findReportTargetOwner(
         ),
       )
       .get()
-    return row ?? null
   }
   if (target.type === "comment") {
-    const row = await database
+    return database
       .select({ ownerId: comments.authorId })
       .from(comments)
       .innerJoin(posts, eq(posts.id, comments.postId))
@@ -49,9 +44,8 @@ export async function findReportTargetOwner(
         ),
       )
       .get()
-    return row ?? null
   }
-  const row = await database
+  return database
     .select({ ownerId: profiles.userId })
     .from(profiles)
     .where(
@@ -61,5 +55,19 @@ export async function findReportTargetOwner(
       ),
     )
     .get()
-  return row ?? null
 }
+
+/**
+ * Find the owner of content that a viewer can report. Only content that public reads show is
+ * reportable, so hidden content, including everything from a banned account, is not found.
+ */
+export const findReportTargetOwner = Effect.fn("ContentReport.targetOwner")(function* (
+  database: Database,
+  target: ContentReportTarget,
+) {
+  const row = yield* bindingOperation("content-report.target-owner", () =>
+    reportTargetOwnerQuery(database, target),
+  )
+  const owner: { readonly ownerId: string } | null = row ?? null
+  return owner
+})

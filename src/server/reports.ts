@@ -72,9 +72,7 @@ export const createContentReport = createServerFn({ method: "POST" })
           data.target.type === "profile"
             ? { type: "profile", normalizedUsername: targetId }
             : { type: data.target.type, id: targetId }
-        const target = yield* bindingOperation("createContentReport.target", () =>
-          findReportTargetOwner(database, reportTarget),
-        )
+        const target = yield* findReportTargetOwner(database, reportTarget)
         if (!target) return yield* notFoundFailure("The content could not be found.")
         if (target.ownerId === session.user.id) {
           return yield* forbiddenFailure("You can't report your own content.")

@@ -2,12 +2,15 @@ import { isNotFound, isRedirect } from "@tanstack/react-router"
 import { createMiddleware } from "@tanstack/react-start"
 import { setResponseHeader, setResponseStatus } from "@tanstack/react-start/server"
 import { eq } from "drizzle-orm"
+import { DateTime, Effect } from "effect"
 
 import { isBannedUser } from "@/db/account-ban"
-import { createD1Database } from "@/db/d1-database"
+import { createD1Database, type D1DatabaseClient } from "@/db/d1-database"
 import * as schema from "@/db/schema"
 import { serverFunctionErrorStatus, toServerFunctionClientError } from "@/lib/server-function-error"
+import type { AppRequestContext } from "@/server"
 import { logError } from "@/server/error-log"
+import { bindingOperation } from "@/server/operation"
 import { runRequestEffect } from "@/server/request-effect"
 import { findRequestSession, isActiveAdministrator } from "@/server/request-session"
 import {
@@ -24,18 +27,14 @@ function getFailureName(cause: unknown) {
 }
 
 export const serverFunctionErrorMiddleware = createMiddleware({ type: "function" })
-  .client(async ({ next }) => {
-    try {
-      return await next()
-    } catch (error_) {
+  .client(({ next }) =>
+    next().catch((error_: unknown) => {
       const error = toServerFunctionClientError(error_)
       throw error ?? error_
-    }
-  })
-  .server(async ({ next, serverFnMeta }) => {
-    try {
-      return await next()
-    } catch (error_) {
+    }),
+  )
+  .server(({ next, serverFnMeta }) =>
+    next().catch((error_: unknown) => {
       if (error_ instanceof Response || isRedirect(error_) || isNotFound(error_)) throw error_
       const failure = normalizeServerFunctionFailure(error_)
       const error = publicServerFunctionError(failure)
@@ -53,36 +52,71 @@ export const serverFunctionErrorMiddleware = createMiddleware({ type: "function"
       }
       // oxlint-disable-next-line typescript/only-throw-error -- TanStack Start serializes this plain error payload, and the client middleware rebuilds the Error.
       throw error
-    }
-  })
+    }),
+  )
+
+/** Runs the rest of the server function chain. It settles on its own and is not cancelled here. */
+function continueChain<A>(next: () => Promise<A>) {
+  return Effect.promise(next).pipe(Effect.uninterruptible)
+}
+
+const authenticatedSession = Effect.fn("authenticatedSession")(function* (
+  context: AppRequestContext,
+) {
+  const session = yield* findRequestSession(context)
+  if (!session) return yield* unauthenticatedFailure()
+  const now = yield* DateTime.nowAsDate
+  if (isBannedUser(session.user, now)) {
+    return yield* forbiddenFailure("This account is banned.")
+  }
+  return session
+})
 
 export const authenticatedServerFunctionMiddleware = createMiddleware({ type: "function" }).server(
-  async ({ context, next }) => {
-    const session = await runRequestEffect(findRequestSession(context))
-    if (!session) throw unauthenticatedFailure()
-    if (isBannedUser(session.user)) throw forbiddenFailure("This account is banned.")
-    return next({
-      context: {
-        database: createD1Database(context.env.DB),
-        session,
-      },
-    })
-  },
+  ({ context, next }) =>
+    runRequestEffect(
+      Effect.gen(function* () {
+        const session = yield* authenticatedSession(context)
+        return yield* continueChain(() =>
+          next({
+            context: {
+              database: createD1Database(context.env.DB),
+              session,
+            },
+          }),
+        )
+      }),
+    ),
 )
 
-export const administratorServerFunctionMiddleware = createMiddleware({ type: "function" })
-  .middleware([authenticatedServerFunctionMiddleware])
-  .server(async ({ context, next }) => {
-    const currentUser = await context.database
+const requireActiveAdministrator = Effect.fn("requireActiveAdministrator")(function* (
+  database: D1DatabaseClient,
+  userId: string,
+) {
+  const currentUser = yield* bindingOperation("administrator.current-user", () =>
+    database
       .select({
         role: schema.user.role,
         banned: schema.user.banned,
         banExpires: schema.user.banExpires,
       })
       .from(schema.user)
-      .where(eq(schema.user.id, context.session.user.id))
-      .get()
-    if (!isActiveAdministrator(currentUser))
-      throw forbiddenFailure("Administrator access is required.")
-    return next()
-  })
+      .where(eq(schema.user.id, userId))
+      .get(),
+  )
+  const now = yield* DateTime.nowAsDate
+  if (!currentUser || !isActiveAdministrator(currentUser, now)) {
+    return yield* forbiddenFailure("Administrator access is required.")
+  }
+  return currentUser
+})
+
+export const administratorServerFunctionMiddleware = createMiddleware({ type: "function" })
+  .middleware([authenticatedServerFunctionMiddleware])
+  .server(({ context, next }) =>
+    runRequestEffect(
+      requireActiveAdministrator(context.database, context.session.user.id).pipe(
+        Effect.andThen(continueChain(() => next())),
+      ),
+    ),
+  )

@@ -517,9 +517,8 @@ export const getOwnedMediaStatus = createServerFn({ method: "GET" })
     runRequestEffect(
       Effect.gen(function* () {
         const { database, session } = context
-        return yield* bindingOperation("getOwnedMediaStatus.operation", () =>
-          ownedMediaStatusQuery(database, session.user.id, data.ids),
-        )
+        const query = yield* ownedMediaStatusQuery(database, session.user.id, data.ids)
+        return yield* bindingOperation("getOwnedMediaStatus.operation", () => query)
       }),
     ),
   )
@@ -652,19 +651,15 @@ export const publishPost = createServerFn({ method: "POST" })
             )
           }
 
-          const invalidate = cacheInvalidationJob(post.id)
+          const invalidate = yield* cacheInvalidationJob(post.id)
           const now = yield* Clock.currentTimeMillis
+          const publishStatements = yield* postPublishStatements(
+            { id: post.id, version: data.version, authorId: session.user.id },
+            invalidate,
+            now,
+          )
           const results = yield* bindingOperation("publishPost.persist", () =>
-            database.$client.batch(
-              prepareStatements(
-                database,
-                postPublishStatements(
-                  { id: post.id, version: data.version, authorId: session.user.id },
-                  invalidate,
-                  now,
-                ),
-              ),
-            ),
+            database.$client.batch(prepareStatements(database, publishStatements)),
           )
           if (results.at(-1)?.meta.changes !== 1) {
             return yield* conflictFailure(
@@ -803,9 +798,9 @@ export const updatePost = createServerFn({ method: "POST" })
             }),
           { concurrency: 4 },
         )
-        const invalidate = cacheInvalidationJob(post.id)
+        const invalidate = yield* cacheInvalidationJob(post.id)
         const now = yield* Clock.currentTimeMillis
-        const editStatements = postEditStatements(
+        const editStatements = yield* postEditStatements(
           {
             ...data,
             actorId: session.user.id,
@@ -816,24 +811,24 @@ export const updatePost = createServerFn({ method: "POST" })
           now,
         )
         const auditId = post.authorId === session.user.id ? null : yield* randomUuid
+        const auditStatement =
+          auditId === null
+            ? null
+            : yield* guardedAuditStatement(
+                {
+                  id: auditId,
+                  actorId: session.user.id,
+                  action: "post.edit",
+                  entityType: "post",
+                  entityId: post.id,
+                  metadata: { authorId: post.authorId },
+                },
+                invalidate.idempotencyKey,
+                now,
+              )
         const statements = prepareStatements(database, [
           ...editStatements,
-          ...(auditId === null
-            ? []
-            : [
-                guardedAuditStatement(
-                  {
-                    id: auditId,
-                    actorId: session.user.id,
-                    action: "post.edit",
-                    entityType: "post",
-                    entityId: post.id,
-                    metadata: { authorId: post.authorId },
-                  },
-                  invalidate.idempotencyKey,
-                  now,
-                ),
-              ]),
+          ...(auditStatement === null ? [] : [auditStatement]),
         ])
         return yield* Effect.gen(function* () {
           const results = yield* bindingOperation("updatePost.persist", () =>
@@ -891,33 +886,31 @@ export const deletePost = createServerFn({ method: "POST" })
             .where(eq(schema.postMedia.postId, data.id)),
         )
         const cleanupJobs = media.map(({ id }) => mediaCleanupJob(id))
-        const invalidate = cacheInvalidationJob(data.id)
+        const invalidate = yield* cacheInvalidationJob(data.id)
         const auditId = post.authorId === session.user.id ? null : yield* randomUuid
         const now = yield* Clock.currentTimeMillis
-        const statements = prepareStatements(
-          database,
-          postDeleteStatements(
-            {
-              id: data.id,
-              version: data.version,
-              actorId: session.user.id,
-              mediaIds: media.map(({ id }) => id),
-              audit:
-                auditId === null
-                  ? null
-                  : {
-                      id: auditId,
-                      actorId: session.user.id,
-                      action: "post.delete",
-                      entityType: "post",
-                      entityId: data.id,
-                      metadata: { authorId: post.authorId },
-                    },
-            },
-            invalidate,
-            now,
-          ),
+        const deleteStatements = yield* postDeleteStatements(
+          {
+            id: data.id,
+            version: data.version,
+            actorId: session.user.id,
+            mediaIds: media.map(({ id }) => id),
+            audit:
+              auditId === null
+                ? null
+                : {
+                    id: auditId,
+                    actorId: session.user.id,
+                    action: "post.delete",
+                    entityType: "post",
+                    entityId: data.id,
+                    metadata: { authorId: post.authorId },
+                  },
+          },
+          invalidate,
+          now,
         )
+        const statements = prepareStatements(database, deleteStatements)
         return yield* Effect.gen(function* () {
           const results = yield* bindingOperation("deletePost.persist", () =>
             database.$client.batch(statements),

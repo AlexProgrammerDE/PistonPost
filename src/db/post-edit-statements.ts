@@ -1,7 +1,8 @@
+import { Effect } from "effect"
+
 import { MAX_IMAGES_PER_POST } from "@/domain/validation"
 import type { InternalJob } from "@/server/jobs"
-
-type Statement = { sql: string; params: (string | number | null)[] }
+import { jsonParam, type Statement } from "@/server/post-lifecycle-statements"
 
 type PostEdit = {
   id: string
@@ -16,13 +17,14 @@ type PostEdit = {
 
 // The outbox insert claims this edit inside the same atomic batch as all content
 // changes. Its unique ID gates every write, including when a competing save wins.
-export function postEditStatements(
+export const postEditStatements = Effect.fn("postEditStatements")(function* (
   input: PostEdit,
   invalidate: InternalJob,
   now: number,
-): Statement[] {
+) {
   const guard = "exists (select 1 from outbox where id = ?)"
-  const images = JSON.stringify(input.images ?? [])
+  const images = yield* jsonParam(input.images ?? [])
+  const payload = yield* jsonParam(invalidate)
   const statements: Statement[] = [
     {
       sql: `insert into outbox (id, kind, payload, attempts, available_at, created_at)
@@ -46,7 +48,7 @@ export function postEditStatements(
       params: [
         invalidate.idempotencyKey,
         invalidate.type,
-        JSON.stringify(invalidate),
+        payload,
         now,
         now,
         input.id,
@@ -129,4 +131,4 @@ export function postEditStatements(
     ],
   })
   return statements
-}
+})

@@ -1,4 +1,4 @@
-import { Effect, Result, Schema, SchemaIssue } from "effect"
+import { Effect, Schema, SchemaIssue } from "effect"
 
 import {
   AuthorizationError,
@@ -127,11 +127,10 @@ export function mapEffectFailure(cause: unknown) {
   return internalFailure(cause)
 }
 
-export async function runServerEffect<Success, Failure>(
+/** Rejects with the mapped server function failure, which TanStack Start serializes. */
+export function runServerEffect<Success, Failure>(
   effect: Effect.Effect<Success, Failure>,
   options?: { readonly signal?: AbortSignal },
 ) {
-  const result = await Effect.runPromise(Effect.result(effect), options)
-  if (Result.isFailure(result)) throw mapEffectFailure(result.failure)
-  return result.success
+  return Effect.runPromise(effect.pipe(Effect.mapError(mapEffectFailure)), options)
 }

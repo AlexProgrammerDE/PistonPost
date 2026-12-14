@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { Effect } from "effect"
+
 import { createPost, createUser } from "./factories"
 import { imageDeliveryQuery, ownedMediaStatusQuery } from "./media-read-model"
 import { mediaAssets, postMedia, posts, user } from "./schema"
@@ -35,12 +37,12 @@ describe("owned media status", () => {
         )
         .run()
 
-      const query = ownedMediaStatusQuery(database, "owner", mediaIds)
+      const query = Effect.runSync(ownedMediaStatusQuery(database, "owner", mediaIds))
       expect(query.toSQL().params).toHaveLength(2)
       const rows = await query
       expect(new Set(rows.map(({ id }) => id))).toEqual(new Set(mediaIds))
       expect(rows.every(({ status }) => status === "ready")).toBe(true)
-      expect(await ownedMediaStatusQuery(database, "owner", [otherId])).toEqual([])
+      expect(await Effect.runSync(ownedMediaStatusQuery(database, "owner", [otherId]))).toEqual([])
     } finally {
       database.$client.close()
     }
