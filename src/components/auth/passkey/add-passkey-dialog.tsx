@@ -4,6 +4,7 @@ import { isReauthenticationRequiredError } from "@better-auth-ui/core"
 import type { AddPasskeyParams, PasskeyAuthClient } from "@better-auth-ui/core/plugins/passkey"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { useAddPasskey } from "@better-auth-ui/react/plugins/passkey"
+import { useAtomSet } from "@effect/atom-react"
 import { Fingerprint } from "lucide-react"
 
 import { buttonVariants } from "@/components/ui/button"
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { passkeyPlugin } from "@/lib/auth/passkey-plugin"
 
 import { useAuthForm } from "../auth-form"
@@ -35,7 +37,7 @@ export function AddPasskeyDialog({ open, onOpenChange }: AddPasskeyDialogProps) 
 
   const addPasskey = useAddPasskey(authClient)
 
-  const submitRequest = async (request: AddPasskeyParams<PasskeyAuthClient>) => {
+  const submitRequest = (request: AddPasskeyParams<PasskeyAuthClient>) => {
     const requestWithCallbacks = {
       ...request,
       fetchOptions: {
@@ -43,17 +45,20 @@ export function AddPasskeyDialog({ open, onOpenChange }: AddPasskeyDialogProps) 
         onSuccess: () => handleOpenChange(false),
       },
     }
-    await addPasskey.mutateAsync(requestWithCallbacks)
+    return authCall(() => addPasskey.mutateAsync(requestWithCallbacks))
   }
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: { name: "" },
-    onSubmit: async ({ value }) => {
+    onSubmit: ({ value }) => {
       const name = value.name.trim()
-      await submitRequest({
-        ...(name ? { name } : {}),
-        ...(authenticatorAttachment ? { authenticatorAttachment } : {}),
-      } as AddPasskeyParams<PasskeyAuthClient>)
+      return runAuthAction(
+        submitRequest({
+          ...(name ? { name } : {}),
+          ...(authenticatorAttachment ? { authenticatorAttachment } : {}),
+        } as AddPasskeyParams<PasskeyAuthClient>),
+      )
     },
   })
 

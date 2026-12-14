@@ -4,12 +4,15 @@ import { type AuthView, authMutationKeys, authQueryKeys } from "@better-auth-ui/
 import type { PasskeyAuthClient } from "@better-auth-ui/core/plugins/passkey"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { usePasskeyAutoFill, useSignInPasskey } from "@better-auth-ui/react/plugins/passkey"
+import { useAtomSet } from "@effect/atom-react"
 import { useIsMutating, useQueryClient } from "@tanstack/react-query"
+import { Effect } from "effect"
 import { Fingerprint } from "lucide-react"
 import { useCallback, useMemo } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { passkeyPlugin } from "@/lib/auth/passkey-plugin"
 import { cn } from "@/lib/utils"
 
@@ -30,13 +33,25 @@ export function PasskeyButton({ view }: PasskeyButtonProps) {
   const { localization: passkeyLocalization } = useAuthPlugin(passkeyPlugin)
   const queryClient = useQueryClient()
 
-  const handleSuccess = useCallback(async () => {
-    await queryClient.invalidateQueries(
-      { queryKey: authQueryKeys.session },
-      { cancelRefetch: false },
-    )
-    navigate({ to: redirectTo })
-  }, [navigate, queryClient, redirectTo])
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const handleSuccess = useCallback(
+    () =>
+      runAuthAction(
+        authCall(() =>
+          queryClient.invalidateQueries(
+            { queryKey: authQueryKeys.session },
+            { cancelRefetch: false },
+          ),
+        ).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              navigate({ to: redirectTo })
+            }),
+          ),
+        ),
+      ),
+    [navigate, queryClient, redirectTo, runAuthAction],
+  )
   const fetchOptions = useMemo(() => ({ onSuccess: handleSuccess }), [handleSuccess])
 
   const { mutate: signInPasskey, isPending: passkeyPending } = useSignInPasskey(authClient)

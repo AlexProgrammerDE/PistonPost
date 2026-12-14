@@ -8,7 +8,10 @@ import {
   useInvitation,
   useRejectInvitation,
 } from "@better-auth-ui/react/plugins/organization"
+import { useAtomValue } from "@effect/atom-react"
 import type { Invitation } from "better-auth/client"
+import { DateTime } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { BriefcaseBusiness, Check, X } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -18,6 +21,7 @@ import { FieldDescription } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
+import { nowAtom } from "@/lib/clock-atom"
 import { cn } from "@/lib/utils"
 
 import { useIsHydrated } from "../use-is-hydrated"
@@ -28,10 +32,10 @@ export type AcceptInvitationProps = {
   className?: string
 }
 
-function isPendingInvitation(invitation: UserInvitation | undefined) {
+function isPendingInvitation(invitation: UserInvitation | undefined, now: number) {
   if (invitation?.status !== "pending") return false
 
-  return new Date(invitation.expiresAt).getTime() > Date.now()
+  return DateTime.toEpochMillis(DateTime.makeUnsafe(invitation.expiresAt)) > now
 }
 
 /**
@@ -72,12 +76,15 @@ export function AcceptInvitation({ className }: AcceptInvitationProps) {
       onSuccess: returnToApplication,
     },
   )
+  const clock = useAtomValue(nowAtom)
   const isLoading =
     !isHydrated ||
+    // The clock has no time until the client mounts it.
+    !AsyncResult.isSuccess(clock) ||
     session.isPending ||
     !session.data ||
     (Boolean(invitationId) && invitationQuery.isPending)
-  const isAvailable = isPendingInvitation(invitation)
+  const isAvailable = AsyncResult.isSuccess(clock) && isPendingInvitation(invitation, clock.value)
   const organizationName = invitation?.organizationName || localization.organization
   const role = invitation ? (roles?.[invitation.role] ?? invitation.role) : localization.member
 

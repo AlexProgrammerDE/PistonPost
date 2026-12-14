@@ -12,6 +12,7 @@ import {
   useListOrganizationInvitations,
 } from "@better-auth-ui/react/plugins/organization"
 import type { Invitation } from "better-auth/client"
+import { DateTime, Effect, Result } from "effect"
 import { Filter, Search, X } from "lucide-react"
 import type { ReactNode } from "react"
 import { type ComponentProps, useState } from "react"
@@ -36,6 +37,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { authCall } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -61,10 +63,13 @@ const invitationColumns = invitationColumnHelper.columns([
     enableHiding: false,
     filterFn: "includesString",
   }),
-  invitationColumnHelper.accessor((invitation) => new Date(invitation.createdAt).getTime(), {
-    id: "createdAt",
-    enableGlobalFilter: false,
-  }),
+  invitationColumnHelper.accessor(
+    (invitation) => DateTime.toEpochMillis(DateTime.makeUnsafe(invitation.createdAt)),
+    {
+      id: "createdAt",
+      enableGlobalFilter: false,
+    },
+  ),
   invitationColumnHelper.accessor("role", {
     enableGlobalFilter: false,
     filterFn: (row, columnId, value) =>
@@ -131,13 +136,17 @@ export function OrganizationInvitations({
   const selectedInvitations = table.getSelectedRowModel().rows
   const showSelection = canCancel.data?.success === true
 
-  async function cancelSelectedInvitations() {
-    const results = await Promise.allSettled(
-      selectedInvitations.map((row) =>
-        cancelInvitations.mutateAsync({ invitationId: row.original.id }),
-      ),
+  const cancelSelectedInvitations = Effect.gen(function* () {
+    // Each cancellation settles on its own, so one failure does not stop the others.
+    const results = yield* Effect.forEach(
+      selectedInvitations,
+      (row) =>
+        Effect.result(
+          authCall(() => cancelInvitations.mutateAsync({ invitationId: row.original.id })),
+        ),
+      { concurrency: "unbounded" },
     )
-    const canceledCount = results.filter((result) => result.status === "fulfilled").length
+    const canceledCount = results.filter((result) => Result.isSuccess(result)).length
 
     if (canceledCount > 0) {
       toast.success(
@@ -145,7 +154,7 @@ export function OrganizationInvitations({
       )
     }
     table.resetRowSelection(true)
-  }
+  })
 
   const [inviteOpen, setInviteOpen] = useState(false)
 

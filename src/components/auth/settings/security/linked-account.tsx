@@ -15,7 +15,9 @@ import {
   useLinkSocial,
   useUnlinkAccount,
 } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
 import type { Account } from "better-auth"
+import { Console } from "effect"
 import { Link2, Link2Off, Plug } from "lucide-react"
 import { toast } from "sonner"
 
@@ -31,6 +33,7 @@ import {
 } from "@/components/ui/item"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { authActionAtom } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 import { ReauthenticationAction } from "../../reauthentication"
@@ -59,6 +62,7 @@ export function LinkedAccount({ account, canUnlink = true, provider }: LinkedAcc
   })
 
   const { mutate: linkSocial, isPending: isLinking } = useLinkSocial(authClient)
+  const runAuthAction = useAtomSet(authActionAtom)
 
   const unlinkAccount = useUnlinkAccount(authClient, {
     meta: { errorPresentation: "inline" },
@@ -66,7 +70,7 @@ export function LinkedAccount({ account, canUnlink = true, provider }: LinkedAcc
       if (!isReauthenticationRequiredError(error)) {
         const message = getAuthErrorMessage(error, localization)
         if (message) {
-          console.error("[Better Auth UI]", error)
+          runAuthAction(Console.error("[Better Auth UI]", error))
           toast.error(message)
         }
       }

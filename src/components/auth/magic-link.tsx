@@ -5,6 +5,7 @@ import type { MagicLinkAuthClient } from "@better-auth-ui/core/plugins/magic-lin
 import { getSsoFallbackEmail } from "@better-auth-ui/core/plugins/sso"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { useSignInMagicLink } from "@better-auth-ui/react/plugins/magic-link"
+import { useAtomSet } from "@effect/atom-react"
 import { useIsMutating } from "@tanstack/react-query"
 import { useId } from "react"
 
@@ -17,6 +18,7 @@ import {
   FieldSeparator,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { magicLinkPlugin } from "@/lib/auth/magic-link-plugin"
 import { cn } from "@/lib/utils"
 
@@ -78,13 +80,18 @@ export function MagicLink({ className, socialLayout, socialPosition = "bottom" }
   })
   const isPending = signInMutating + signUpMutating > 0
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: { email: getSsoFallbackEmail() },
-    onSubmit: async ({ value }) =>
-      await signInMagicLink({
-        callbackURL: getAuthCallbackURL(baseURL, redirectTo),
-        email: value.email,
-      }),
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        authCall(() =>
+          signInMagicLink({
+            callbackURL: getAuthCallbackURL(baseURL, redirectTo),
+            email: value.email,
+          }),
+        ),
+      ),
   })
 
   const showSeparator = socialProviders && socialProviders.length > 0

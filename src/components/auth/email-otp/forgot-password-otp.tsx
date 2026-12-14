@@ -4,11 +4,13 @@ import { getAuthLinkURL, validateEmailAddress } from "@better-auth-ui/core"
 import type { EmailOtpAuthClient } from "@better-auth-ui/core/plugins/email-otp"
 import { useAuth, useAuthPlugin, useFetchOptions } from "@better-auth-ui/react"
 import { useRequestPasswordResetOtp } from "@better-auth-ui/react/plugins/email-otp"
+import { useAtomSet } from "@effect/atom-react"
 import { useId } from "react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { emailOtpPlugin } from "@/lib/auth/email-otp-plugin"
 import { cn } from "@/lib/utils"
 
@@ -51,10 +53,11 @@ export function ForgotPasswordOtp({ className }: ForgotPasswordOtpProps) {
     },
   )
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: { email: "" },
-    onSubmit: async ({ value }) =>
-      await requestPasswordResetOtp({ email: value.email, fetchOptions }),
+    onSubmit: ({ value }) =>
+      runAuthAction(authCall(() => requestPasswordResetOtp({ email: value.email, fetchOptions }))),
   })
 
   const Captcha = plugins.find((plugin) => plugin.captchaComponent)?.captchaComponent

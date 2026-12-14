@@ -30,10 +30,12 @@ import {
   useAdminUserSessions,
   useAdminUsers,
 } from "@better-auth-ui/react/plugins/admin"
+import { useAtomSet } from "@effect/atom-react"
 import { useDebouncedValue } from "@tanstack/react-pacer"
 import { keepPreviousData, useMutation } from "@tanstack/react-query"
 import type { SortingState } from "@tanstack/react-table"
 import type { BetterFetchError } from "better-auth/react"
+import { DateTime, Effect } from "effect"
 import {
   BanIcon,
   CheckIcon,
@@ -113,6 +115,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { adminPlugin } from "@/lib/auth/admin-plugin"
+import { authActionAtom, authCall, type AuthCallError } from "@/lib/auth/auth-action-atom"
 
 import { getAuthAdditionalFieldValidators, useAuthForm } from "../auth-form"
 import { useServerTableState } from "../server-table-state"
@@ -130,7 +133,7 @@ export type AdminUsersProps = {
 }
 
 const formatDate = (value: Date | string | undefined | null) =>
-  value ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(value)) : "–"
+  value ? DateTime.formatLocal(DateTime.makeUnsafe(value), { dateStyle: "medium" }) : "–"
 
 const asAdminRoles = (roles: string[]) => roles as ("user" | "admin")[]
 
@@ -171,9 +174,12 @@ const adminColumns = adminColumnHelper.columns([
     id: "status",
     enableSorting: false,
   }),
-  adminColumnHelper.accessor((user) => new Date(user.createdAt).getTime(), {
-    id: "createdAt",
-  }),
+  adminColumnHelper.accessor(
+    (user) => DateTime.toEpochMillis(DateTime.makeUnsafe(user.createdAt)),
+    {
+      id: "createdAt",
+    },
+  ),
 ])
 const EMPTY_USERS: AdminUser[] = []
 const INITIAL_ADMIN_SORTING: SortingState = [{ id: "createdAt", desc: true }]
@@ -643,6 +649,7 @@ function CreateUserDialog({
     user: ["set-role"],
   })
   const additionalFields = auth.additionalFields ?? []
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(additionalFields),
@@ -652,25 +659,27 @@ function CreateUserDialog({
       password: "",
       roles: [config.defaultRole],
     },
-    onSubmit: async ({ value }) => {
-      try {
-        await createUser.mutateAsync(
-          {
-            data: {
-              ...getAdditionalFieldSubmitValues(additionalFields, value.additionalFields),
-              emailVerified: value.emailVerified,
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        authCall(() =>
+          createUser.mutateAsync(
+            {
+              data: {
+                ...getAdditionalFieldSubmitValues(additionalFields, value.additionalFields),
+                emailVerified: value.emailVerified,
+              },
+              email: value.email,
+              name: value.name,
+              password: value.password,
+              ...(canSetRole.data?.success ? { role: asAdminRoles(value.roles) } : {}),
             },
-            email: value.email,
-            name: value.name,
-            password: value.password,
-            ...(canSetRole.data?.success ? { role: asAdminRoles(value.roles) } : {}),
-          },
-          { onSuccess: close },
-        )
-      } catch {
-        // The mutation reports the error through its configured handler.
-      }
-    },
+            { onSuccess: close },
+          ),
+        ).pipe(
+          // The mutation reports the error through its configured handler.
+          Effect.ignore,
+        ),
+      ),
   })
 
   useEffect(() => {
@@ -971,6 +980,7 @@ function UserInspector({
       ),
     [auth.additionalFields, user],
   )
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const profileForm = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(configuredUserFields),
@@ -979,43 +989,53 @@ function UserInspector({
       name: "",
       roles: [config.defaultRole],
     },
-    onSubmit: async ({ value }) => {
-      if (!user) return
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        Effect.gen(function* () {
+          if (!user) return
 
-      const mutations: Promise<unknown>[] = []
-      if (canUpdate.data?.success) {
-        mutations.push(
-          updateUser.mutateAsync({
-            userId: user.id,
-            data: {
-              ...getAdditionalFieldSubmitValues(configuredUserFields, value.additionalFields),
-              name: value.name.trim(),
-              ...(canSetEmail.data?.success
-                ? {
-                    email: value.email.trim(),
-                    emailVerified: value.emailVerified,
-                  }
-                : {}),
-            },
-          }),
-        )
-      }
-      if (canSetRole.data?.success && !isSelf) {
-        mutations.push(
-          setRoleMutation.mutateAsync({
-            userId: user.id,
-            role: asAdminRoles(value.roles),
-          }),
-        )
-      }
+          const mutations: Effect.Effect<unknown, AuthCallError>[] = []
+          if (canUpdate.data?.success) {
+            mutations.push(
+              authCall(() =>
+                updateUser.mutateAsync({
+                  userId: user.id,
+                  data: {
+                    ...getAdditionalFieldSubmitValues(configuredUserFields, value.additionalFields),
+                    name: value.name.trim(),
+                    ...(canSetEmail.data?.success
+                      ? {
+                          email: value.email.trim(),
+                          emailVerified: value.emailVerified,
+                        }
+                      : {}),
+                  },
+                }),
+              ),
+            )
+          }
+          if (canSetRole.data?.success && !isSelf) {
+            mutations.push(
+              authCall(() =>
+                setRoleMutation.mutateAsync({
+                  userId: user.id,
+                  role: asAdminRoles(value.roles),
+                }),
+              ),
+            )
+          }
 
-      try {
-        await Promise.all(mutations)
-        onOpenChange(false)
-      } catch {
-        // Mutation errors are rendered next to the form.
-      }
-    },
+          yield* Effect.all(mutations, { concurrency: "unbounded", discard: true }).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                onOpenChange(false)
+              }),
+            ),
+            // Mutation errors are rendered next to the form.
+            Effect.ignore,
+          )
+        }),
+      ),
   })
 
   useEffect(() => {
@@ -1623,9 +1643,19 @@ function PasswordDialog({
   const config = useAuthPlugin(adminPlugin)
   const [password, setPassword] = useState("")
   const [errorMessage, setErrorMessage] = useState<string>()
+  const runAuthAction = useAtomSet(authActionAtom)
   const mutation = useMutation(
     setAdminUserPasswordOptions(auth.authClient, () => {
-      setTimeout(() => mutation.reset(), 0)
+      // Reset after TanStack Query finishes settling this mutation.
+      runAuthAction(
+        Effect.sleep(0).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              mutation.reset()
+            }),
+          ),
+        ),
+      )
     }),
   )
   const close = () => {

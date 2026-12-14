@@ -10,6 +10,7 @@ import {
 import type { EmailOtpAuthClient } from "@better-auth-ui/core/plugins/email-otp"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { useResetPasswordOtp } from "@better-auth-ui/react/plugins/email-otp"
+import { useAtomSet } from "@effect/atom-react"
 import { useSelector } from "@tanstack/react-form"
 import { Eye, EyeOff } from "lucide-react"
 import { useEffect, useState } from "react"
@@ -24,6 +25,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { emailOtpPlugin } from "@/lib/auth/email-otp-plugin"
 import { cn } from "@/lib/utils"
 
@@ -110,6 +112,8 @@ export function ResetPasswordOtp({ className }: ResetPasswordOtpProps) {
       requiredMessage: localization.auth.fieldRequired,
     })
 
+  const runAuthAction = useAtomSet(authActionAtom)
+  const runAuthActionPromise = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       code: "",
@@ -117,13 +121,16 @@ export function ResetPasswordOtp({ className }: ResetPasswordOtpProps) {
       email: initialEmail,
       password: "",
     },
-    onSubmit: async ({ value }) => {
-      await resetPasswordOtp({
-        email: value.email,
-        otp: value.code,
-        password: value.password,
-      })
-    },
+    onSubmit: ({ value }) =>
+      runAuthActionPromise(
+        authCall(() =>
+          resetPasswordOtp({
+            email: value.email,
+            otp: value.code,
+            password: value.password,
+          }),
+        ),
+      ),
   })
   const email = useSelector(form.store, (state) => state.values.email)
 
@@ -195,7 +202,7 @@ export function ResetPasswordOtp({ className }: ResetPasswordOtpProps) {
                     name="otp"
                     value={field.state.value}
                     onChange={field.handleChange}
-                    onComplete={() => void submitAuthForm(form)}
+                    onComplete={() => runAuthAction(submitAuthForm(form))}
                   />
                 )}
               </form.AppField>

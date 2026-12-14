@@ -12,6 +12,7 @@ import {
   useInviteMember,
 } from "@better-auth-ui/react/plugins/organization"
 import type { Invitation } from "better-auth/client"
+import { DateTime } from "effect"
 import { Send, X } from "lucide-react"
 import type { ReactNode } from "react"
 import { toast } from "sonner"
@@ -117,7 +118,7 @@ export function OrganizationInvitationRow({
         key="createdAt"
         className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
       >
-        {new Date(invitation.createdAt).toLocaleString(undefined, {
+        {DateTime.formatLocal(DateTime.makeUnsafe(invitation.createdAt), {
           dateStyle: "short",
           timeStyle: "short",
         })}

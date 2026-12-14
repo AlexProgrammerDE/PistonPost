@@ -8,6 +8,8 @@ import {
 import type { OrganizationAuthClient } from "@better-auth-ui/core/plugins/organization"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { useCreateOrganization } from "@better-auth-ui/react/plugins/organization"
+import { useAtomSet } from "@effect/atom-react"
+import { Effect } from "effect"
 import { Briefcase } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
@@ -23,6 +25,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 
 import { getAuthAdditionalFieldValidators, isAuthFormFieldInvalid, useAuthForm } from "../auth-form"
@@ -54,22 +57,28 @@ export function CreateOrganizationDialog({
 
   const { mutateAsync: createOrganization } = useCreateOrganization(authClient)
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(additionalFields),
       name: "",
       slug: "",
     },
-    onSubmit: async ({ value }) => {
-      const generation = submissionAttemptGeneration.current
-      if (generation !== submissionGeneration.current) return
-      await createOrganization({
-        ...getAdditionalFieldSubmitValues(additionalFields, value.additionalFields),
-        name: value.name,
-        slug: hideSlug ? undefined : value.slug,
-      })
-      if (generation === submissionGeneration.current) onOpenChange(false)
-    },
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        Effect.gen(function* () {
+          const generation = submissionAttemptGeneration.current
+          if (generation !== submissionGeneration.current) return
+          yield* authCall(() =>
+            createOrganization({
+              ...getAdditionalFieldSubmitValues(additionalFields, value.additionalFields),
+              name: value.name,
+              slug: hideSlug ? undefined : value.slug,
+            }),
+          )
+          if (generation === submissionGeneration.current) onOpenChange(false)
+        }),
+      ),
   })
 
   useEffect(() => {

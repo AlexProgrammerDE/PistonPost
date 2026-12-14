@@ -4,6 +4,8 @@ import { createQrCodeSvgData } from "@better-auth-ui/core"
 import type { TwoFactorAuthClient, TwoFactorMethod } from "@better-auth-ui/core/plugins/two-factor"
 import { useAuth, useAuthPlugin, useCopyToClipboard } from "@better-auth-ui/react"
 import { useEnableTwoFactor, useVerifyTotp } from "@better-auth-ui/react/plugins/two-factor"
+import { useAtomSet } from "@effect/atom-react"
+import { Effect } from "effect"
 import { Check, Copy, Mail, ShieldCheck, Smartphone } from "lucide-react"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
@@ -27,6 +29,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { twoFactorPlugin } from "@/lib/auth/two-factor-plugin"
 import { useTwoFactorPasswordRequirement } from "@/lib/auth/use-two-factor-password"
 
@@ -61,6 +64,8 @@ export function EnableTwoFactorDialog({ open, onOpenChange }: EnableTwoFactorDia
     useTwoFactorPasswordRequirement()
 
   const twoFactorClient = authClient as TwoFactorAuthClient
+  const runAuthAction = useAtomSet(authActionAtom)
+  const runAuthActionPromise = useAtomSet(authActionAtom, { mode: "promise" })
 
   const [step, setStep] = useState<EnrollmentStep>("password")
   const [method, setMethod] = useState<TwoFactorMethod>(enrollmentMethods[0] ?? "totp")
@@ -88,10 +93,10 @@ export function EnableTwoFactorDialog({ open, onOpenChange }: EnableTwoFactorDia
     }
   }, [totpUri])
 
-  const copySetupKey = async () => {
+  const copySetupKey = () => {
     if (!setupKey) return
 
-    await copySetupKeyValue(setupKey)
+    runAuthAction(authCall(() => copySetupKeyValue(setupKey)))
   }
 
   const {
@@ -125,25 +130,26 @@ export function EnableTwoFactorDialog({ open, onOpenChange }: EnableTwoFactorDia
 
   const form = useAuthForm({
     defaultValues: { code: "", password: "" },
-    onSubmit: async ({ value }) => {
+    onSubmit: ({ value }) => {
       if (step === "backupCodes") {
         handleOpenChange(false)
         return
       }
-      if (step === "verify") {
-        await verifyCode(value.code)
-        return
-      }
-      await enableTwoFactor(requiresPassword ? { method, password: value.password } : { method })
+      if (step === "verify") return runAuthActionPromise(verifyCode(value.code))
+      return runAuthActionPromise(
+        authCall(() =>
+          enableTwoFactor(requiresPassword ? { method, password: value.password } : { method }),
+        ),
+      )
     },
   })
 
-  const verifyCode = async (completedCode: string) => {
+  const verifyCode = (completedCode: string) => {
     if (isPending || step !== "verify" || completedCode.length !== codeLength) {
-      return
+      return Effect.void
     }
 
-    await verifyTotp({ code: completedCode })
+    return authCall(() => verifyTotp({ code: completedCode }))
   }
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -309,7 +315,7 @@ export function EnableTwoFactorDialog({ open, onOpenChange }: EnableTwoFactorDia
                       name={field.name}
                       value={field.state.value}
                       onChange={field.handleChange}
-                      onComplete={() => void submitAuthForm(form)}
+                      onComplete={() => runAuthAction(submitAuthForm(form))}
                     />
                   )}
                 </form.AppField>

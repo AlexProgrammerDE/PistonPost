@@ -9,7 +9,9 @@ import {
   useVerifyTotp,
   useVerifyTwoFactorOtp,
 } from "@better-auth-ui/react/plugins/two-factor"
+import { useAtomSet } from "@effect/atom-react"
 import { useQueryClient } from "@tanstack/react-query"
+import { Effect } from "effect"
 import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -18,6 +20,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import {
   clearTwoFactorMethods,
   readTwoFactorMethods,
@@ -75,13 +78,22 @@ export function TwoFactorChallenge({ className }: TwoFactorChallengeProps) {
     setMethod(stored[0] ?? "totp")
   }, [])
 
-  const onVerified = async () => {
-    clearTwoFactorMethods()
-    await queryClient.invalidateQueries({
-      queryKey: authQueryKeys.listSessions(session.data?.user.id),
-    })
-    navigate({ to: redirectTo })
-  }
+  const runAuthAction = useAtomSet(authActionAtom)
+  const runAuthActionPromise = useAtomSet(authActionAtom, { mode: "promise" })
+
+  // TanStack Query waits for this before the verify call settles.
+  const onVerified = () =>
+    runAuthActionPromise(
+      Effect.gen(function* () {
+        clearTwoFactorMethods()
+        yield* authCall(() =>
+          queryClient.invalidateQueries({
+            queryKey: authQueryKeys.listSessions(session.data?.user.id),
+          }),
+        )
+        navigate({ to: redirectTo })
+      }),
+    )
 
   const { mutateAsync: sendTwoFactorOtp, isPending: isSendingOtp } = useSendTwoFactorOtp(
     twoFactorClient,
@@ -116,13 +128,13 @@ export function TwoFactorChallenge({ className }: TwoFactorChallengeProps) {
 
   const form = useAuthForm({
     defaultValues: { backupCode: "", code: "", trustDevice: false },
-    onSubmit: async ({ value }) => {
+    onSubmit: ({ value }) => {
       const trust = trustDeviceEnabled ? { trustDevice: value.trustDevice } : {}
-      if (method === "backup") {
-        await verifyBackupCode({ code: value.backupCode.trim(), ...trust })
-        return
-      }
-      await verifyCode(value.code)
+      return runAuthActionPromise(
+        method === "backup"
+          ? authCall(() => verifyBackupCode({ code: value.backupCode.trim(), ...trust }))
+          : verifyCode(value.code),
+      )
     },
   })
 
@@ -132,24 +144,23 @@ export function TwoFactorChallenge({ className }: TwoFactorChallengeProps) {
     setMethod(next)
   }
 
-  const verifyCode = async (completedCode: string) => {
+  const verifyCode = (completedCode: string) => {
     if (
       isPending ||
       needsOtpRequest ||
       method === "backup" ||
       completedCode.length !== codeLength
     ) {
-      return
+      return Effect.void
     }
 
     const trust = trustDeviceEnabled ? { trustDevice: form.state.values.trustDevice } : {}
 
     if (method === "otp") {
-      await verifyTwoFactorOtp({ code: completedCode, ...trust })
-      return
+      return authCall(() => verifyTwoFactorOtp({ code: completedCode, ...trust }))
     }
 
-    await verifyTotp({ code: completedCode, ...trust })
+    return authCall(() => verifyTotp({ code: completedCode, ...trust }))
   }
 
   const description =
@@ -234,7 +245,7 @@ export function TwoFactorChallenge({ className }: TwoFactorChallengeProps) {
                       name={field.name}
                       value={field.state.value}
                       onChange={field.handleChange}
-                      onComplete={() => void submitAuthForm(form)}
+                      onComplete={() => runAuthAction(submitAuthForm(form))}
                     />
                   )}
                 </form.AppField>
@@ -267,7 +278,7 @@ export function TwoFactorChallenge({ className }: TwoFactorChallengeProps) {
                   <Button
                     type="button"
                     disabled={isSendingOtp}
-                    onClick={() => void runAuthFormAction(form, () => sendTwoFactorOtp())}
+                    onClick={() => runAuthAction(runAuthFormAction(form, () => sendTwoFactorOtp()))}
                   >
                     {isSendingOtp && <Spinner />}
 
@@ -291,7 +302,7 @@ export function TwoFactorChallenge({ className }: TwoFactorChallengeProps) {
                     type="button"
                     variant="outline"
                     disabled={isPending || isCoolingDown}
-                    onClick={() => void runAuthFormAction(form, () => sendTwoFactorOtp())}
+                    onClick={() => runAuthAction(runAuthFormAction(form, () => sendTwoFactorOtp()))}
                   >
                     {isCoolingDown
                       ? localization.auth.resendIn.replace("{{seconds}}", String(cooldown))

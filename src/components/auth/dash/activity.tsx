@@ -20,6 +20,7 @@ import {
   useDashUserAuditLogs,
 } from "@better-auth-ui/react/plugins/dash"
 import { useActiveMemberRole } from "@better-auth-ui/react/plugins/organization"
+import { useAtomValue } from "@effect/atom-react"
 import { useDebouncedValue } from "@tanstack/react-pacer"
 import { keepPreviousData } from "@tanstack/react-query"
 import {
@@ -29,6 +30,8 @@ import {
   rowPaginationFeature,
   tableFeatures,
 } from "@tanstack/react-table"
+import { DateTime, Option } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import {
   Activity,
   Building2,
@@ -76,6 +79,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { dashPlugin } from "@/lib/auth/dash-plugin"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
+import { nowAtom } from "@/lib/clock-atom"
 import { cn } from "@/lib/utils"
 
 import { useServerTableState } from "../server-table-state"
@@ -122,10 +126,10 @@ export type OrganizationActivityProps = {
 const generateN = (count: number) =>
   Array.from({ length: Math.max(0, Math.floor(count)) }, (_, index) => index + 1)
 
-const formatRelativeTime = (value: string) => {
-  const date = new Date(value)
-  const seconds = Math.floor((Date.now() - date.getTime()) / 1000)
-  if (!Number.isFinite(seconds)) return value
+const formatRelativeTime = (value: string, now: number) => {
+  const date = DateTime.make(value)
+  if (Option.isNone(date)) return value
+  const seconds = Math.floor((now - DateTime.toEpochMillis(date.value)) / 1000)
 
   const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" })
   const units: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -181,7 +185,21 @@ function ActivityRow({ event }: { event: DashAuditLog }) {
     localization.unknownEvent
   const detail = getDashEventDetail(event)
   const location = getDashEventLocation(event, showIpAddress)
-  const absoluteTime = new Date(event.createdAt).toLocaleString()
+  const clock = useAtomValue(nowAtom)
+  const createdAt = DateTime.make(event.createdAt)
+  // The same fields that Date.prototype.toLocaleString shows by default.
+  const absoluteTime = Option.match(createdAt, {
+    onNone: () => "Invalid Date",
+    onSome: (value) =>
+      DateTime.formatLocal(value, {
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        second: "numeric",
+      }),
+  })
 
   return (
     <li className="flex items-start gap-3 py-4 first:pt-0 last:pb-0">
@@ -196,7 +214,10 @@ function ActivityRow({ event }: { event: DashAuditLog }) {
             dateTime={event.createdAt}
             title={absoluteTime}
           >
-            {formatRelativeTime(event.createdAt)}
+            {/* The clock has no time on the server and the first render, so show the exact time. */}
+            {AsyncResult.isSuccess(clock)
+              ? formatRelativeTime(event.createdAt, clock.value)
+              : absoluteTime}
           </time>
         </div>
         {(detail || location) && (

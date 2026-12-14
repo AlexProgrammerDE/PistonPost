@@ -13,6 +13,8 @@ import {
   useHasPermission,
   useUpdateOrganization,
 } from "@better-auth-ui/react/plugins/organization"
+import { useAtomSet } from "@effect/atom-react"
+import { Effect } from "effect"
 import { useEffect } from "react"
 import { toast } from "sonner"
 
@@ -20,6 +22,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -56,22 +59,28 @@ export function OrganizationProfile({
     onSuccess: () => toast.success(organizationLocalization.organizationUpdatedSuccess),
   })
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(additionalFields),
       name: "",
       slug: "",
     },
-    onSubmit: async ({ value }) => {
-      if (!activeOrganization || !canUpdate.data?.success) return
-      await commitOrganizationUpdate({
-        data: {
-          ...getAdditionalFieldSubmitValues(additionalFields, value.additionalFields),
-          name: value.name,
-          ...(!hideSlug && { slug: value.slug }),
-        },
-      })
-    },
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        Effect.gen(function* () {
+          if (!activeOrganization || !canUpdate.data?.success) return
+          yield* authCall(() =>
+            commitOrganizationUpdate({
+              data: {
+                ...getAdditionalFieldSubmitValues(additionalFields, value.additionalFields),
+                name: value.name,
+                ...(!hideSlug && { slug: value.slug }),
+              },
+            }),
+          )
+        }),
+      ),
   })
 
   useEffect(() => {

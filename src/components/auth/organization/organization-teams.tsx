@@ -22,6 +22,8 @@ import {
   useRemoveTeamMember,
   useUpdateTeam,
 } from "@better-auth-ui/react/plugins/organization"
+import { useAtomSet } from "@effect/atom-react"
+import { Effect } from "effect"
 import { Pencil, Plus, Trash2, UserPlus, UserRoundMinus, Users } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
@@ -59,6 +61,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 
 import { getAuthAdditionalFieldValidators, isAuthFormFieldInvalid, useAuthForm } from "../auth-form"
@@ -257,29 +260,33 @@ function TeamDialog({
     () => fieldsWithModelValues(teamFields, team ?? {}),
     [team, teamFields],
   )
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(configuredTeamFields),
       name: team?.name ?? "",
     },
-    onSubmit: async ({ value }) => {
-      const name = value.name.trim()
-      if (!name || !organizationId || (!team && teamLimitReached)) return
-      if (team && !canUpdate.data?.success) return
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        Effect.gen(function* () {
+          const name = value.name.trim()
+          if (!name || !organizationId || (!team && teamLimitReached)) return
+          if (team && !canUpdate.data?.success) return
 
-      const data = {
-        ...getAdditionalFieldSubmitValues(configuredTeamFields, value.additionalFields),
-        name,
-        organizationId,
-      }
+          const data = {
+            ...getAdditionalFieldSubmitValues(configuredTeamFields, value.additionalFields),
+            name,
+            organizationId,
+          }
 
-      try {
-        if (team) await updateTeam.mutateAsync({ teamId: team.id, data })
-        else await createTeam.mutateAsync(data)
-      } catch {
-        // The mutation reports the error through its configured handler.
-      }
-    },
+          yield* authCall(() =>
+            team ? updateTeam.mutateAsync({ teamId: team.id, data }) : createTeam.mutateAsync(data),
+          ).pipe(
+            // The mutation reports the error through its configured handler.
+            Effect.ignore,
+          )
+        }),
+      ),
   })
 
   useEffect(() => {

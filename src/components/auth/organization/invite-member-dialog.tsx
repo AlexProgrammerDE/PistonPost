@@ -20,6 +20,8 @@ import {
   useListRoles,
   useListTeams,
 } from "@better-auth-ui/react/plugins/organization"
+import { useAtomSet } from "@effect/atom-react"
+import { Effect } from "effect"
 import { ChevronDown, UserPlus } from "lucide-react"
 import { useEffect, useMemo, useRef } from "react"
 import { toast } from "sonner"
@@ -50,6 +52,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -124,6 +127,7 @@ export function InviteMemberDialog({ open, onOpenChange }: InviteMemberDialogPro
     (invitations.data?.filter((invitation) => invitation.status === "pending").length ?? 0) >=
       invitationLimit
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(invitationFields),
@@ -131,29 +135,35 @@ export function InviteMemberDialog({ open, onOpenChange }: InviteMemberDialogPro
       roles: [] as string[],
       teamId: "",
     },
-    onSubmit: async ({ value }) => {
-      if (
-        !activeOrganizationId ||
-        !canInvite.data?.success ||
-        value.roles.length === 0 ||
-        atInvitationLimit
-      )
-        return
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        Effect.gen(function* () {
+          if (
+            !activeOrganizationId ||
+            !canInvite.data?.success ||
+            value.roles.length === 0 ||
+            atInvitationLimit
+          )
+            return
 
-      const teamId = teams.data?.some((team) => team.id === value.teamId) ? value.teamId : undefined
+          const teamId = teams.data?.some((team) => team.id === value.teamId)
+            ? value.teamId
+            : undefined
 
-      try {
-        await inviteMember({
-          ...getAdditionalFieldSubmitValues(invitationFields, value.additionalFields),
-          email: value.email.trim(),
-          organizationId: activeOrganizationId,
-          role: value.roles as Parameters<typeof inviteMember>[0]["role"],
-          teamId,
-        })
-      } catch {
-        // The mutation reports the error through its configured handler.
-      }
-    },
+          yield* authCall(() =>
+            inviteMember({
+              ...getAdditionalFieldSubmitValues(invitationFields, value.additionalFields),
+              email: value.email.trim(),
+              organizationId: activeOrganizationId,
+              role: value.roles as Parameters<typeof inviteMember>[0]["role"],
+              teamId,
+            }),
+          ).pipe(
+            // The mutation reports the error through its configured handler.
+            Effect.ignore,
+          )
+        }),
+      ),
   })
 
   useEffect(() => {

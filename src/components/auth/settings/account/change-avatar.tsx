@@ -2,6 +2,8 @@
 
 import { fileToAvatarDataUrl } from "@better-auth-ui/core"
 import { useAuth, useSession, useUpdateUser } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
+import { Console, Effect } from "effect"
 import { Trash2, Upload } from "lucide-react"
 import { type ChangeEvent, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -16,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 export type ChangeAvatarProps = {
@@ -33,8 +36,9 @@ export function ChangeAvatar({ className }: ChangeAvatarProps) {
   const [isDeleting, setIsDeleting] = useState(false)
 
   const isPending = updatePending || isUploading || isDeleting
+  const startAuthAction = useAtomSet(authActionAtom)
 
-  async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
+  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
 
@@ -42,42 +46,69 @@ export function ChangeAvatar({ className }: ChangeAvatarProps) {
 
     setIsUploading(true)
 
-    try {
-      const resized = (await avatar.resize?.(file, avatar.size, avatar.extension)) || file
+    const { resize, upload } = avatar
+    startAuthAction(
+      Effect.gen(function* () {
+        const resized =
+          (resize
+            ? yield* authCall(() => resize(file, avatar.size, avatar.extension))
+            : undefined) || file
 
-      const image = (await avatar.upload?.(resized)) || (await fileToAvatarDataUrl(resized))
+        const image =
+          (upload ? yield* authCall(() => upload(resized)) : undefined) ||
+          (yield* authCall(() => fileToAvatarDataUrl(resized)))
 
-      updateUser(
-        { image },
-        {
-          onSuccess: () => toast.success(localization.settings.avatarChangedSuccess),
-        },
-      )
-    } catch (error) {
-      console.error("[Better Auth UI] Image operation failed", error)
-      toast.error(localization.errors.imageUploadFailed)
-    }
-
-    setIsUploading(false)
+        updateUser(
+          { image },
+          {
+            onSuccess: () => toast.success(localization.settings.avatarChangedSuccess),
+          },
+        )
+      }).pipe(
+        Effect.catchTag("AuthCallError", ({ cause }) =>
+          Console.error("[Better Auth UI] Image operation failed", cause).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                toast.error(localization.errors.imageUploadFailed)
+              }),
+            ),
+          ),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            setIsUploading(false)
+          }),
+        ),
+      ),
+    )
   }
 
-  async function handleDelete() {
+  function handleDelete() {
     const currentImage = session?.user.image
+    const deleteAvatar = avatar.delete
 
     updateUser(
       { image: null },
       {
-        onSuccess: async () => {
-          if (currentImage) {
-            setIsDeleting(true)
-            try {
-              await avatar.delete?.(currentImage)
-            } finally {
-              setIsDeleting(false)
-            }
-          }
+        onSuccess: () => {
+          startAuthAction(
+            Effect.gen(function* () {
+              if (currentImage) {
+                setIsDeleting(true)
+                yield* (
+                  deleteAvatar ? authCall(() => deleteAvatar(currentImage)) : Effect.void
+                ).pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      setIsDeleting(false)
+                    }),
+                  ),
+                )
+              }
 
-          toast.success(localization.settings.avatarDeletedSuccess)
+              toast.success(localization.settings.avatarDeletedSuccess)
+            }),
+          )
         },
       },
     )

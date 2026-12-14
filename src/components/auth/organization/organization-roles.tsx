@@ -17,6 +17,8 @@ import {
   useListRoles,
   useUpdateRole,
 } from "@better-auth-ui/react/plugins/organization"
+import { useAtomSet } from "@effect/atom-react"
+import { Effect, Result } from "effect"
 import { Filter, Pencil, Plus, Search, Trash2, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
@@ -63,6 +65,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -178,19 +181,23 @@ export function OrganizationRoles({ organizationId }: { organizationId: string }
   const selectedRoles = table.getSelectedRowModel().rows
   const showSelection = canDelete.data?.success === true
 
-  async function deleteSelectedRoles() {
-    const results = await Promise.allSettled(
-      selectedRoles.map((row) =>
-        deleteRoles.mutateAsync({ roleId: row.original.id, organizationId }),
-      ),
+  const deleteSelectedRoles = Effect.gen(function* () {
+    // Each deletion settles on its own, so one failure does not stop the others.
+    const results = yield* Effect.forEach(
+      selectedRoles,
+      (row) =>
+        Effect.result(
+          authCall(() => deleteRoles.mutateAsync({ roleId: row.original.id, organizationId })),
+        ),
+      { concurrency: "unbounded" },
     )
-    const deletedCount = results.filter((result) => result.status === "fulfilled").length
+    const deletedCount = results.filter((result) => Result.isSuccess(result)).length
 
     if (deletedCount > 0) {
       toast.success(localization.rolesDeleted.replace("{{count}}", String(deletedCount)))
     }
     table.resetRowSelection(true)
-  }
+  })
 
   return (
     <div className="flex flex-col gap-4">
@@ -558,57 +565,66 @@ function RoleDialog({
     () => fieldsWithModelValues(roleFields, role ?? {}),
     [role, roleFields],
   )
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(configuredRoleFields),
       name: role?.role ?? "",
       permission: role?.permission ?? ({} as Record<string, string[]>),
     },
-    onSubmit: async ({ value }) => {
-      const roleName = value.name.trim()
-      if (!roleName) return
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        Effect.gen(function* () {
+          const roleName = value.name.trim()
+          if (!roleName) return
 
-      try {
-        if (Object.values(value.permission).some((actions) => actions.length > 0)) {
-          const access = await authClient.organization.hasPermission({
-            organizationId,
-            permissions: value.permission as Parameters<
-              OrganizationRolesAuthClient["organization"]["hasPermission"]
-            >[0]["permissions"],
-          })
+          if (Object.values(value.permission).some((actions) => actions.length > 0)) {
+            const access = yield* authCall(() =>
+              authClient.organization.hasPermission({
+                organizationId,
+                permissions: value.permission as Parameters<
+                  OrganizationRolesAuthClient["organization"]["hasPermission"]
+                >[0]["permissions"],
+              }),
+            )
 
-          if (access.error || !access.data?.success) {
-            toast.error(localization.permissionsLimitedDescription)
-            return
+            if (access.error || !access.data?.success) {
+              toast.error(localization.permissionsLimitedDescription)
+              return
+            }
           }
-        }
 
-        const additionalFields = getAdditionalFieldSubmitValues(
-          configuredRoleFields,
-          value.additionalFields,
-        )
-        if (role) {
-          await updateRole.mutateAsync({
-            organizationId,
-            roleId: role.id,
-            data: {
-              ...additionalFields,
-              roleName,
-              permission: value.permission,
-            },
-          })
-        } else {
-          await createRole.mutateAsync({
-            organizationId,
-            role: roleName,
-            permission: value.permission,
-            additionalFields,
-          })
-        }
-      } catch {
-        // The mutation reports the error through its configured handler.
-      }
-    },
+          const additionalFields = getAdditionalFieldSubmitValues(
+            configuredRoleFields,
+            value.additionalFields,
+          )
+          if (role) {
+            yield* authCall(() =>
+              updateRole.mutateAsync({
+                organizationId,
+                roleId: role.id,
+                data: {
+                  ...additionalFields,
+                  roleName,
+                  permission: value.permission,
+                },
+              }),
+            )
+          } else {
+            yield* authCall(() =>
+              createRole.mutateAsync({
+                organizationId,
+                role: roleName,
+                permission: value.permission,
+                additionalFields,
+              }),
+            )
+          }
+        }).pipe(
+          // The mutation reports the error through its configured handler.
+          Effect.ignore,
+        ),
+      ),
   })
 
   useEffect(() => {

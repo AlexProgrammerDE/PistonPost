@@ -10,7 +10,9 @@ import {
   useDenyDevice,
   useVerifyDeviceCode,
 } from "@better-auth-ui/react/plugins/device-authorization"
+import { useAtomSet } from "@effect/atom-react"
 import { useSelector } from "@tanstack/react-form"
+import { Effect } from "effect"
 import { REGEXP_ONLY_DIGITS_AND_CHARS } from "input-otp"
 import { CheckIcon, CircleCheckIcon, CircleXIcon, XIcon } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from "react"
@@ -28,6 +30,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@/components/ui/input-otp"
 import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
+import { type AuthCallError, authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { deviceAuthorizationPlugin } from "@/lib/auth/device-authorization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -152,31 +155,34 @@ export function DeviceAuthorization({ className }: DeviceAuthorizationProps) {
   })
 
   const submitCode = useCallback(
-    async (completedCode: string) => {
-      const normalizedCode = normalizeDeviceCode(completedCode)
+    (completedCode: string) =>
+      Effect.gen(function* () {
+        const normalizedCode = normalizeDeviceCode(completedCode)
 
-      if (
-        isSessionPending ||
-        isVerifying ||
-        normalizedCode.length !== userCodeLength ||
-        normalizedCode === submittedCodeRef.current
-      ) {
-        return
-      }
+        if (
+          isSessionPending ||
+          isVerifying ||
+          normalizedCode.length !== userCodeLength ||
+          normalizedCode === submittedCodeRef.current
+        ) {
+          return
+        }
 
-      submittedCodeRef.current = normalizedCode
+        submittedCodeRef.current = normalizedCode
 
-      if (!session) {
-        const verificationPath = `${basePaths.auth}/${deviceAuthorizationViewPaths.auth.deviceAuthorization}?user_code=${encodeURIComponent(normalizedCode)}`
-        const signInPath = `${basePaths.auth}/${viewPaths.auth.signIn}?redirectTo=${encodeURIComponent(verificationPath)}`
-        navigate({ to: signInPath })
-        return
-      }
+        if (!session) {
+          const verificationPath = `${basePaths.auth}/${deviceAuthorizationViewPaths.auth.deviceAuthorization}?user_code=${encodeURIComponent(normalizedCode)}`
+          const signInPath = `${basePaths.auth}/${viewPaths.auth.signIn}?redirectTo=${encodeURIComponent(verificationPath)}`
+          navigate({ to: signInPath })
+          return
+        }
 
-      await verifyDeviceCode({
-        query: { user_code: normalizedCode },
-      })
-    },
+        yield* authCall(() =>
+          verifyDeviceCode({
+            query: { user_code: normalizedCode },
+          }),
+        )
+      }),
     [
       basePaths.auth,
       deviceAuthorizationViewPaths.auth.deviceAuthorization,
@@ -191,17 +197,18 @@ export function DeviceAuthorization({ className }: DeviceAuthorizationProps) {
   )
 
   const handleSubmit = useCallback(
-    async (code: string) => {
-      const normalizedCode = normalizeDeviceCode(code)
-      if (normalizedCode.length !== userCodeLength) {
-        dispatch({
-          type: "verificationFailed",
-          message: localization.invalidDeviceCode,
-        })
-        return
-      }
-      await submitCode(normalizedCode)
-    },
+    (code: string) =>
+      Effect.gen(function* () {
+        const normalizedCode = normalizeDeviceCode(code)
+        if (normalizedCode.length !== userCodeLength) {
+          dispatch({
+            type: "verificationFailed",
+            message: localization.invalidDeviceCode,
+          })
+          return
+        }
+        yield* submitCode(normalizedCode)
+      }),
     [localization.invalidDeviceCode, submitCode, userCodeLength],
   )
 
@@ -263,7 +270,7 @@ type DeviceCodeFormProps = {
   initialUserCode: string
   userCodeLength: number
   onCodeChange: (value: string) => void
-  onSubmitCode: (code: string) => Promise<void>
+  onSubmitCode: (code: string) => Effect.Effect<void, AuthCallError>
 }
 
 function DeviceCodeForm({
@@ -282,11 +289,11 @@ function DeviceCodeForm({
   const firstGroup = slots.slice(0, groupBreak)
   const secondGroup = slots.slice(groupBreak)
   const errorId = "device-code-error"
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const startAuthAction = useAtomSet(authActionAtom)
   const form = useAuthForm({
     defaultValues: { userCode: initialUserCode },
-    onSubmit: async ({ value }) => {
-      await onSubmitCode(value.userCode)
-    },
+    onSubmit: ({ value }) => runAuthAction(onSubmitCode(value.userCode)),
   })
   const userCodeComplete = useSelector(
     form.store,
@@ -296,9 +303,9 @@ function DeviceCodeForm({
   useEffect(() => {
     form.setFieldValue("userCode", initialUserCode)
     if (initialUserCode.length === userCodeLength) {
-      void onSubmitCode(initialUserCode).catch(() => undefined)
+      startAuthAction(Effect.ignore(onSubmitCode(initialUserCode)))
     }
-  }, [form.setFieldValue, initialUserCode, onSubmitCode, userCodeLength])
+  }, [form.setFieldValue, initialUserCode, onSubmitCode, startAuthAction, userCodeLength])
 
   return (
     <Card className={className}>
@@ -336,7 +343,7 @@ function DeviceCodeForm({
                         field.handleChange(nextCode)
                         onCodeChange(nextCode)
                         if (nextCode.length === userCodeLength)
-                          void onSubmitCode(nextCode).catch(() => undefined)
+                          startAuthAction(Effect.ignore(onSubmitCode(nextCode)))
                       }}
                     >
                       <InputOTPGroup>

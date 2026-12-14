@@ -7,7 +7,9 @@ import {
   useRequestEmailChangeOtp,
   useSendVerificationOtp,
 } from "@better-auth-ui/react/plugins/email-otp"
+import { useAtomSet } from "@effect/atom-react"
 import { useSelector } from "@tanstack/react-form"
+import { Effect } from "effect"
 import { useEffect, useReducer } from "react"
 import { toast } from "sonner"
 
@@ -16,6 +18,7 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { emailOtpPlugin } from "@/lib/auth/email-otp-plugin"
 import { cn } from "@/lib/utils"
 
@@ -106,41 +109,44 @@ export function ChangeEmailOtp({ className }: ChangeEmailOtpProps) {
   })
 
   const isPending = isSending || isRequesting || isChanging
+  const runAuthAction = useAtomSet(authActionAtom)
+  const runAuthActionPromise = useAtomSet(authActionAtom, { mode: "promise" })
 
-  const submitCode = async (completedCode: string) => {
-    if (isPending || state.step === "email") return
+  const submitCode = (completedCode: string) => {
+    if (isPending || state.step === "email") return Effect.void
 
     if (state.step === "currentCode") {
-      await requestEmailChangeOtp({
-        newEmail: state.newEmail,
-        otp: completedCode,
-      })
-      return
+      return authCall(() =>
+        requestEmailChangeOtp({
+          newEmail: state.newEmail,
+          otp: completedCode,
+        }),
+      )
     }
 
-    await changeEmailOtp({ newEmail: state.newEmail, otp: completedCode })
+    return authCall(() => changeEmailOtp({ newEmail: state.newEmail, otp: completedCode }))
   }
 
   const form = useAuthForm({
     defaultValues: { code: "", email: "" },
-    onSubmit: async ({ value }) => {
-      if (state.step === "email") {
-        const newEmail = value.email
+    onSubmit: ({ value }) => {
+      if (state.step !== "email") return runAuthActionPromise(submitCode(value.code))
 
-        if (verifyCurrentEmail && currentEmail) {
-          await sendVerificationOtp(
-            { email: currentEmail, type: "change-email" },
-            {
-              onSuccess: () => dispatch({ type: "currentEmailChallenged", newEmail }),
-            },
-          )
-          return
-        }
-
-        await requestEmailChangeOtp({ newEmail })
-        return
+      const newEmail = value.email
+      if (verifyCurrentEmail && currentEmail) {
+        return runAuthActionPromise(
+          authCall(() =>
+            sendVerificationOtp(
+              { email: currentEmail, type: "change-email" },
+              {
+                onSuccess: () => dispatch({ type: "currentEmailChallenged", newEmail }),
+              },
+            ),
+          ),
+        )
       }
-      await submitCode(value.code)
+
+      return runAuthActionPromise(authCall(() => requestEmailChangeOtp({ newEmail })))
     },
   })
   const codeComplete = useSelector(
@@ -221,7 +227,7 @@ export function ChangeEmailOtp({ className }: ChangeEmailOtpProps) {
                         name="otp"
                         value={field.state.value}
                         onChange={field.handleChange}
-                        onComplete={() => void submitAuthForm(form)}
+                        onComplete={() => runAuthAction(submitAuthForm(form))}
                       />
                     )}
                   </form.AppField>

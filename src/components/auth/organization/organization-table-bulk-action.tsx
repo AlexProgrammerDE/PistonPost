@@ -1,5 +1,7 @@
 "use client"
 
+import { useAtomSet } from "@effect/atom-react"
+import { Effect } from "effect"
 import { Trash2 } from "lucide-react"
 import { useState } from "react"
 
@@ -16,6 +18,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { authActionAtom } from "@/lib/auth/auth-action-atom"
 
 export function OrganizationTableBulkAction({
   actionLabel,
@@ -33,10 +36,12 @@ export function OrganizationTableBulkAction({
   description: string
   disabled?: boolean
   isPending: boolean
-  onConfirm: () => Promise<void>
+  /** Runs the bulk action. The dialog closes when it succeeds. */
+  onConfirm: Effect.Effect<void>
   selectedLabel: string
 }) {
   const [open, setOpen] = useState(false)
+  const runAuthAction = useAtomSet(authActionAtom)
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -63,9 +68,16 @@ export function OrganizationTableBulkAction({
             <AlertDialogCancel disabled={isPending}>{cancelLabel}</AlertDialogCancel>
             <Button
               disabled={isPending}
-              onClick={async () => {
-                await onConfirm()
-                setOpen(false)
+              onClick={() => {
+                runAuthAction(
+                  onConfirm.pipe(
+                    Effect.andThen(
+                      Effect.sync(() => {
+                        setOpen(false)
+                      }),
+                    ),
+                  ),
+                )
               }}
               variant="destructive"
             >

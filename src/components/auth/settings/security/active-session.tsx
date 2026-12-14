@@ -1,8 +1,10 @@
 "use client"
 
 import { useAuth, useRevokeSession, useSession } from "@better-auth-ui/react"
+import { useAtomValue } from "@effect/atom-react"
 import type { Session } from "better-auth"
 import Bowser from "bowser"
+import { AsyncResult } from "effect/reactivity"
 import { LogOut, Monitor, Smartphone, X } from "lucide-react"
 import { toast } from "sonner"
 
@@ -17,9 +19,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item"
 import { Spinner } from "@/components/ui/spinner"
+import { nowAtom } from "@/lib/clock-atom"
 
-function timeAgo(date: Date) {
-  const seconds = Math.floor((Date.now() - date.getTime()) / 1000)
+function timeAgo(date: Date, now: number) {
+  const seconds = Math.floor((now - date.getTime()) / 1000)
   const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" })
 
   const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -62,6 +65,10 @@ export function ActiveSession({ activeSession }: ActiveSessionProps) {
     onSuccess: () => toast.success(localization.settings.revokeSessionSuccess),
   })
 
+  // The clock has no time on the server and the first render, so the age shows after hydration.
+  const clock = useAtomValue(nowAtom)
+  const now = AsyncResult.isSuccess(clock) ? clock.value : null
+
   const isCurrentSession = activeSession.token === session?.session.token
   const ua = Bowser.parse(activeSession.userAgent || "")
   const isMobile = ua.platform.type === "mobile" || ua.platform.type === "tablet"
@@ -77,9 +84,10 @@ export function ActiveSession({ activeSession }: ActiveSessionProps) {
         {isCurrentSession ? (
           <Badge variant="secondary">{localization.settings.currentSession}</Badge>
         ) : (
-          activeSession.createdAt && (
+          activeSession.createdAt &&
+          now !== null && (
             <ItemDescription className="capitalize">
-              {timeAgo(activeSession.createdAt)}
+              {timeAgo(activeSession.createdAt, now)}
             </ItemDescription>
           )
         )}

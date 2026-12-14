@@ -7,6 +7,8 @@ import {
   validateStringLength,
 } from "@better-auth-ui/core"
 import { useAuth, useResetPassword } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
+import { Effect } from "effect"
 import { Eye, EyeOff } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
@@ -19,6 +21,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 import { isAuthFormFieldInvalid, useAuthForm } from "./auth-form"
@@ -76,24 +79,27 @@ export function ResetPassword({ className }: ResetPasswordProps) {
     }
   }, [localization.auth.invalidResetPasswordToken, navigate, signInURL])
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: { confirmPassword: "", password: "" },
-    onSubmit: async ({ value }) => {
-      const searchParams = new URLSearchParams(window.location.search)
-      const token = searchParams.get("token") as string
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        Effect.gen(function* () {
+          const searchParams = new URLSearchParams(window.location.search)
+          const token = searchParams.get("token") as string
 
-      if (!token) {
-        toast.error(localization.auth.invalidResetPasswordToken)
-        navigate({ to: signInURL })
-        return
-      }
+          if (!token) {
+            toast.error(localization.auth.invalidResetPasswordToken)
+            navigate({ to: signInURL })
+            return
+          }
 
-      try {
-        await resetPassword({ token, newPassword: value.password })
-      } catch {
-        // The mutation reports the error through its configured handler.
-      }
-    },
+          yield* authCall(() => resetPassword({ token, newPassword: value.password })).pipe(
+            // The mutation reports the error through its configured handler.
+            Effect.catchTag("AuthCallError", () => Effect.void),
+          )
+        }),
+      ),
   })
 
   return (

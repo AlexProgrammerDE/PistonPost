@@ -6,6 +6,7 @@ import {
   validateStringLength,
 } from "@better-auth-ui/core"
 import { useAuth, useAuthPlugin, useDeleteUser, useListAccounts } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Eye, EyeOff, TriangleAlert } from "lucide-react"
 import { useState } from "react"
@@ -31,6 +32,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { deleteUserPlugin } from "@/lib/auth/delete-user-plugin"
 import { cn } from "@/lib/utils"
 
@@ -65,27 +67,31 @@ export function DeleteAccount({ className }: DeleteAccountProps) {
   })
   const needsReauthentication = isReauthenticationRequiredError(deleteUser.error)
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: { password: "" },
-    onSubmit: async ({ value }) => {
-      await deleteUser.mutateAsync(needsPassword ? { password: value.password } : {}, {
-        onSuccess: () => {
-          setConfirmOpen(false)
-          form.reset()
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        authCall(() =>
+          deleteUser.mutateAsync(needsPassword ? { password: value.password } : {}, {
+            onSuccess: () => {
+              setConfirmOpen(false)
+              form.reset()
 
-          if (sendDeleteAccountVerification) {
-            toast.success(deleteUserLocalization.deleteUserVerificationSent)
-          } else {
-            toast.success(deleteUserLocalization.deleteUserSuccess)
-            queryClient.removeQueries({ queryKey: authQueryKeys.all })
-            navigate({
-              to: `${basePaths.auth}/${viewPaths.auth.signIn}`,
-              replace: true,
-            })
-          }
-        },
-      })
-    },
+              if (sendDeleteAccountVerification) {
+                toast.success(deleteUserLocalization.deleteUserVerificationSent)
+              } else {
+                toast.success(deleteUserLocalization.deleteUserSuccess)
+                queryClient.removeQueries({ queryKey: authQueryKeys.all })
+                navigate({
+                  to: `${basePaths.auth}/${viewPaths.auth.signIn}`,
+                  replace: true,
+                })
+              }
+            },
+          }),
+        ),
+      ),
   })
 
   const handleDialogOpenChange = (open: boolean) => {

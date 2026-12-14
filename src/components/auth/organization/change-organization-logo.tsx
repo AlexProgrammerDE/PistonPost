@@ -8,6 +8,8 @@ import {
   useHasPermission,
   useUpdateOrganization,
 } from "@better-auth-ui/react/plugins/organization"
+import { useAtomSet } from "@effect/atom-react"
+import { Console, Effect } from "effect"
 import { Trash2, Upload } from "lucide-react"
 import { type ChangeEvent, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -21,6 +23,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -48,7 +51,9 @@ export function ChangeOrganizationLogo({ className }: ChangeOrganizationLogoProp
 
   const isPending = updatePending || isUploading || isDeleting
 
-  async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
+  const runAuthAction = useAtomSet(authActionAtom)
+
+  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file || !activeOrganization || !canUpdate.data?.success) return
 
@@ -56,48 +61,79 @@ export function ChangeOrganizationLogo({ className }: ChangeOrganizationLogoProp
 
     setIsUploading(true)
 
-    try {
-      const resized = (await logo.resize?.(file, logo.size, logo.extension)) || file
+    runAuthAction(
+      Effect.gen(function* () {
+        // The optional hooks resolve to undefined when they are not configured.
+        const resized =
+          (yield* authCall(() =>
+            Promise.resolve(logo.resize?.(file, logo.size, logo.extension)),
+          )) || file
 
-      const image = (await logo.upload?.(resized)) || (await fileToBase64(resized))
+        const image =
+          (yield* authCall(() => Promise.resolve(logo.upload?.(resized)))) ||
+          (yield* authCall(() => fileToBase64(resized)))
 
-      updateOrganization(
-        { data: { logo: image } },
-        {
-          onSuccess: () => toast.success(organizationLocalization.logoChangedSuccess),
-          onSettled: () => setIsUploading(false),
-        },
-      )
-    } catch (error) {
-      setIsUploading(false)
-      console.error("[Better Auth UI] Image operation failed", error)
-      toast.error(localization.errors.imageUploadFailed)
-    }
+        updateOrganization(
+          { data: { logo: image } },
+          {
+            onSuccess: () => toast.success(organizationLocalization.logoChangedSuccess),
+            onSettled: () => setIsUploading(false),
+          },
+        )
+      }).pipe(
+        Effect.catchTag("AuthCallError", ({ cause }) =>
+          Effect.sync(() => {
+            setIsUploading(false)
+          }).pipe(
+            Effect.andThen(Console.error("[Better Auth UI] Image operation failed", cause)),
+            Effect.andThen(
+              Effect.sync(() => {
+                toast.error(localization.errors.imageUploadFailed)
+              }),
+            ),
+          ),
+        ),
+      ),
+    )
   }
 
-  async function handleDelete() {
+  function handleDelete() {
     if (!canUpdate.data?.success) return
     const currentLogo = activeOrganization?.logo
 
     updateOrganization(
       { data: { logo: "" } },
       {
-        onSuccess: async () => {
+        onSuccess: () => {
           if (!currentLogo) {
             toast.success(organizationLocalization.logoDeletedSuccess)
             return
           }
 
           setIsDeleting(true)
-          try {
-            await logo.delete?.(currentLogo)
-            toast.success(organizationLocalization.logoDeletedSuccess)
-          } catch (error) {
-            console.error("[Better Auth UI] Image operation failed", error)
-            toast.error(localization.errors.imageDeleteFailed)
-          } finally {
-            setIsDeleting(false)
-          }
+          runAuthAction(
+            authCall(() => Promise.resolve(logo.delete?.(currentLogo))).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  toast.success(organizationLocalization.logoDeletedSuccess)
+                }),
+              ),
+              Effect.catchTag("AuthCallError", ({ cause }) =>
+                Console.error("[Better Auth UI] Image operation failed", cause).pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      toast.error(localization.errors.imageDeleteFailed)
+                    }),
+                  ),
+                ),
+              ),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  setIsDeleting(false)
+                }),
+              ),
+            ),
+          )
         },
       },
     )

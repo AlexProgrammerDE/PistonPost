@@ -4,6 +4,7 @@ import { type AuthView, authMutationKeys, validateEmailAddress } from "@better-a
 import { type SiweAuthClient, siweMutationKeys } from "@better-auth-ui/core/plugins/siwe"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { useSignInSiwe } from "@better-auth-ui/react/plugins/siwe"
+import { useAtomSet } from "@effect/atom-react"
 import { useIsMutating } from "@tanstack/react-query"
 import { Wallet } from "lucide-react"
 import { useState } from "react"
@@ -20,6 +21,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { siwePlugin } from "@/lib/auth/siwe-plugin"
 import { cn } from "@/lib/utils"
 
@@ -43,20 +45,20 @@ export function SignInEthereumButton({ view }: SignInEthereumButtonProps) {
       useIsMutating({ mutationKey: siweMutationKeys.all }) >
     0
 
-  const complete = async (email?: string) => {
-    await signIn.mutateAsync(email ? { email } : undefined, {
+  const complete = (email?: string) =>
+    signIn.mutateAsync(email ? { email } : undefined, {
       onSuccess: () => {
         setOpen(false)
         navigate({ to: redirectTo })
       },
     })
-  }
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const startAuthAction = useAtomSet(authActionAtom)
   const form = useAuthForm({
     defaultValues: { email: "" },
-    onSubmit: async ({ value }) => {
-      await complete(value.email.trim() || undefined)
-    },
+    onSubmit: ({ value }) =>
+      runAuthAction(authCall(() => complete(value.email.trim() || undefined))),
   })
 
   if (view === "signUp") return null
@@ -70,7 +72,7 @@ export function SignInEthereumButton({ view }: SignInEthereumButtonProps) {
         className={cn("w-full", isPending && "pointer-events-none opacity-50")}
         onClick={() => {
           if (plugin.email === "none") {
-            void runAuthFormAction(form, () => complete())
+            startAuthAction(runAuthFormAction(form, () => complete()))
             return
           }
           setOpen(true)

@@ -7,7 +7,9 @@ import {
   resolveInputType,
 } from "@better-auth-ui/core"
 import { useAuth, useCopyToClipboard } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
 import { format } from "date-fns"
+import { Console, DateTime, Option } from "effect"
 import { CalendarIcon, Check, ChevronDownIcon, Copy } from "lucide-react"
 import { type ComponentType, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -43,6 +45,7 @@ import {
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 export type AdditionalFieldProps = {
@@ -67,10 +70,23 @@ function valueToString(value: AdditionalFieldFormValue) {
 function toDate(value: unknown): Date | undefined {
   if (value instanceof Date) return value
   if (typeof value === "string") {
-    const parsed = new Date(value)
-    return Number.isNaN(parsed.getTime()) ? undefined : parsed
+    return DateTime.make(value).pipe(Option.map(DateTime.toDateUtc), Option.getOrUndefined)
   }
   return undefined
+}
+
+/** Returns a copy of `date` at the given local time of day, as `Date.setHours` would. */
+function withLocalTime(date: Date, time: string) {
+  const [hours = "0", minutes = "0", seconds = "0"] = time.split(":")
+  const local = DateTime.makeZonedUnsafe(date, { timeZone: DateTime.zoneMakeLocal() })
+  return DateTime.toDateUtc(
+    DateTime.setParts(local, {
+      hour: Number(hours),
+      minute: Number(minutes),
+      second: Number(seconds),
+      millisecond: 0,
+    }),
+  )
 }
 
 /** Format a Date as `HH:mm:ss` for an `<input type="time">`. */
@@ -92,18 +108,19 @@ function CopyButton({
   isDisabled?: boolean
 }) {
   const { localization } = useAuth()
+  const runAuthAction = useAtomSet(authActionAtom)
   const { copied, copy } = useCopyToClipboard({
     onError: (error) => {
-      console.error("[Better Auth UI] Copy failed", error)
+      runAuthAction(Console.error("[Better Auth UI] Copy failed", error))
       toast.error(localization.errors.copyFailed)
     },
   })
 
-  async function handleCopy() {
+  function handleCopy() {
     const value = getValue()
     if (!value) return
 
-    await copy(value)
+    runAuthAction(authCall(() => copy(value)))
   }
 
   return (
@@ -587,14 +604,7 @@ function DateInput({
                 if (!value) {
                   onChange(null)
                 } else {
-                  const nextValue = new Date(value)
-                  if (isDateTime && time.trim()) {
-                    const [hours = "0", minutes = "0", seconds = "0"] = time.split(":")
-                    nextValue.setHours(Number(hours), Number(minutes), Number(seconds), 0)
-                  } else {
-                    nextValue.setHours(0, 0, 0, 0)
-                  }
-                  onChange(nextValue)
+                  onChange(withLocalTime(value, isDateTime && time.trim() ? time : "0:0:0"))
                 }
                 if (!isDateTime) setOpen(false)
               }}
@@ -617,10 +627,7 @@ function DateInput({
                 const nextTime = event.target.value
                 setTime(nextTime)
                 if (!date) return
-                const nextValue = new Date(date)
-                const [hours = "0", minutes = "0", seconds = "0"] = nextTime.split(":")
-                nextValue.setHours(Number(hours), Number(minutes), Number(seconds), 0)
-                onChange(nextValue)
+                onChange(withLocalTime(date, nextTime))
               }}
               disabled={isPending || field.readOnly}
               className="appearance-none bg-background [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none"

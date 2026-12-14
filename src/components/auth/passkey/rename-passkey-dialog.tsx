@@ -3,6 +3,8 @@
 import type { PasskeyAuthClient } from "@better-auth-ui/core/plugins/passkey"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { useUpdatePasskey } from "@better-auth-ui/react/plugins/passkey"
+import { useAtomSet } from "@effect/atom-react"
+import { Effect } from "effect"
 import { useEffect } from "react"
 
 import { buttonVariants } from "@/components/ui/button"
@@ -16,6 +18,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { passkeyPlugin } from "@/lib/auth/passkey-plugin"
 
 import { useAuthForm } from "../auth-form"
@@ -35,11 +38,14 @@ export function RenamePasskeyDialog({
   const updatePasskey = useUpdatePasskey(authClient, {
     onSuccess: () => onOpenChange(false),
   })
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: { name: passkey.name ?? "" },
-    onSubmit: async ({ value }) => {
+    onSubmit: ({ value }) => {
       const name = value.name.trim()
-      if (name) await updatePasskey.mutateAsync({ id: passkey.id, name })
+      return runAuthAction(
+        name ? authCall(() => updatePasskey.mutateAsync({ id: passkey.id, name })) : Effect.void,
+      )
     },
   })
 

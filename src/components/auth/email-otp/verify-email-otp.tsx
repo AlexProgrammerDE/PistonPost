@@ -4,7 +4,9 @@ import { getAuthLinkURL } from "@better-auth-ui/core"
 import type { EmailOtpAuthClient } from "@better-auth-ui/core/plugins/email-otp"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { useSendVerificationOtp, useVerifyEmailOtp } from "@better-auth-ui/react/plugins/email-otp"
+import { useAtomSet } from "@effect/atom-react"
 import { useSelector } from "@tanstack/react-form"
+import { Effect } from "effect"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
@@ -12,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { emailOtpPlugin } from "@/lib/auth/email-otp-plugin"
 import { RESEND_COOLDOWN_SECONDS, useResendCooldown } from "@/lib/auth/use-resend-cooldown"
 import { cn } from "@/lib/utils"
@@ -85,24 +88,28 @@ export function VerifyEmailOtp({ className }: VerifyEmailOtpProps) {
 
   const isPending = isSending || isVerifying
 
-  const verifyCode = async (completedCode: string) => {
-    if (isPending || !email) return
+  const runAuthAction = useAtomSet(authActionAtom)
+  const runAuthActionPromise = useAtomSet(authActionAtom, { mode: "promise" })
 
-    await verifyEmailOtp({ email, otp: completedCode })
+  const verifyCode = (completedCode: string) => {
+    if (isPending || !email) return Effect.void
+
+    return authCall(() => verifyEmailOtp({ email, otp: completedCode }))
   }
 
   const form = useAuthForm({
     defaultValues: { code: "", email: "" },
-    onSubmit: async ({ value }) => {
-      if (!email) {
-        await sendVerificationOtp({
-          email: value.email,
-          type: "email-verification",
-        })
-        return
-      }
-      await verifyCode(value.code)
-    },
+    onSubmit: ({ value }) =>
+      runAuthActionPromise(
+        email
+          ? verifyCode(value.code)
+          : authCall(() =>
+              sendVerificationOtp({
+                email: value.email,
+                type: "email-verification",
+              }),
+            ),
+      ),
   })
   const codeComplete = useSelector(form.store, (state) => state.values.code.length === otpLength)
 
@@ -133,7 +140,7 @@ export function VerifyEmailOtp({ className }: VerifyEmailOtpProps) {
                       name="otp"
                       value={field.state.value}
                       onChange={field.handleChange}
-                      onComplete={() => void submitAuthForm(form)}
+                      onComplete={() => runAuthAction(submitAuthForm(form))}
                     />
                   )}
                 </form.AppField>
@@ -180,11 +187,13 @@ export function VerifyEmailOtp({ className }: VerifyEmailOtpProps) {
                     variant="outline"
                     disabled={isPending || isCoolingDown}
                     onClick={() =>
-                      void runAuthFormAction(form, () =>
-                        sendVerificationOtp({
-                          email,
-                          type: "email-verification",
-                        }),
+                      runAuthAction(
+                        runAuthFormAction(form, () =>
+                          sendVerificationOtp({
+                            email,
+                            type: "email-verification",
+                          }),
+                        ),
                       )
                     }
                   >

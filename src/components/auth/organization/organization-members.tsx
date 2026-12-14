@@ -15,6 +15,7 @@ import {
 } from "@better-auth-ui/react/plugins/organization"
 import { keepPreviousData } from "@tanstack/react-query"
 import type { Member, User } from "better-auth/client"
+import { Effect, Result } from "effect"
 import { Filter, Search, X } from "lucide-react"
 import type { ReactNode } from "react"
 import { type ComponentProps, useEffect, useRef, useState } from "react"
@@ -32,6 +33,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { authCall } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -256,18 +258,24 @@ export function OrganizationMembers({
   const selectedMembers = table.getSelectedRowModel().rows
   const showSelection = canDeleteMembers.data?.success === true
 
-  async function removeSelectedMembers() {
+  const removeSelectedMembers = Effect.gen(function* () {
     if (!activeOrganization) return
 
-    const results = await Promise.allSettled(
-      selectedMembers.map((row) =>
-        removeMembers.mutateAsync({
-          memberIdOrEmail: row.original.id,
-          organizationId: activeOrganization.id,
-        }),
-      ),
+    // Each removal settles on its own, so one failure does not stop the others.
+    const results = yield* Effect.forEach(
+      selectedMembers,
+      (row) =>
+        Effect.result(
+          authCall(() =>
+            removeMembers.mutateAsync({
+              memberIdOrEmail: row.original.id,
+              organizationId: activeOrganization.id,
+            }),
+          ),
+        ),
+      { concurrency: "unbounded" },
     )
-    const removedCount = results.filter((result) => result.status === "fulfilled").length
+    const removedCount = results.filter((result) => Result.isSuccess(result)).length
 
     if (removedCount > 0) {
       toast.success(
@@ -275,7 +283,7 @@ export function OrganizationMembers({
       )
     }
     table.resetRowSelection(true)
-  }
+  })
 
   const atMembershipLimit = membershipLimit !== undefined && total >= membershipLimit
 

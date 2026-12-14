@@ -5,6 +5,8 @@ import type { OrganizationAuthClient } from "@better-auth-ui/core/plugins/organi
 import { parseMemberRoles } from "@better-auth-ui/core/plugins/organization"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { useUpdateMemberRole } from "@better-auth-ui/react/plugins/organization"
+import { useAtomSet } from "@effect/atom-react"
+import { Effect } from "effect"
 import { ShieldCheck } from "lucide-react"
 import { useEffect } from "react"
 import { toast } from "sonner"
@@ -30,6 +32,7 @@ import {
   FieldTitle,
 } from "@/components/ui/field"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 
 import { useAuthForm } from "../auth-form"
@@ -80,23 +83,28 @@ export function EditMemberRolesDialog({
       onOpenChange(false)
     },
   })
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       roles: selectedMemberRoles(member.role, allowMultipleRoles, protectedRole),
     },
-    onSubmit: async ({ value }) => {
-      if (value.roles.length === 0) return
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        Effect.gen(function* () {
+          if (value.roles.length === 0) return
 
-      try {
-        await updateMemberRole({
-          memberId: member.id,
-          organizationId,
-          role: value.roles,
-        })
-      } catch {
-        // The mutation reports the error through its configured handler.
-      }
-    },
+          yield* authCall(() =>
+            updateMemberRole({
+              memberId: member.id,
+              organizationId,
+              role: value.roles,
+            }),
+          ).pipe(
+            // The mutation reports the error through its configured handler.
+            Effect.ignore,
+          )
+        }),
+      ),
   })
 
   useEffect(() => {

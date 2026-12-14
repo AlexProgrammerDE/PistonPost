@@ -2,6 +2,7 @@
 
 import { getViewURL, validateEmailAddress } from "@better-auth-ui/core"
 import { useAuth, useChangeEmail, useSession } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
 import { useEffect } from "react"
 import { toast } from "sonner"
 
@@ -9,6 +10,7 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 import { isAuthFormFieldInvalid, useAuthForm } from "../../auth-form"
@@ -34,13 +36,18 @@ export function ChangeEmail({ className }: ChangeEmailProps) {
     onSuccess: () => toast.success(localization.settings.changeEmailSuccess),
   })
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: { email: "" },
-    onSubmit: async ({ value }) =>
-      await changeEmail({
-        callbackURL: getViewURL(baseURL, basePaths.settings, viewPaths.settings.account),
-        newEmail: value.email,
-      }),
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        authCall(() =>
+          changeEmail({
+            callbackURL: getViewURL(baseURL, basePaths.settings, viewPaths.settings.account),
+            newEmail: value.email,
+          }),
+        ),
+      ),
   })
 
   useEffect(() => {

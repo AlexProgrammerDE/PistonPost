@@ -17,6 +17,8 @@ import {
   useSession,
 } from "@better-auth-ui/react"
 import { useRequestPasswordResetOtp } from "@better-auth-ui/react/plugins/email-otp"
+import { useAtomSet } from "@effect/atom-react"
+import { Effect } from "effect"
 import { Eye, EyeOff } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -33,6 +35,7 @@ import {
 } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 import { isAuthFormFieldInvalid, useAuthForm } from "../../auth-form"
@@ -202,23 +205,26 @@ function ChangePasswordForm({
 
   const [isCompromised, setIsCompromised] = useState(false)
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       confirmPassword: "",
       currentPassword: "",
       newPassword: "",
     },
-    onSubmit: async ({ value }) => {
-      try {
-        await changePassword({
-          currentPassword: value.currentPassword,
-          newPassword: value.newPassword,
-          revokeOtherSessions: true,
-        })
-      } catch {
-        // The mutation reports the error through its configured handler.
-      }
-    },
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        authCall(() =>
+          changePassword({
+            currentPassword: value.currentPassword,
+            newPassword: value.newPassword,
+            revokeOtherSessions: true,
+          }),
+        ).pipe(
+          // The mutation reports the error through its configured handler.
+          Effect.catchTag("AuthCallError", () => Effect.void),
+        ),
+      ),
   })
 
   return (

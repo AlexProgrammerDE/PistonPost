@@ -9,7 +9,9 @@ import {
 } from "@better-auth-ui/core"
 import { isPasskeyAutoFillEnabled, withPasskeyAutoFill } from "@better-auth-ui/core/plugins/passkey"
 import { AuthPrompts, useAuth, useFetchOptions, useSignInEmail } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
 import { useIsMutating } from "@tanstack/react-query"
+import { Effect } from "effect"
 import { Eye, EyeOff } from "lucide-react"
 import { useState } from "react"
 
@@ -29,6 +31,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { useSignInContinuation } from "@/lib/auth/use-sign-in-continuation"
 import { cn } from "@/lib/utils"
 
@@ -87,25 +90,32 @@ export function SignIn({ className, socialLayout, socialPosition = "bottom" }: S
   const passkeyAutoFill = isPasskeyAutoFillEnabled(plugins)
 
   const [isPasswordVisible, setIsPasswordVisible] = useState(false)
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: { email: "", password: "", rememberMe: false },
-    onSubmit: async ({ value }) => {
+    onSubmit: ({ value }) => {
       const email = value.email.trim()
-      try {
-        await signInEmail({
-          email,
-          password: value.password,
-          ...(emailAndPassword?.rememberMe ? { rememberMe: value.rememberMe } : {}),
-          fetchOptions,
-        })
-      } catch (error) {
-        if (getAuthErrorCode(error) !== "EMAIL_NOT_VERIFIED") throw error
-
-        sessionStorage.setItem("better-auth-ui.verify-email", email)
-        navigate({
-          to: getAuthLinkURL(`${basePaths.auth}/${viewPaths.auth.verifyEmail}`, redirectTo),
-        })
-      }
+      return runAuthAction(
+        authCall(() =>
+          signInEmail({
+            email,
+            password: value.password,
+            ...(emailAndPassword?.rememberMe ? { rememberMe: value.rememberMe } : {}),
+            fetchOptions,
+          }),
+        ).pipe(
+          Effect.catchIf(
+            ({ cause }) => getAuthErrorCode(cause) === "EMAIL_NOT_VERIFIED",
+            () =>
+              Effect.sync(() => {
+                sessionStorage.setItem("better-auth-ui.verify-email", email)
+                navigate({
+                  to: getAuthLinkURL(`${basePaths.auth}/${viewPaths.auth.verifyEmail}`, redirectTo),
+                })
+              }),
+          ),
+        ),
+      )
     },
   })
 

@@ -3,6 +3,7 @@
 import type { OrganizationAuthClient } from "@better-auth-ui/core/plugins/organization"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { useDeleteOrganization } from "@better-auth-ui/react/plugins/organization"
+import { useAtomSet } from "@effect/atom-react"
 import type { Organization } from "better-auth/client"
 import { TriangleAlert } from "lucide-react"
 import { toast } from "sonner"
@@ -18,6 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Card, CardContent } from "@/components/ui/card"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 
 import { useAuthForm } from "../auth-form"
@@ -50,11 +52,11 @@ export function DeleteOrganizationDialog({
     },
   })
 
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {},
-    onSubmit: async () => {
-      await deleteOrganization({ organizationId: organization.id })
-    },
+    onSubmit: () =>
+      runAuthAction(authCall(() => deleteOrganization({ organizationId: organization.id }))),
   })
 
   return (

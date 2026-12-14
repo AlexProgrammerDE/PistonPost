@@ -39,7 +39,9 @@
     "**/.github/**",
     "**/*.js",
     "**/*.mjs",
-    "**/*.cjs"
+    "**/*.cjs",
+    // Better Auth CLI output: bunx --bun auth@latest generate --config ./auth-schema.config.ts --output ./src/db/schema/auth.generated.ts --yes
+    "src/db/schema/auth.generated.ts"
   ],
   "rules": {
     // Keep this off. The rule protects published libraries whose users would inherit unstable Effect

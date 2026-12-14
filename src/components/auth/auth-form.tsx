@@ -9,13 +9,16 @@ import {
   validateAdditionalFieldRequired,
   validateAdditionalFieldValue,
 } from "@better-auth-ui/core"
+import { useAtomSet } from "@effect/atom-react"
 import { type AnyFormApi, createFormHook, createFormHookContexts } from "@tanstack/react-form"
+import { Effect } from "effect"
 import { type ComponentProps, type FormEvent, type ReactNode, useRef } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 
 import { AdditionalField, type AdditionalFieldProps } from "./additional-field"
 
@@ -84,37 +87,39 @@ export function clearAuthFormFieldServerError(form: AnyFormApi, fieldName: strin
   }))
 }
 
-export async function runAuthFormAction(
+/**
+ * Runs an auth call for a form. It succeeds with `true` once the call settles, or with `false` after
+ * it shows the call's error on the form, unless the form already shows a server error.
+ */
+export function runAuthFormAction(
   form: AnyFormApi,
   action: () => Promise<unknown>,
   serverErrorMessage = DEFAULT_AUTH_FORM_SERVER_ERROR,
 ) {
-  clearAuthFormServerError(form)
-  try {
-    await action()
-    return true
-  } catch (error) {
-    if (!form.state.errorMap.onServer) {
-      setAuthFormServerError(form, error, serverErrorMessage)
-    }
-    return false
-  }
+  return Effect.sync(() => {
+    clearAuthFormServerError(form)
+  }).pipe(
+    Effect.andThen(authCall(action)),
+    Effect.as(true),
+    Effect.catchTag("AuthCallError", ({ cause }) =>
+      Effect.sync(() => {
+        if (!form.state.errorMap.onServer) {
+          setAuthFormServerError(form, cause, serverErrorMessage)
+        }
+        return false
+      }),
+    ),
+  )
 }
 
-export async function submitAuthForm(
+/** Submits the form. It succeeds with whether the form is valid, or `false` when the submit failed. */
+export function submitAuthForm(
   form: AnyFormApi,
   serverErrorMessage = DEFAULT_AUTH_FORM_SERVER_ERROR,
 ) {
-  clearAuthFormServerError(form)
-  try {
-    await form.handleSubmit()
-    return form.state.isValid
-  } catch (error) {
-    if (!form.state.errorMap.onServer) {
-      setAuthFormServerError(form, error, serverErrorMessage)
-    }
-    return false
-  }
+  return runAuthFormAction(form, () => form.handleSubmit(), serverErrorMessage).pipe(
+    Effect.map((submitted) => submitted && form.state.isValid),
+  )
 }
 
 type AuthFormRootProps = Omit<ComponentProps<"form">, "onSubmit"> & {
@@ -131,20 +136,29 @@ function AuthFormRoot({
 }: AuthFormRootProps) {
   const form = useFormContext()
   const submittingRef = useRef(false)
+  const runAuthAction = useAtomSet(authActionAtom)
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (submittingRef.current || form.state.isSubmitting) return
 
     const formElement = event.currentTarget
     onBeforeSubmit?.()
     submittingRef.current = true
-    try {
-      const isValid = await submitAuthForm(form, serverErrorMessage)
-      if (!isValid) focusFirstInvalidAuthFormControl(formElement)
-    } finally {
-      submittingRef.current = false
-    }
+    runAuthAction(
+      submitAuthForm(form, serverErrorMessage).pipe(
+        Effect.tap((isValid) =>
+          Effect.sync(() => {
+            if (!isValid) focusFirstInvalidAuthFormControl(formElement)
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            submittingRef.current = false
+          }),
+        ),
+      ),
+    )
   }
 
   return (

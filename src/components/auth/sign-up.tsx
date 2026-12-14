@@ -11,7 +11,9 @@ import {
   validateStringLength,
 } from "@better-auth-ui/core"
 import { AuthPrompts, useAuth, useFetchOptions, useSignUpEmail } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
 import { useIsMutating } from "@tanstack/react-query"
+import { Effect } from "effect"
 import { Eye, EyeOff } from "lucide-react"
 import { useMemo, useState } from "react"
 
@@ -31,6 +33,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 import { getAuthAdditionalFieldValidators, isAuthFormFieldInvalid, useAuthForm } from "./auth-form"
@@ -126,6 +129,7 @@ export function SignUp({
     () => additionalFields?.filter((field) => field.signUp) ?? [],
     [additionalFields],
   )
+  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(signUpFields),
@@ -134,19 +138,21 @@ export function SignUp({
       name: "",
       password: "",
     },
-    onSubmit: async ({ value }) => {
-      try {
-        await signUpEmail({
-          name: emailAndPassword?.name === false ? "" : value.name,
-          email: value.email.trim(),
-          password: value.password,
-          ...getAdditionalFieldSubmitValues(signUpFields, value.additionalFields),
-          fetchOptions,
-        })
-      } catch {
-        // The mutation reports the error through its configured handler.
-      }
-    },
+    onSubmit: ({ value }) =>
+      runAuthAction(
+        authCall(() =>
+          signUpEmail({
+            name: emailAndPassword?.name === false ? "" : value.name,
+            email: value.email.trim(),
+            password: value.password,
+            ...getAdditionalFieldSubmitValues(signUpFields, value.additionalFields),
+            fetchOptions,
+          }),
+        ).pipe(
+          // The mutation reports the error through its configured handler.
+          Effect.catchTag("AuthCallError", () => Effect.void),
+        ),
+      ),
   })
 
   const showSeparator = emailAndPassword?.enabled && socialProviders && socialProviders.length > 0
