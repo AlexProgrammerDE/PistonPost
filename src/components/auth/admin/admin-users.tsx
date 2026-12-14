@@ -25,7 +25,6 @@ import {
 } from "@better-auth-ui/core/plugins/admin"
 import { useAuth, useAuthPlugin, useCopyToClipboard, useSession } from "@better-auth-ui/react"
 import {
-  useAdminPermission,
   useAdminUser,
   useAdminUserSessions,
   useAdminUsers,
@@ -121,6 +120,7 @@ import {
   type AuthCallError,
   useAuthPromiseAction,
 } from "@/lib/auth/auth-action-atom"
+import { useAdminRolePermission } from "@/lib/auth/use-admin-role-permission"
 
 import { getAuthAdditionalFieldValidators, useAuthForm } from "../auth-form"
 import { useServerTableState } from "../server-table-state"
@@ -266,14 +266,14 @@ export function AdminUsers({
       status,
     ],
   )
-  const permission = useAdminPermission(auth.authClient, { user: ["list"] })
+  const permission = useAdminRolePermission(auth.authClient, { user: ["list"] })
   const users = useAdminUsers(auth.authClient, {
-    enabled: permission.data?.success === true,
+    enabled: permission.allowed,
     params,
     placeholderData: keepPreviousData,
   })
-  const canCreate = useAdminPermission(auth.authClient, { user: ["create"] })
-  const canGet = useAdminPermission(auth.authClient, { user: ["get"] })
+  const canCreate = useAdminRolePermission(auth.authClient, { user: ["create"] })
+  const canGet = useAdminRolePermission(auth.authClient, { user: ["get"] })
 
   const total = users.data?.total ?? 0
 
@@ -310,7 +310,7 @@ export function AdminUsers({
           </div>
           {canCreate.isPending ? (
             <Skeleton className="h-8 w-28" />
-          ) : canCreate.data?.success ? (
+          ) : canCreate.allowed ? (
             <Button onClick={() => setCreateOpen(true)}>
               <UserPlusIcon />
               {localization.createUser}
@@ -405,7 +405,7 @@ export function AdminUsers({
 
         {permission.isPending ? (
           <UserTableSkeleton />
-        ) : !permission.data?.success ? (
+        ) : !permission.allowed ? (
           <AdminState
             icon={<ShieldAlertIcon />}
             title={localization.accessDenied}
@@ -457,16 +457,14 @@ export function AdminUsers({
                       <TableRow
                         key={row.id}
                         aria-selected={selectedUserId === user.id}
-                        className={canGet.data?.success ? "cursor-pointer" : undefined}
-                        onClick={
-                          canGet.data?.success ? () => setSelectedUserId(user.id) : undefined
-                        }
+                        className={canGet.allowed ? "cursor-pointer" : undefined}
+                        onClick={canGet.allowed ? () => setSelectedUserId(user.id) : undefined}
                       >
                         <TableCell>
                           <div className="flex items-center gap-3">
                             <UserAvatar className="size-8" user={user} />
                             <div className="min-w-0">
-                              {canGet.data?.success ? (
+                              {canGet.allowed ? (
                                 <Button
                                   className="h-auto min-w-0 justify-start p-0 font-medium"
                                   onClick={(event) => {
@@ -547,8 +545,8 @@ export function AdminUsers({
 
       <CreateUserDialog open={createOpen} onOpenChange={setCreateOpen} />
       <UserInspector
-        canGetUser={canGet.data?.success === true}
-        open={Boolean(selectedUserId) && canGet.data?.success === true}
+        canGetUser={canGet.allowed}
+        open={Boolean(selectedUserId) && canGet.allowed}
         onOpenChange={(open) => !open && setSelectedUserId(undefined)}
         userId={selectedUserId}
       />
@@ -650,9 +648,7 @@ function CreateUserDialog({
   const config = useAuthPlugin(adminPlugin)
   const { data: session } = useSession(auth.authClient)
   const createUser = useMutation(createAdminUserOptions(auth.authClient, session?.user.id))
-  const canSetRole = useAdminPermission(auth.authClient, {
-    user: ["set-role"],
-  })
+  const canSetRole = useAdminRolePermission(auth.authClient, { user: ["set-role"] })
   const additionalFields = auth.additionalFields ?? []
   const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
@@ -676,7 +672,7 @@ function CreateUserDialog({
               email: value.email,
               name: value.name,
               password: value.password,
-              ...(canSetRole.data?.success ? { role: asAdminRoles(value.roles) } : {}),
+              ...(canSetRole.allowed ? { role: asAdminRoles(value.roles) } : {}),
             },
             { onSuccess: close },
           ),
@@ -765,7 +761,7 @@ function CreateUserDialog({
               </form.Field>
               {canSetRole.isPending ? (
                 <Skeleton className="h-16 w-full" />
-              ) : canSetRole.data?.success ? (
+              ) : canSetRole.allowed ? (
                 <FieldSet>
                   <FieldLegend variant="label">{config.localization.role}</FieldLegend>
                   <form.Field name="roles">
@@ -878,71 +874,23 @@ function UserInspector({
     enabled: canGetUser,
   })
   const user = detail.data
-  const sessionsPermission = useAdminPermission(
-    auth.authClient,
-    {
-      session: ["list"],
-    },
-    { enabled: Boolean(userId) },
-  )
+  const sessionsPermission = useAdminRolePermission(auth.authClient, { session: ["list"] })
   const sessions = useAdminUserSessions(auth.authClient, userId, {
-    enabled: sessionsPermission.data?.success === true,
+    enabled: sessionsPermission.allowed,
   })
   const { data: actor } = useSession(auth.authClient)
-  const canSetRole = useAdminPermission(
-    auth.authClient,
-    {
-      user: ["set-role"],
-    },
-    { enabled: Boolean(userId) },
-  )
-  const canUpdate = useAdminPermission(
-    auth.authClient,
-    { user: ["update"] },
-    { enabled: Boolean(userId) },
-  )
-  const canSetEmail = useAdminPermission(
-    auth.authClient,
-    { user: ["set-email"] },
-    { enabled: Boolean(userId) },
-  )
-  const canSetPassword = useAdminPermission(
-    auth.authClient,
-    {
-      user: ["set-password"],
-    },
-    { enabled: Boolean(userId) },
-  )
-  const canBan = useAdminPermission(
-    auth.authClient,
-    { user: ["ban"] },
-    { enabled: Boolean(userId) },
-  )
-  const canImpersonate = useAdminPermission(
-    auth.authClient,
-    {
-      user: ["impersonate"],
-    },
-    { enabled: Boolean(userId) },
-  )
+  const canSetRole = useAdminRolePermission(auth.authClient, { user: ["set-role"] })
+  const canUpdate = useAdminRolePermission(auth.authClient, { user: ["update"] })
+  const canSetEmail = useAdminRolePermission(auth.authClient, { user: ["set-email"] })
+  const canSetPassword = useAdminRolePermission(auth.authClient, { user: ["set-password"] })
+  const canBan = useAdminRolePermission(auth.authClient, { user: ["ban"] })
+  const canImpersonate = useAdminRolePermission(auth.authClient, { user: ["impersonate"] })
   const targetIsAdmin = user ? isAdminTarget(user, config.adminRoles, config.adminUserIds) : false
-  const canImpersonateAdmins = useAdminPermission(
-    auth.authClient,
-    { user: ["impersonate-admins"] },
-    { enabled: Boolean(userId && targetIsAdmin) },
-  )
-  const canDelete = useAdminPermission(
-    auth.authClient,
-    { user: ["delete"] },
-    { enabled: Boolean(userId) },
-  )
-  const canRevoke = useAdminPermission(
-    auth.authClient,
-    {
-      session: ["revoke"],
-    },
-    { enabled: Boolean(userId) },
-  )
+  const canImpersonateAdmins = useAdminRolePermission(auth.authClient, {
+    user: ["impersonate-admins"],
+  })
+  const canDelete = useAdminRolePermission(auth.authClient, { user: ["delete"] })
+  const canRevoke = useAdminRolePermission(auth.authClient, { session: ["revoke"] })
   const { copied: userIdCopied, copy: copyUserId, reset: resetUserIdCopy } = useCopyToClipboard()
 
   useEffect(() => {
@@ -1002,7 +950,7 @@ function UserInspector({
           if (!user) return
 
           const mutations: Effect.Effect<unknown, AuthCallError>[] = []
-          if (canUpdate.data?.success) {
+          if (canUpdate.allowed) {
             mutations.push(
               authCall(() =>
                 updateUser.mutateAsync({
@@ -1010,7 +958,7 @@ function UserInspector({
                   data: {
                     ...getAdditionalFieldSubmitValues(configuredUserFields, value.additionalFields),
                     name: value.name.trim(),
-                    ...(canSetEmail.data?.success
+                    ...(canSetEmail.allowed
                       ? {
                           email: value.email.trim(),
                           emailVerified: value.emailVerified,
@@ -1021,7 +969,7 @@ function UserInspector({
               ),
             )
           }
-          if (canSetRole.data?.success && !isSelf) {
+          if (canSetRole.allowed && !isSelf) {
             mutations.push(
               authCall(() =>
                 setRoleMutation.mutateAsync({
@@ -1169,10 +1117,9 @@ function UserInspector({
                         <DropdownMenuItem
                           disabled={
                             canImpersonate.isPending ||
-                            !canImpersonate.data?.success ||
+                            !canImpersonate.allowed ||
                             (targetIsAdmin &&
-                              (canImpersonateAdmins.isPending ||
-                                !canImpersonateAdmins.data?.success)) ||
+                              (canImpersonateAdmins.isPending || !canImpersonateAdmins.allowed)) ||
                             isSelf
                           }
                           onSelect={() => setDangerousAction("impersonate")}
@@ -1206,7 +1153,7 @@ function UserInspector({
                   {config.localization.overview}
                 </TabsTrigger>
                 <TabsTrigger
-                  disabled={sessionsPermission.isPending || !sessionsPermission.data?.success}
+                  disabled={sessionsPermission.isPending || !sessionsPermission.allowed}
                   value="sessions"
                 >
                   <Monitor aria-hidden="true" className="text-muted-foreground" />
@@ -1233,7 +1180,7 @@ function UserInspector({
                                 </FieldLabel>
                                 <InputGroup>
                                   <InputGroupInput
-                                    disabled={!canUpdate.data?.success}
+                                    disabled={!canUpdate.allowed}
                                     id="admin-user-name"
                                     name={field.name}
                                     value={field.state.value}
@@ -1251,9 +1198,7 @@ function UserInspector({
                                 </FieldLabel>
                                 <InputGroup>
                                   <InputGroupInput
-                                    disabled={
-                                      !canUpdate.data?.success || !canSetEmail.data?.success
-                                    }
+                                    disabled={!canUpdate.allowed || !canSetEmail.allowed}
                                     id="admin-user-email"
                                     name={field.name}
                                     onChange={(event) => field.handleChange(event.target.value)}
@@ -1270,7 +1215,7 @@ function UserInspector({
                               <Field orientation="horizontal">
                                 <Switch
                                   checked={field.state.value}
-                                  disabled={!canUpdate.data?.success || !canSetEmail.data?.success}
+                                  disabled={!canUpdate.allowed || !canSetEmail.allowed}
                                   id="admin-user-email-verified"
                                   onCheckedChange={field.handleChange}
                                 />
@@ -1295,7 +1240,7 @@ function UserInspector({
                                       <Field key={item} orientation="horizontal">
                                         <Checkbox
                                           checked={field.state.value.includes(item)}
-                                          disabled={isSelf || !canSetRole.data?.success}
+                                          disabled={isSelf || !canSetRole.allowed}
                                           id={`admin-user-role-${item}`}
                                           onCheckedChange={(checked) => {
                                             const next = checked
@@ -1313,7 +1258,7 @@ function UserInspector({
                                 ) : (
                                   <RadioGroup
                                     className="flex-row flex-wrap gap-4"
-                                    disabled={isSelf || !canSetRole.data?.success}
+                                    disabled={isSelf || !canSetRole.allowed}
                                     onValueChange={(role) => field.handleChange([role])}
                                     value={field.state.value[0] ?? ""}
                                   >
@@ -1345,7 +1290,7 @@ function UserInspector({
                               {(field) => (
                                 <field.AuthFormAdditionalField
                                   field={configuredField}
-                                  isPending={updateUser.isPending || !canUpdate.data?.success}
+                                  isPending={updateUser.isPending || !canUpdate.allowed}
                                 />
                               )}
                             </profileForm.AppField>
@@ -1416,7 +1361,7 @@ function UserInspector({
                         <h3 className="font-medium">{config.localization.security}</h3>
                         <div>
                           <Button
-                            disabled={canSetPassword.isPending || !canSetPassword.data?.success}
+                            disabled={canSetPassword.isPending || !canSetPassword.allowed}
                             onClick={() => setPasswordOpen(true)}
                             type="button"
                             variant="outline"
@@ -1431,7 +1376,7 @@ function UserInspector({
                         <h3 className="font-medium">{config.localization.dangerZone}</h3>
                         <div className="flex flex-wrap gap-2">
                           <Button
-                            disabled={canBan.isPending || !canBan.data?.success || isSelf}
+                            disabled={canBan.isPending || !canBan.allowed || isSelf}
                             onClick={() =>
                               user.banned
                                 ? unban.mutate({ userId: user.id })
@@ -1446,7 +1391,7 @@ function UserInspector({
                               : config.localization.banUser}
                           </Button>
                           <Button
-                            disabled={canDelete.isPending || !canDelete.data?.success || isSelf}
+                            disabled={canDelete.isPending || !canDelete.allowed || isSelf}
                             onClick={() => setDangerousAction("delete")}
                             type="button"
                             variant="destructive"
@@ -1476,7 +1421,7 @@ function UserInspector({
                               setRoleMutation.isPending ||
                               canUpdate.isPending ||
                               canSetRole.isPending ||
-                              (!canUpdate.data?.success && (!canSetRole.data?.success || isSelf))
+                              (!canUpdate.allowed && (!canSetRole.allowed || isSelf))
                             }
                           >
                             {config.localization.saveChanges}
@@ -1493,7 +1438,7 @@ function UserInspector({
                     skeletonRowIds
                       .slice(0, 3)
                       .map((id) => <Skeleton className="h-20 w-full" key={`session-${id}`} />)
-                  ) : !sessionsPermission.data?.success ? (
+                  ) : !sessionsPermission.allowed ? (
                     <p className="text-sm text-muted-foreground">
                       {config.localization.accessDeniedDescription}
                     </p>
@@ -1501,7 +1446,7 @@ function UserInspector({
                     <>
                       <Button
                         className="self-end"
-                        disabled={canRevoke.isPending || !canRevoke.data?.success || isSelf}
+                        disabled={canRevoke.isPending || !canRevoke.allowed || isSelf}
                         onClick={() => setDangerousAction("revokeAll")}
                         variant="outline"
                       >
@@ -1530,7 +1475,7 @@ function UserInspector({
                             disabled={
                               revokeSession.isPending ||
                               canRevoke.isPending ||
-                              !canRevoke.data?.success ||
+                              !canRevoke.allowed ||
                               isSelf
                             }
                             onClick={() => revokeSession.mutate({ sessionToken: item.token })}

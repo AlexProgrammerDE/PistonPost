@@ -7,7 +7,12 @@ import type { Database } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { isValidUsername } from "@/domain/validation"
+import {
+  type AdminRolePermissions,
+  hasAdminRolePermission,
+} from "@/lib/auth/use-admin-role-permission"
 
+import { createPistonPostAuthClient } from "./client"
 import { initializeUserProfile } from "./profile"
 import { createAuth, type AuthenticationEmail } from "./server"
 
@@ -897,6 +902,48 @@ describe("request-scoped Better Auth", () => {
         .map(({ username }) => username)
         .toSorted(),
     ).toEqual(["other", "taken"])
+  })
+
+  it("grants the same admin permissions on the client as on the server", async () => {
+    const { auth, database } = setup()
+    const authClient = createPistonPostAuthClient("http://localhost:3000")
+    const permissions: AdminRolePermissions[] = [
+      { user: ["list"] },
+      { user: ["set-role"] },
+      { user: ["impersonate-admins"] },
+      { session: ["revoke"] },
+      { user: ["get", "update"] },
+    ]
+    const roles = ["admin", "user", "user,admin", "moderator", null]
+    const now = new Date()
+    database
+      .insert(schema.user)
+      .values(
+        roles.map((role, index) => ({
+          id: `role-user-${index.toString()}`,
+          name: "Role user",
+          email: `role-${index.toString()}@example.com`,
+          role,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      )
+      .run()
+
+    for (const [index, role] of roles.entries()) {
+      for (const permission of permissions) {
+        // The server reads the stored role, which may hold several roles or none.
+        const server = await auth.api.userHasPermission({
+          body: { userId: `role-user-${index.toString()}`, permissions: permission },
+        })
+        const allowed = hasAdminRolePermission(authClient, role, permission)
+        expect({ role, permission, allowed }).toEqual({
+          role,
+          permission,
+          allowed: server.success,
+        })
+      }
+    }
   })
 
   it("lets an admin save a user who keeps their own username", async () => {
