@@ -1,6 +1,8 @@
-import { describe, expect, mock, test } from "bun:test"
+import { describe, expect, mock } from "bun:test"
 
 import { Effect, Exit } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { resolveTumblrEmbedHref } from "./tumblr-embed"
 
@@ -20,62 +22,74 @@ function oEmbedResponse(html: string, status = 200) {
 }
 
 describe("Tumblr embed resolver", () => {
-  test("returns only the validated Tumblr embed href", async () => {
-    const request = mock((_input: URL | RequestInfo, _init?: RequestInit) =>
-      Promise.resolve(
+  effectTest("returns only the validated Tumblr embed href", () =>
+    Effect.gen(function* () {
+      const request = mock((_input: URL | RequestInfo, _init?: RequestInit) =>
+        Promise.resolve(
+          oEmbedResponse(
+            `<div class="tumblr-post" data-href="${embedHref}"><a href="${sourceUrl}">Post</a></div><script src="https://assets.tumblr.com/post.js"></script>`,
+          ),
+        ),
+      )
+
+      const href = yield* resolveTumblrEmbedHref({ url: sourceUrl, fetch: request })
+      expect(href).toBe(embedHref)
+      expect(request).toHaveBeenCalledTimes(1)
+      const [input, init] = request.mock.calls[0] ?? []
+      const requestedUrl =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input?.url
+      expect(requestedUrl).toContain("https://www.tumblr.com/oembed/1.0?url=")
+      expect(new Headers(init?.headers).get("Accept")).toBe("application/json")
+    }),
+  )
+
+  effectTest("rejects mismatched posts and untrusted embed hosts", () =>
+    Effect.gen(function* () {
+      const responses = [
         oEmbedResponse(
-          `<div class="tumblr-post" data-href="${embedHref}"><a href="${sourceUrl}">Post</a></div><script src="https://assets.tumblr.com/post.js"></script>`,
+          '<div data-href="https://embed.tumblr.com/embed/post/t:safe/123456789/v2"></div>',
         ),
-      ),
-    )
-
-    expect(
-      await Effect.runPromise(resolveTumblrEmbedHref({ url: sourceUrl, fetch: request })),
-    ).toBe(embedHref)
-    expect(request).toHaveBeenCalledTimes(1)
-    const [input, init] = request.mock.calls[0] ?? []
-    const requestedUrl =
-      typeof input === "string" ? input : input instanceof URL ? input.toString() : input?.url
-    expect(requestedUrl).toContain("https://www.tumblr.com/oembed/1.0?url=")
-    expect(new Headers(init?.headers).get("Accept")).toBe("application/json")
-  })
-
-  test("rejects mismatched posts and untrusted embed hosts", async () => {
-    const responses = [
-      oEmbedResponse(
-        '<div data-href="https://embed.tumblr.com/embed/post/t:safe/123456789/v2"></div>',
-      ),
-      oEmbedResponse(
-        '<div data-href="https://embed.tumblr.com.example/embed/post/t:safe/699744158019190784/v2"></div>',
-      ),
-    ]
-
-    const exits = await Promise.all(
-      responses.map((response) =>
-        Effect.runPromiseExit(
-          resolveTumblrEmbedHref({ url: sourceUrl, fetch: () => Promise.resolve(response) }),
+        oEmbedResponse(
+          '<div data-href="https://embed.tumblr.com.example/embed/post/t:safe/699744158019190784/v2"></div>',
         ),
-      ),
-    )
-    for (const exit of exits) expect(Exit.isFailure(exit)).toBeTrue()
-  })
+      ]
 
-  test("wraps invalid inputs and provider failures", async () => {
-    const exits = await Promise.all([
-      Effect.runPromiseExit(
-        resolveTumblrEmbedHref({ url: "https://example.com/post/1", fetch: globalThis.fetch }),
-      ),
-      Effect.runPromiseExit(
-        resolveTumblrEmbedHref({ url: sourceUrl, fetch: () => Promise.reject(new Error("nope")) }),
-      ),
-      Effect.runPromiseExit(
-        resolveTumblrEmbedHref({
-          url: sourceUrl,
-          fetch: () => Promise.resolve(new Response("unavailable", { status: 503 })),
-        }),
-      ),
-    ])
+      const exits = yield* Effect.forEach(
+        responses,
+        (response) =>
+          Effect.exit(
+            resolveTumblrEmbedHref({ url: sourceUrl, fetch: () => Promise.resolve(response) }),
+          ),
+        { concurrency: "unbounded" },
+      )
+      for (const exit of exits) expect(Exit.isFailure(exit)).toBeTrue()
+    }),
+  )
 
-    for (const exit of exits) expect(Exit.isFailure(exit)).toBeTrue()
-  })
+  effectTest("wraps invalid inputs and provider failures", () =>
+    Effect.gen(function* () {
+      const exits = yield* Effect.all(
+        [
+          Effect.exit(
+            resolveTumblrEmbedHref({ url: "https://example.com/post/1", fetch: globalThis.fetch }),
+          ),
+          Effect.exit(
+            resolveTumblrEmbedHref({
+              url: sourceUrl,
+              fetch: () => Promise.reject(new Error("nope")),
+            }),
+          ),
+          Effect.exit(
+            resolveTumblrEmbedHref({
+              url: sourceUrl,
+              fetch: () => Promise.resolve(new Response("unavailable", { status: 503 })),
+            }),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      )
+
+      for (const exit of exits) expect(Exit.isFailure(exit)).toBeTrue()
+    }),
+  )
 })

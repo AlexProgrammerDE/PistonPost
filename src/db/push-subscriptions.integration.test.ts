@@ -6,6 +6,7 @@ import { Effect } from "effect"
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
+import { effectTest } from "@/tests/effect-test"
 
 import { listActivePushSubscriptionIds } from "./push-subscription-queries"
 
@@ -47,43 +48,44 @@ function createSubscription(id: string, userId: string, sessionId: string, endpo
 }
 
 describe("push subscription storage", () => {
-  it("lists only subscriptions backed by an active session", async () => {
-    const database = createDatabase()
-    const now = Date.now()
-    database.insert(schema.user).values(createUser()).run()
-    database
-      .insert(schema.session)
-      .values([
-        {
-          ...createSession("active-session", "test-user"),
-          expiresAt: new Date(now + 60_000),
-        },
-        {
-          ...createSession("expired-session", "test-user"),
-          expiresAt: new Date(now - 60_000),
-        },
-      ])
-      .run()
-    database
-      .insert(schema.pushSubscriptions)
-      .values([
-        createSubscription("active", "test-user", "active-session", "a".repeat(64)),
-        {
-          ...createSubscription("disabled", "test-user", "active-session", "b".repeat(64)),
-          disabledAt: new Date(now),
-        },
-        {
-          ...createSubscription("expired", "test-user", "active-session", "c".repeat(64)),
-          expirationTime: new Date(now - 60_000),
-        },
-        createSubscription("revoked", "test-user", "expired-session", "d".repeat(64)),
-      ])
-      .run()
+  effectTest("lists only subscriptions backed by an active session", () =>
+    Effect.gen(function* () {
+      const database = createDatabase()
+      const now = Date.now()
+      database.insert(schema.user).values(createUser()).run()
+      database
+        .insert(schema.session)
+        .values([
+          {
+            ...createSession("active-session", "test-user"),
+            expiresAt: new Date(now + 60_000),
+          },
+          {
+            ...createSession("expired-session", "test-user"),
+            expiresAt: new Date(now - 60_000),
+          },
+        ])
+        .run()
+      database
+        .insert(schema.pushSubscriptions)
+        .values([
+          createSubscription("active", "test-user", "active-session", "a".repeat(64)),
+          {
+            ...createSubscription("disabled", "test-user", "active-session", "b".repeat(64)),
+            disabledAt: new Date(now),
+          },
+          {
+            ...createSubscription("expired", "test-user", "active-session", "c".repeat(64)),
+            expirationTime: new Date(now - 60_000),
+          },
+          createSubscription("revoked", "test-user", "expired-session", "d".repeat(64)),
+        ])
+        .run()
 
-    expect(await Effect.runPromise(listActivePushSubscriptionIds(database, "test-user"))).toEqual([
-      { subscriptionId: "active" },
-    ])
-  })
+      const subscriptionIds = yield* listActivePushSubscriptionIds(database, "test-user")
+      expect(subscriptionIds).toEqual([{ subscriptionId: "active" }])
+    }),
+  )
 
   it("removes a browser capability when its auth session is revoked", () => {
     const database = createDatabase()

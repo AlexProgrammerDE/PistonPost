@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterEach, describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
@@ -7,6 +7,7 @@ import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
 import { commentPushJob, replyPushJob, type PushDeliveryJob } from "@/push/jobs"
+import { effectTest } from "@/tests/effect-test"
 
 import { PushJobResolver, pushJobResolverLayer } from "./push-job-resolver"
 
@@ -77,12 +78,10 @@ function setup() {
     .run()
   const identity = { recipientUserId: "author", subscriptionId: "author-push" }
   const resolve = (job: PushDeliveryJob) =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const resolver = yield* PushJobResolver
-        return yield* resolver.resolve(job)
-      }).pipe(Effect.provide(pushJobResolverLayer(database))),
-    )
+    Effect.gen(function* () {
+      const resolver = yield* PushJobResolver
+      return yield* resolver.resolve(job)
+    }).pipe(Effect.provide(pushJobResolverLayer(database)))
   const ban = (banExpires: Date | null) => {
     database
       .update(schema.user)
@@ -94,37 +93,48 @@ function setup() {
 }
 
 describe("push job resolver", () => {
-  it("delivers comment and reply pushes from an account in good standing", async () => {
-    const { identity, resolve } = setup()
+  effectTest("delivers comment and reply pushes from an account in good standing", () =>
+    Effect.gen(function* () {
+      const { identity, resolve } = setup()
 
-    expect(await resolve(commentPushJob(identity, "comment"))).toMatchObject({
-      _tag: "Ready",
-      payload: { url: "/post/post#comment-comment" },
-    })
-    expect(await resolve(replyPushJob(identity, "reply"))).toMatchObject({
-      _tag: "Ready",
-      payload: { url: "/post/post#comment-reply" },
-    })
-  })
+      const comment = yield* resolve(commentPushJob(identity, "comment"))
+      expect(comment).toMatchObject({
+        _tag: "Ready",
+        payload: { url: "/post/post#comment-comment" },
+      })
+      const reply = yield* resolve(replyPushJob(identity, "reply"))
+      expect(reply).toMatchObject({
+        _tag: "Ready",
+        payload: { url: "/post/post#comment-reply" },
+      })
+    }),
+  )
 
-  it("skips comment and reply pushes once the commenter is banned", async () => {
-    const { identity, resolve, ban } = setup()
-    ban(null)
+  effectTest("skips comment and reply pushes once the commenter is banned", () =>
+    Effect.gen(function* () {
+      const { identity, resolve, ban } = setup()
+      ban(null)
 
-    expect(await resolve(commentPushJob(identity, "comment"))).toEqual({
-      _tag: "Skip",
-      reason: "comment-unavailable",
-    })
-    expect(await resolve(replyPushJob(identity, "reply"))).toEqual({
-      _tag: "Skip",
-      reason: "comment-unavailable",
-    })
-  })
+      const comment = yield* resolve(commentPushJob(identity, "comment"))
+      expect(comment).toEqual({
+        _tag: "Skip",
+        reason: "comment-unavailable",
+      })
+      const reply = yield* resolve(replyPushJob(identity, "reply"))
+      expect(reply).toEqual({
+        _tag: "Skip",
+        reason: "comment-unavailable",
+      })
+    }),
+  )
 
-  it("delivers again after the commenter's ban expires", async () => {
-    const { identity, resolve, ban } = setup()
-    ban(new Date(Date.now() - 60_000))
+  effectTest("delivers again after the commenter's ban expires", () =>
+    Effect.gen(function* () {
+      const { identity, resolve, ban } = setup()
+      ban(new Date(Date.now() - 60_000))
 
-    expect(await resolve(commentPushJob(identity, "comment"))).toMatchObject({ _tag: "Ready" })
-  })
+      const comment = yield* resolve(commentPushJob(identity, "comment"))
+      expect(comment).toMatchObject({ _tag: "Ready" })
+    }),
+  )
 })

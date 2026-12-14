@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it } from "bun:test"
+import { beforeEach, describe, expect } from "bun:test"
 
-import { Effect, Layer } from "effect"
+import { Effect } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { TestClock } from "effect/testing"
+
+import { effectTest } from "@/tests/effect-test"
 
 import {
   readLocalDraft,
@@ -36,19 +38,7 @@ beforeEach(() => {
 const NOW = 1_800_000_000_000
 const WEEK = 7 * 24 * 60 * 60 * 1000
 
-function run<A, E>(effect: Effect.Effect<A, E, KeyValueStore.KeyValueStore>) {
-  return Effect.runPromise(
-    TestClock.setTime(NOW).pipe(
-      Effect.andThen(effect),
-      Effect.provide(
-        Layer.merge(
-          KeyValueStore.layerStorage(() => storage),
-          TestClock.layer(),
-        ),
-      ),
-    ),
-  )
-}
+const options = { layer: KeyValueStore.layerStorage(() => storage), testServices: true } as const
 
 const readAt = (userId: string, time: number) =>
   TestClock.setTime(time).pipe(Effect.andThen(readLocalDraft(userId)))
@@ -62,9 +52,11 @@ const values: DraftValues = {
 }
 
 describe("local composer recovery", () => {
-  it("restores only the current account's valid text and details, without media references", async () => {
-    await run(
+  effectTest(
+    "restores only the current account's valid text and details, without media references",
+    () =>
       Effect.gen(function* () {
+        yield* TestClock.setTime(NOW)
         yield* reconcileDraftAccount("first")
         yield* saveLocalDraft("first", {
           ...values,
@@ -81,12 +73,14 @@ describe("local composer recovery", () => {
         const read4 = yield* readAt("first", NOW - 1)
         expect(read4).toBeNull()
       }),
-    )
-  })
+    options,
+  )
 
-  it("clears on sign-out and prevents late saves from recreating an old account's draft", async () => {
-    await run(
+  effectTest(
+    "clears on sign-out and prevents late saves from recreating an old account's draft",
+    () =>
       Effect.gen(function* () {
+        yield* TestClock.setTime(NOW)
         yield* reconcileDraftAccount("first")
         yield* saveLocalDraft("first", values)
         yield* reconcileDraftAccount(null)
@@ -103,12 +97,14 @@ describe("local composer recovery", () => {
         const read7 = yield* readLocalDraft("second")
         expect(read7).toBeNull()
       }),
-    )
-  })
+    options,
+  )
 
-  it("removes cleared drafts and tolerates corrupt records", async () => {
-    await run(
+  effectTest(
+    "removes cleared drafts and tolerates corrupt records",
+    () =>
       Effect.gen(function* () {
+        yield* TestClock.setTime(NOW)
         yield* reconcileDraftAccount("first")
         yield* saveLocalDraft("first", values)
         yield* saveLocalDraft("first", { ...values, title: "", textContent: "", tags: [] })
@@ -120,16 +116,18 @@ describe("local composer recovery", () => {
         yield* reconcileDraftAccount("first")
         expect(storage.getItem("pistonpost.composer-draft.v1")).toBeNull()
       }),
-    )
-  })
+    options,
+  )
 
-  it("rejects values that are not a draft", async () => {
-    await run(
+  effectTest(
+    "rejects values that are not a draft",
+    () =>
       Effect.gen(function* () {
+        yield* TestClock.setTime(NOW)
         yield* reconcileDraftAccount("first")
         const failure = yield* Effect.flip(saveLocalDraft("first", { ...values, type: "poll" }))
         expect(failure._tag).toBe("SchemaError")
       }),
-    )
-  })
+    options,
+  )
 })

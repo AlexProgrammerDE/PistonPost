@@ -3,6 +3,8 @@ import { describe, expect, it } from "bun:test"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 
+import { effectTest } from "@/tests/effect-test"
+
 import { decodeStreamWebhookPayload, verifyStreamWebhook } from "./stream-webhook"
 
 async function signature(body: string, time: number, secret: string) {
@@ -20,36 +22,54 @@ async function signature(body: string, time: number, secret: string) {
   return `time=${time.toString()},sig1=${hex}`
 }
 
-function verifyAt(now: number, body: string, header: string | null) {
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      yield* TestClock.setTime(now)
-      return yield* verifyStreamWebhook(body, header, "webhook-secret")
-    }).pipe(Effect.provide(TestClock.layer())),
-  )
-}
+const verifyAt = Effect.fn("verifyAt")(function* (
+  now: number,
+  body: string,
+  header: string | null,
+) {
+  yield* TestClock.setTime(now)
+  return yield* verifyStreamWebhook(body, header, "webhook-secret")
+})
 
 describe("Stream webhook verification", () => {
-  it("accepts an intact, recent body", async () => {
-    const now = Date.now()
-    const time = Math.floor(now / 1000)
-    const body = '{"uid":"video-one","readyToStream":true}'
-    const header = await signature(body, time, "webhook-secret")
+  effectTest(
+    "accepts an intact, recent body",
+    () =>
+      Effect.gen(function* () {
+        const now = Date.now()
+        const time = Math.floor(now / 1000)
+        const body = '{"uid":"video-one","readyToStream":true}'
+        const header = yield* Effect.promise(() => signature(body, time, "webhook-secret"))
 
-    expect(await verifyAt(now, body, header)).toBeTrue()
-  })
+        const verified = yield* verifyAt(now, body, header)
+        expect(verified).toBeTrue()
+      }),
+    { testServices: true },
+  )
 
-  it("rejects changed bodies and stale timestamps", async () => {
-    const now = Date.now()
-    const staleTime = Math.floor((now - 10 * 60 * 1000) / 1000)
-    const body = '{"uid":"video-one"}'
-    const currentHeader = await signature(body, Math.floor(now / 1000), "webhook-secret")
-    const staleHeader = await signature(body, staleTime, "webhook-secret")
+  effectTest(
+    "rejects changed bodies and stale timestamps",
+    () =>
+      Effect.gen(function* () {
+        const now = Date.now()
+        const staleTime = Math.floor((now - 10 * 60 * 1000) / 1000)
+        const body = '{"uid":"video-one"}'
+        const currentHeader = yield* Effect.promise(() =>
+          signature(body, Math.floor(now / 1000), "webhook-secret"),
+        )
+        const staleHeader = yield* Effect.promise(() =>
+          signature(body, staleTime, "webhook-secret"),
+        )
 
-    expect(await verifyAt(now, `${body}\n`, currentHeader)).toBeFalse()
-    expect(await verifyAt(now, body, staleHeader)).toBeFalse()
-    expect(await verifyAt(now, body, null)).toBeFalse()
-  })
+        const changed = yield* verifyAt(now, `${body}\n`, currentHeader)
+        expect(changed).toBeFalse()
+        const stale = yield* verifyAt(now, body, staleHeader)
+        expect(stale).toBeFalse()
+        const unsigned = yield* verifyAt(now, body, null)
+        expect(unsigned).toBeFalse()
+      }),
+    { testServices: true },
+  )
 })
 
 describe("Stream webhook payload", () => {

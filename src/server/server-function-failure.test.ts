@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { Effect, Schema, Result } from "effect"
 
 import { InvalidCursorError, NotFoundError, RepositoryError } from "@/domain/errors"
+import { effectTest } from "@/tests/effect-test"
 
 import { bindingOperation, OperationError } from "./operation"
 import {
@@ -53,37 +54,37 @@ describe("server function failure mapping", () => {
     })
   })
 
-  test("normalizes validation errors without exposing unrelated defects", () => {
-    const parsed = Schema.decodeResult(
-      Schema.Struct({
-        title: Schema.String.check(Schema.isMinLength(1, { message: "Add a title." })),
-        text: Schema.String.check(Schema.isMinLength(1, { message: "Add some text." })),
-      }),
-      { errors: "all" },
-    )({ title: "", text: "" })
-    expect(Result.isSuccess(parsed)).toBeFalse()
-    if (Result.isSuccess(parsed)) return
+  effectTest("normalizes validation errors without exposing unrelated defects", () =>
+    Effect.gen(function* () {
+      const parsed = Schema.decodeResult(
+        Schema.Struct({
+          title: Schema.String.check(Schema.isMinLength(1, { message: "Add a title." })),
+          text: Schema.String.check(Schema.isMinLength(1, { message: "Add some text." })),
+        }),
+        { errors: "all" },
+      )({ title: "", text: "" })
+      expect(Result.isSuccess(parsed)).toBeFalse()
+      if (Result.isSuccess(parsed)) return
 
-    const validation = parsed.failure.pipe(normalizeServerFunctionFailure, Effect.runSync)
-    const defect = Effect.runSync(
-      normalizeServerFunctionFailure(new Error("private database error")),
-    )
+      const validation = yield* normalizeServerFunctionFailure(parsed.failure)
+      const defect = yield* normalizeServerFunctionFailure(new Error("private database error"))
 
-    expect(validation.error).toEqual({
-      code: "INVALID_INPUT",
-      message: "Check the submitted values.",
-      issues: [
-        { path: "title", message: "Add a title." },
-        { path: "text", message: "Add some text." },
-      ],
-    })
-    expect(defect).toBeInstanceOf(ServerFunctionFailure)
-    expect(defect.error).toMatchObject({
-      code: "INTERNAL_ERROR",
-      message: "Something went wrong. Try again.",
-    })
-    expect(defect.error.message).not.toContain("database")
-  })
+      expect(validation.error).toEqual({
+        code: "INVALID_INPUT",
+        message: "Check the submitted values.",
+        issues: [
+          { path: "title", message: "Add a title." },
+          { path: "text", message: "Add some text." },
+        ],
+      })
+      expect(defect).toBeInstanceOf(ServerFunctionFailure)
+      expect(defect.error).toMatchObject({
+        code: "INTERNAL_ERROR",
+        message: "Something went wrong. Try again.",
+      })
+      expect(defect.error.message).not.toContain("database")
+    }),
+  )
 })
 
 test("preserves composed application failures and hides operational causes", async () => {
@@ -102,40 +103,45 @@ test("preserves composed application failures and hides operational causes", asy
   )
 })
 
-test("the public middleware envelope strips causes before error serialization", () => {
-  const cause = OperationError.make({
-    operation: "write",
-    cause: { sql: "private SQL text", providerToken: "private-token" },
-  })
-  const publicError = cause.pipe(publicServerFunctionError, Effect.runSync)
-  expect(publicError).not.toBeInstanceOf(Error)
-  expect(publicError).toEqual({
-    code: "INTERNAL_ERROR",
-    message: "Something went wrong. Try again.",
-    requestId: expect.any(String),
-  })
-  expect(new Set(Reflect.ownKeys(publicError))).toEqual(new Set(["code", "message", "requestId"]))
-  expect(JSON.stringify(publicError)).not.toContain("private")
-  const expected = conflictFailure("The draft changed in another session.")
-  Object.assign(expected.error, { cause, debug: "private SQL text" })
-  expect(expected.pipe(publicServerFunctionError, Effect.runSync)).toEqual({
-    code: "CONFLICT",
-    message: "The draft changed in another session.",
-  })
-  expect(expected.error).toHaveProperty("cause", cause)
-})
+effectTest("the public middleware envelope strips causes before error serialization", () =>
+  Effect.gen(function* () {
+    const cause = OperationError.make({
+      operation: "write",
+      cause: { sql: "private SQL text", providerToken: "private-token" },
+    })
+    const publicError = yield* publicServerFunctionError(cause)
+    expect(publicError).not.toBeInstanceOf(Error)
+    expect(publicError).toEqual({
+      code: "INTERNAL_ERROR",
+      message: "Something went wrong. Try again.",
+      requestId: expect.any(String),
+    })
+    expect(new Set(Reflect.ownKeys(publicError))).toEqual(new Set(["code", "message", "requestId"]))
+    expect(JSON.stringify(publicError)).not.toContain("private")
+    const expected = conflictFailure("The draft changed in another session.")
+    Object.assign(expected.error, { cause, debug: "private SQL text" })
+    const conflict = yield* publicServerFunctionError(expected)
+    expect(conflict).toEqual({
+      code: "CONFLICT",
+      message: "The draft changed in another session.",
+    })
+    expect(expected.error).toHaveProperty("cause", cause)
+  }),
+)
 
-test("gives each internal failure its own request ID", () => {
-  const first = Effect.runSync(publicServerFunctionError(new Error("first")))
-  const second = Effect.runSync(publicServerFunctionError(new Error("second")))
-  expect(first.code).toBe("INTERNAL_ERROR")
-  expect(second.code).toBe("INTERNAL_ERROR")
-  if (first.code !== "INTERNAL_ERROR" || second.code !== "INTERNAL_ERROR") return
-  expect(first.requestId).toMatch(
-    /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u,
-  )
-  expect(first.requestId).not.toBe(second.requestId)
-})
+effectTest("gives each internal failure its own request ID", () =>
+  Effect.gen(function* () {
+    const first = yield* publicServerFunctionError(new Error("first"))
+    const second = yield* publicServerFunctionError(new Error("second"))
+    expect(first.code).toBe("INTERNAL_ERROR")
+    expect(second.code).toBe("INTERNAL_ERROR")
+    if (first.code !== "INTERNAL_ERROR" || second.code !== "INTERNAL_ERROR") return
+    expect(first.requestId).toMatch(
+      /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u,
+    )
+    expect(first.requestId).not.toBe(second.requestId)
+  }),
+)
 
 describe("public server function chain", () => {
   test("passes framework control flow through unchanged", async () => {

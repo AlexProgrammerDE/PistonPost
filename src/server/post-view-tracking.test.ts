@@ -1,6 +1,8 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { recordPostView, type TrackablePost } from "./post-view-tracking"
 
@@ -52,173 +54,190 @@ function setup(
   }
 }
 
-async function viewKey(address: string) {
+const viewKey = Effect.fn("viewKey")(function* (address: string) {
   const state = setup()
-  await Effect.runPromise(
-    recordPostView(state.dependencies, { address, postId: post.id, surface: "timeline" }),
-  )
+  yield* recordPostView(state.dependencies, { address, postId: post.id, surface: "timeline" })
   expect(state.rateLimitKeys).toHaveLength(1)
   const [key] = state.rateLimitKeys
   expect(key).toMatch(/^post-view:[a-f0-9]{64}$/u)
   return key
-}
+})
 
 describe("post view tracking", () => {
-  it("records a privacy-safe event for a published post", async () => {
-    const state = setup()
+  effectTest("records a privacy-safe event for a published post", () =>
+    Effect.gen(function* () {
+      const state = setup()
 
-    const tracked = await Effect.runPromise(
-      recordPostView(state.dependencies, {
+      const tracked = yield* recordPostView(state.dependencies, {
         address: "203.0.113.42",
         postId: post.id,
         surface: "timeline",
-      }),
-    )
+      })
 
-    expect(tracked).toBe(1)
-    expect(state.rateLimitKeys).toHaveLength(1)
-    expect(state.rateLimitKeys[0]).toMatch(/^post-view:[a-f0-9]{64}$/u)
-    expect(state.rateLimitKeys[0]).not.toContain("203.0.113.42")
-    expect(state.dataPoints).toEqual([
-      {
-        indexes: [post.id],
-        blobs: ["post.impression", post.id, post.type, post.visibility, "timeline"],
-        doubles: [1],
-      },
-    ])
-    expect(state.incrementedPostIds).toEqual([post.id])
-  })
+      expect(tracked).toBe(1)
+      expect(state.rateLimitKeys).toHaveLength(1)
+      expect(state.rateLimitKeys[0]).toMatch(/^post-view:[a-f0-9]{64}$/u)
+      expect(state.rateLimitKeys[0]).not.toContain("203.0.113.42")
+      expect(state.dataPoints).toEqual([
+        {
+          indexes: [post.id],
+          blobs: ["post.impression", post.id, post.type, post.visibility, "timeline"],
+          doubles: [1],
+        },
+      ])
+      expect(state.incrementedPostIds).toEqual([post.id])
+    }),
+  )
 
-  it("drops limited views before querying the post", async () => {
-    const state = setup({ limitedViews: true })
+  effectTest("drops limited views before querying the post", () =>
+    Effect.gen(function* () {
+      const state = setup({ limitedViews: true })
 
-    const tracked = await Effect.runPromise(
-      recordPostView(state.dependencies, {
+      const tracked = yield* recordPostView(state.dependencies, {
         address: "203.0.113.42",
         postId: post.id,
         surface: "timeline",
-      }),
-    )
+      })
 
-    expect(tracked).toBeNull()
-    expect(state.lookedUpPostIds).toEqual([])
-    expect(state.dataPoints).toEqual([])
-    expect(state.incrementedPostIds).toEqual([])
-  })
+      expect(tracked).toBeNull()
+      expect(state.lookedUpPostIds).toEqual([])
+      expect(state.dataPoints).toEqual([])
+      expect(state.incrementedPostIds).toEqual([])
+    }),
+  )
 
-  it("does not record views for missing or unpublished posts", async () => {
-    const state = setup({ publishedPost: null })
+  effectTest("does not record views for missing or unpublished posts", () =>
+    Effect.gen(function* () {
+      const state = setup({ publishedPost: null })
 
-    const tracked = await Effect.runPromise(
-      recordPostView(state.dependencies, {
+      const tracked = yield* recordPostView(state.dependencies, {
         address: "203.0.113.42",
         postId: "draft-post",
         surface: "timeline",
-      }),
-    )
+      })
 
-    expect(tracked).toBeNull()
-    expect(state.lookedUpPostIds).toEqual(["draft-post"])
-    expect(state.dataPoints).toEqual([])
-    expect(state.incrementedPostIds).toEqual([])
-  })
+      expect(tracked).toBeNull()
+      expect(state.lookedUpPostIds).toEqual(["draft-post"])
+      expect(state.dataPoints).toEqual([])
+      expect(state.incrementedPostIds).toEqual([])
+    }),
+  )
 
-  it("keeps a counted view when Analytics Engine is unavailable", async () => {
-    const state = setup()
-    state.dependencies.analytics.writeDataPoint = () => {
-      throw new Error("Analytics unavailable")
-    }
+  effectTest("keeps a counted view when Analytics Engine is unavailable", () =>
+    Effect.gen(function* () {
+      const state = setup()
+      state.dependencies.analytics.writeDataPoint = () => {
+        throw new Error("Analytics unavailable")
+      }
 
-    const tracked = await Effect.runPromise(
-      recordPostView(state.dependencies, {
+      const tracked = yield* recordPostView(state.dependencies, {
         address: "203.0.113.42",
         postId: post.id,
         surface: "timeline",
-      }),
-    )
+      })
 
-    expect(tracked).toBe(1)
-    expect(state.incrementedPostIds).toEqual([post.id])
-  })
+      expect(tracked).toBe(1)
+      expect(state.incrementedPostIds).toEqual([post.id])
+    }),
+  )
 
-  it("records a separate open event for a detail view", async () => {
-    const state = setup()
+  effectTest("records a separate open event for a detail view", () =>
+    Effect.gen(function* () {
+      const state = setup()
 
-    const tracked = await Effect.runPromise(
-      recordPostView(state.dependencies, {
+      const tracked = yield* recordPostView(state.dependencies, {
         address: "203.0.113.42",
         postId: post.id,
         surface: "detail",
-      }),
-    )
+      })
 
-    expect(tracked).toBe(1)
-    expect(state.dataPoints).toEqual([
-      {
-        indexes: [post.id],
-        blobs: ["post.impression", post.id, post.type, post.visibility, "detail"],
-        doubles: [1],
-      },
-      {
-        indexes: [post.id],
-        blobs: ["post.open", post.id, post.type, post.visibility, "detail"],
-        doubles: [1],
-      },
-    ])
-  })
+      expect(tracked).toBe(1)
+      expect(state.dataPoints).toEqual([
+        {
+          indexes: [post.id],
+          blobs: ["post.impression", post.id, post.type, post.visibility, "detail"],
+          doubles: [1],
+        },
+        {
+          indexes: [post.id],
+          blobs: ["post.open", post.id, post.type, post.visibility, "detail"],
+          doubles: [1],
+        },
+      ])
+    }),
+  )
 
-  it("records a detail open when the aggregate view is rate limited", async () => {
-    const state = setup({ limitedViews: true })
+  effectTest("records a detail open when the aggregate view is rate limited", () =>
+    Effect.gen(function* () {
+      const state = setup({ limitedViews: true })
 
-    const tracked = await Effect.runPromise(
-      recordPostView(state.dependencies, {
+      const tracked = yield* recordPostView(state.dependencies, {
         address: "203.0.113.42",
         postId: post.id,
         surface: "detail",
-      }),
-    )
+      })
 
-    expect(tracked).toBeNull()
-    expect(state.rateLimitKeys).toHaveLength(2)
-    expect(state.incrementedPostIds).toEqual([])
-    expect(state.dataPoints).toEqual([
-      {
-        indexes: [post.id],
-        blobs: ["post.open", post.id, post.type, post.visibility, "detail"],
-        doubles: [1],
-      },
-    ])
-  })
+      expect(tracked).toBeNull()
+      expect(state.rateLimitKeys).toHaveLength(2)
+      expect(state.incrementedPostIds).toEqual([])
+      expect(state.dataPoints).toEqual([
+        {
+          indexes: [post.id],
+          blobs: ["post.open", post.id, post.type, post.visibility, "detail"],
+          doubles: [1],
+        },
+      ])
+    }),
+  )
 
   describe("viewer address keys", () => {
-    it("keeps distinct IPv4 addresses separate", async () => {
-      expect(await viewKey("203.0.113.42")).not.toBe(await viewKey("203.0.113.43"))
-    })
+    effectTest("keeps distinct IPv4 addresses separate", () =>
+      Effect.gen(function* () {
+        const first = yield* viewKey("203.0.113.42")
+        const second = yield* viewKey("203.0.113.43")
+        expect(first).not.toBe(second)
+      }),
+    )
 
-    it("shares one limit across addresses in the same IPv6 /64", async () => {
-      const first = await viewKey("2001:db8:1234:5678::1")
-      expect(await viewKey("2001:db8:1234:5678:abcd:ef01:2345:6789")).toBe(first)
-      expect(await viewKey("2001:DB8:1234:5678:ffff::")).toBe(first)
-    })
+    effectTest("shares one limit across addresses in the same IPv6 /64", () =>
+      Effect.gen(function* () {
+        const first = yield* viewKey("2001:db8:1234:5678::1")
+        const sameNetwork = yield* viewKey("2001:db8:1234:5678:abcd:ef01:2345:6789")
+        expect(sameNetwork).toBe(first)
+        const uppercase = yield* viewKey("2001:DB8:1234:5678:ffff::")
+        expect(uppercase).toBe(first)
+      }),
+    )
 
-    it("treats compressed and expanded IPv6 forms as the same network", async () => {
-      expect(await viewKey("2001:0db8:0000:0000:0000:0000:0000:0001")).toBe(
-        await viewKey("2001:db8::1"),
-      )
-      expect(await viewKey("2001:db8:0:0:1::")).toBe(await viewKey("2001:db8::1:0:0:0"))
-    })
+    effectTest("treats compressed and expanded IPv6 forms as the same network", () =>
+      Effect.gen(function* () {
+        const compressed = yield* viewKey("2001:0db8:0000:0000:0000:0000:0000:0001")
+        const expanded = yield* viewKey("2001:db8::1")
+        expect(compressed).toBe(expanded)
+        const zeroed = yield* viewKey("2001:db8:0:0:1::")
+        const shortened = yield* viewKey("2001:db8::1:0:0:0")
+        expect(zeroed).toBe(shortened)
+      }),
+    )
 
-    it("keeps different IPv6 /64 networks separate", async () => {
-      expect(await viewKey("2001:db8:1234:5678::1")).not.toBe(
-        await viewKey("2001:db8:1234:5679::1"),
-      )
-    })
+    effectTest("keeps different IPv6 /64 networks separate", () =>
+      Effect.gen(function* () {
+        const first = yield* viewKey("2001:db8:1234:5678::1")
+        const second = yield* viewKey("2001:db8:1234:5679::1")
+        expect(first).not.toBe(second)
+      }),
+    )
 
-    it("keys IPv4-mapped IPv6 addresses as the IPv4 address", async () => {
-      const ipv4 = await viewKey("203.0.113.42")
-      expect(await viewKey("::ffff:203.0.113.42")).toBe(ipv4)
-      expect(await viewKey("::FFFF:cb00:712a")).toBe(ipv4)
-      expect(await viewKey("::ffff:203.0.113.43")).not.toBe(ipv4)
-    })
+    effectTest("keys IPv4-mapped IPv6 addresses as the IPv4 address", () =>
+      Effect.gen(function* () {
+        const ipv4 = yield* viewKey("203.0.113.42")
+        const mapped = yield* viewKey("::ffff:203.0.113.42")
+        expect(mapped).toBe(ipv4)
+        const hex = yield* viewKey("::FFFF:cb00:712a")
+        expect(hex).toBe(ipv4)
+        const other = yield* viewKey("::ffff:203.0.113.43")
+        expect(other).not.toBe(ipv4)
+      }),
+    )
   })
 })

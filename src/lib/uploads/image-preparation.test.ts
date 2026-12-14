@@ -1,7 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect } from "bun:test"
 
 import { Effect, Fiber } from "effect"
 import { TestClock } from "effect/testing"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { prepareImageForUpload } from "./image-preparation"
 import type {
@@ -68,8 +70,9 @@ function pngFile(name: string) {
 }
 
 describe("prepareImageForUpload", () => {
-  test("replaces a timed-out cleaner so later images do not wait behind it", async () => {
-    const stuck = await Effect.runPromise(
+  effectTest(
+    "replaces a timed-out cleaner so later images do not wait behind it",
+    () =>
       Effect.gen(function* () {
         const fiber = yield* prepareImageForUpload(pngFile("stuck.png")).pipe(
           Effect.flip,
@@ -80,13 +83,13 @@ describe("prepareImageForUpload", () => {
           yield* Effect.yieldNow
         expect(FakeWorker.instances[0]?.requests).toBe(1)
         yield* TestClock.adjust("90 seconds")
-        return yield* Fiber.join(fiber)
-      }).pipe(Effect.provide(TestClock.layer())),
-    )
-    expect(stuck.message).toBe("Cleaning this image took too long. Try a smaller file.")
-    expect(FakeWorker.instances[0]?.terminated).toBe(true)
+        const stuck = yield* Fiber.join(fiber)
+        expect(stuck.message).toBe("Cleaning this image took too long. Try a smaller file.")
+        expect(FakeWorker.instances[0]?.terminated).toBe(true)
 
-    const next = await Effect.runPromise(prepareImageForUpload(pngFile("next.png")))
-    expect(next.file.name).toBe("next.png")
-  })
+        const next = yield* prepareImageForUpload(pngFile("next.png"))
+        expect(next.file.name).toBe("next.png")
+      }),
+    { testServices: true },
+  )
 })

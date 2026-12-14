@@ -6,6 +6,7 @@ import { Effect } from "effect"
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
+import { effectTest } from "@/tests/effect-test"
 
 import { cacheInvalidationJob, mediaCleanupJob, videoAccessJob } from "./jobs"
 import {
@@ -68,11 +69,9 @@ function seedJob(db: Database, values: Partial<typeof schema.outbox.$inferInsert
 }
 
 function retry(db: Database, now = Date.now()) {
-  return run(
-    db,
-    Effect.runSync(
-      retryJobStatements({ id: "job", actorId: "admin", auditId: crypto.randomUUID() }, now),
-    ),
+  const auditId = crypto.randomUUID()
+  return retryJobStatements({ id: "job", actorId: "admin", auditId }, now).pipe(
+    Effect.map((statements) => run(db, statements)),
   )
 }
 
@@ -84,164 +83,180 @@ function seedPost(db: Database, status: "published" | "moderated") {
 
 function moderate(db: Database, action: "hide" | "restore") {
   const eventId = crypto.randomUUID()
-  const jobs = [
-    Effect.runSync(cacheInvalidationJob("post")),
-    videoAccessJob("post", eventId),
-  ] as const
-  return {
-    jobs,
-    changes: run(
-      db,
-      Effect.runSync(
-        moderationStatements(
-          {
-            target: "post",
-            id: "post",
-            action,
-            reason: "Breaks the rules",
-            actorId: "admin",
-            eventId,
-            expectedStatus: action === "hide" ? "published" : "moderated",
-            nextStatus: action === "hide" ? "moderated" : "published",
-          },
-          jobs,
-          Date.now(),
-        ),
-      ),
-    ),
-  }
+  const now = Date.now()
+  return cacheInvalidationJob("post").pipe(
+    Effect.flatMap((invalidation) => {
+      const jobs = [invalidation, videoAccessJob("post", eventId)] as const
+      return moderationStatements(
+        {
+          target: "post",
+          id: "post",
+          action,
+          reason: "Breaks the rules",
+          actorId: "admin",
+          eventId,
+          expectedStatus: action === "hide" ? "published" : "moderated",
+          nextStatus: action === "hide" ? "moderated" : "published",
+        },
+        jobs,
+        now,
+      ).pipe(Effect.map((statements) => ({ jobs, changes: run(db, statements) })))
+    }),
+  )
 }
 
 describe("administrator job retry", () => {
-  test("resets a dead-lettered job, its delivery receipt, and records the retry", () => {
-    const db = setup()
-    seedJob(db, { deadLetteredAt: new Date(), lastError: "Queue retries exhausted." })
-    expect(retry(db).at(-1)).toBe(1)
-    expect(outboxRow(db, "job")).toMatchObject({ deadLetteredAt: null, lastError: null })
-    expect(db.select().from(schema.emailCampaignDeliveries).get()).toMatchObject({
-      status: "queued",
-      completedAt: null,
-    })
-    expect(db.select().from(schema.auditEvents).get()).toMatchObject({
-      action: "job.retry",
-      actorId: "admin",
-      entityId: "job",
-    })
-  })
-
-  test("leaves a job that a worker holds or that already finished untouched", () => {
-    for (const values of [
-      { leaseExpiresAt: new Date(Date.now() + 60_000) },
-      { processedAt: new Date(), completedReason: "provider-accepted" },
-    ]) {
+  effectTest("resets a dead-lettered job, its delivery receipt, and records the retry", () =>
+    Effect.gen(function* () {
       const db = setup()
-      seedJob(db, values)
-      const before = outboxRow(db, "job")
-      expect(retry(db).at(-1)).toBe(0)
-      expect(outboxRow(db, "job")).toEqual(before)
-      expect(db.select().from(schema.emailCampaignDeliveries).get()?.status).toBe("dead-lettered")
-      expect(db.select().from(schema.auditEvents).all()).toHaveLength(0)
-    }
-  })
+      seedJob(db, { deadLetteredAt: new Date(), lastError: "Queue retries exhausted." })
+      const changes = yield* retry(db)
+      expect(changes.at(-1)).toBe(1)
+      expect(outboxRow(db, "job")).toMatchObject({ deadLetteredAt: null, lastError: null })
+      expect(db.select().from(schema.emailCampaignDeliveries).get()).toMatchObject({
+        status: "queued",
+        completedAt: null,
+      })
+      expect(db.select().from(schema.auditEvents).get()).toMatchObject({
+        action: "job.retry",
+        actorId: "admin",
+        entityId: "job",
+      })
+    }),
+  )
 
-  test("recovers a job whose worker lease expired", () => {
-    const db = setup()
-    seedJob(db, { leaseExpiresAt: new Date(Date.now() - 1000), attempts: 2 })
-    expect(retry(db).at(-1)).toBe(1)
-    expect(outboxRow(db, "job")).toMatchObject({ leaseExpiresAt: null, attempts: 2 })
-  })
+  effectTest("leaves a job that a worker holds or that already finished untouched", () =>
+    Effect.gen(function* () {
+      for (const values of [
+        { leaseExpiresAt: new Date(Date.now() + 60_000) },
+        { processedAt: new Date(), completedReason: "provider-accepted" },
+      ]) {
+        const db = setup()
+        seedJob(db, values)
+        const before = outboxRow(db, "job")
+        const changes = yield* retry(db)
+        expect(changes.at(-1)).toBe(0)
+        expect(outboxRow(db, "job")).toEqual(before)
+        expect(db.select().from(schema.emailCampaignDeliveries).get()?.status).toBe("dead-lettered")
+        expect(db.select().from(schema.auditEvents).all()).toHaveLength(0)
+      }
+    }),
+  )
+
+  effectTest("recovers a job whose worker lease expired", () =>
+    Effect.gen(function* () {
+      const db = setup()
+      seedJob(db, { leaseExpiresAt: new Date(Date.now() - 1000), attempts: 2 })
+      const changes = yield* retry(db)
+      expect(changes.at(-1)).toBe(1)
+      expect(outboxRow(db, "job")).toMatchObject({ leaseExpiresAt: null, attempts: 2 })
+    }),
+  )
 })
 
 describe("administrator media cleanup", () => {
   const mediaId = "0b0d6c35-7f1c-4a55-9d4d-2f4b1c1e9a10"
   const job = mediaCleanupJob(mediaId)
-  const cleanup = (db: Database) =>
-    run(
-      db,
-      Effect.runSync(
-        adminMediaCleanupStatements(
-          { mediaId, actorId: "admin", auditId: crypto.randomUUID() },
-          Date.now(),
-        ),
-      ),
+  const cleanup = (db: Database) => {
+    const auditId = crypto.randomUUID()
+    return adminMediaCleanupStatements({ mediaId, actorId: "admin", auditId }, Date.now()).pipe(
+      Effect.map((statements) => run(db, statements)),
     )
+  }
 
-  test("queues a new cleanup and records it", () => {
-    const db = setup()
-    expect(cleanup(db)[0]).toBe(1)
-    expect(outboxRow(db, job.idempotencyKey)).toMatchObject({ kind: "media.cleanup", payload: job })
-    expect(db.select().from(schema.auditEvents).get()?.action).toBe("media.cleanup")
-  })
-
-  test("revives a dead-lettered cleanup instead of silently doing nothing", () => {
-    const db = setup()
-    db.insert(schema.outbox)
-      .values({
-        id: job.idempotencyKey,
-        kind: job.type,
+  effectTest("queues a new cleanup and records it", () =>
+    Effect.gen(function* () {
+      const db = setup()
+      const changes = yield* cleanup(db)
+      expect(changes[0]).toBe(1)
+      expect(outboxRow(db, job.idempotencyKey)).toMatchObject({
+        kind: "media.cleanup",
         payload: job,
-        attempts: 5,
-        deadLetteredAt: new Date(),
-        completedReason: "dead-lettered",
       })
-      .run()
-    expect(cleanup(db)[0]).toBe(1)
-    expect(outboxRow(db, job.idempotencyKey)).toMatchObject({
-      deadLetteredAt: null,
-      processedAt: null,
-      completedReason: null,
-    })
-    expect(db.select().from(schema.auditEvents).all()).toHaveLength(1)
-  })
+      expect(db.select().from(schema.auditEvents).get()?.action).toBe("media.cleanup")
+    }),
+  )
 
-  test("reports a cleanup that a worker currently holds", () => {
-    const db = setup()
-    db.insert(schema.outbox)
-      .values({
-        id: job.idempotencyKey,
-        kind: job.type,
-        payload: job,
-        attempts: 1,
-        leaseExpiresAt: new Date(Date.now() + 60_000),
+  effectTest("revives a dead-lettered cleanup instead of silently doing nothing", () =>
+    Effect.gen(function* () {
+      const db = setup()
+      db.insert(schema.outbox)
+        .values({
+          id: job.idempotencyKey,
+          kind: job.type,
+          payload: job,
+          attempts: 5,
+          deadLetteredAt: new Date(),
+          completedReason: "dead-lettered",
+        })
+        .run()
+      const changes = yield* cleanup(db)
+      expect(changes[0]).toBe(1)
+      expect(outboxRow(db, job.idempotencyKey)).toMatchObject({
+        deadLetteredAt: null,
+        processedAt: null,
+        completedReason: null,
       })
-      .run()
-    expect(cleanup(db)[0]).toBe(0)
-    expect(db.select().from(schema.auditEvents).all()).toHaveLength(0)
-  })
+      expect(db.select().from(schema.auditEvents).all()).toHaveLength(1)
+    }),
+  )
+
+  effectTest("reports a cleanup that a worker currently holds", () =>
+    Effect.gen(function* () {
+      const db = setup()
+      db.insert(schema.outbox)
+        .values({
+          id: job.idempotencyKey,
+          kind: job.type,
+          payload: job,
+          attempts: 1,
+          leaseExpiresAt: new Date(Date.now() + 60_000),
+        })
+        .run()
+      const changes = yield* cleanup(db)
+      expect(changes[0]).toBe(0)
+      expect(db.select().from(schema.auditEvents).all()).toHaveLength(0)
+    }),
+  )
 })
 
 describe("administrator moderation", () => {
-  test("hides a post with its audit event and follow-up jobs in one change", () => {
-    const db = setup()
-    seedPost(db, "published")
-    const { changes, jobs } = moderate(db, "hide")
-    expect(changes.at(-1)).toBe(1)
-    expect(db.select().from(schema.posts).get()).toMatchObject({
-      status: "moderated",
-      moderationReason: "Breaks the rules",
-    })
-    expect(
-      db
-        .select({ id: schema.outbox.id })
-        .from(schema.outbox)
-        .all()
-        .map(({ id }) => id)
-        .toSorted(),
-    ).toEqual(jobs.map((job) => job.idempotencyKey).toSorted())
-    expect(db.select().from(schema.auditEvents).get()).toMatchObject({
-      action: "post.hide",
-      metadata: { reason: "Breaks the rules" },
-    })
-  })
+  effectTest("hides a post with its audit event and follow-up jobs in one change", () =>
+    Effect.gen(function* () {
+      const db = setup()
+      seedPost(db, "published")
+      const { changes, jobs } = yield* moderate(db, "hide")
+      expect(changes.at(-1)).toBe(1)
+      expect(db.select().from(schema.posts).get()).toMatchObject({
+        status: "moderated",
+        moderationReason: "Breaks the rules",
+      })
+      expect(
+        db
+          .select({ id: schema.outbox.id })
+          .from(schema.outbox)
+          .all()
+          .map(({ id }) => id)
+          .toSorted(),
+      ).toEqual(jobs.map((job) => job.idempotencyKey).toSorted())
+      expect(db.select().from(schema.auditEvents).get()).toMatchObject({
+        action: "post.hide",
+        metadata: { reason: "Breaks the rules" },
+      })
+    }),
+  )
 
-  test("writes no audit event or jobs when another moderator changed the post first", () => {
-    const db = setup()
-    seedPost(db, "moderated")
-    expect(moderate(db, "hide").changes.at(-1)).toBe(0)
-    expect(db.select().from(schema.posts).get()?.status).toBe("moderated")
-    expect(db.select().from(schema.outbox).all()).toHaveLength(0)
-    expect(db.select().from(schema.auditEvents).all()).toHaveLength(0)
-  })
+  effectTest("writes no audit event or jobs when another moderator changed the post first", () =>
+    Effect.gen(function* () {
+      const db = setup()
+      seedPost(db, "moderated")
+      const { changes } = yield* moderate(db, "hide")
+      expect(changes.at(-1)).toBe(0)
+      expect(db.select().from(schema.posts).get()?.status).toBe("moderated")
+      expect(db.select().from(schema.outbox).all()).toHaveLength(0)
+      expect(db.select().from(schema.auditEvents).all()).toHaveLength(0)
+    }),
+  )
 })
 
 function mediaHrefs(db: Database) {

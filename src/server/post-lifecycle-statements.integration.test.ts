@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect } from "bun:test"
 
 import { Effect } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
+import { effectTest } from "@/tests/effect-test"
 
 import { cacheInvalidationJob, mediaCleanupJob } from "./jobs"
 import {
@@ -76,158 +77,176 @@ function deletePost(
   database: ReturnType<typeof createMigratedTestDatabase>,
   { actorId = "test-user", version = 1, mediaIds = [] as string[], audit = false } = {},
 ) {
-  return run(
-    database,
-    Effect.runSync(
-      postDeleteStatements(
-        {
-          id: "post",
-          version,
+  const post = {
+    id: "post",
+    version,
+    actorId,
+    mediaIds,
+    audit: audit
+      ? {
+          id: crypto.randomUUID(),
           actorId,
-          mediaIds,
-          audit: audit
-            ? {
-                id: crypto.randomUUID(),
-                actorId,
-                action: "post.delete",
-                entityType: "post",
-                entityId: "post",
-                metadata: { authorId: "test-user" },
-              }
-            : null,
-        },
-        Effect.runSync(cacheInvalidationJob("post")),
-        Date.now(),
-      ),
-    ),
-  ).at(-1)
+          action: "post.delete",
+          entityType: "post",
+          entityId: "post",
+          metadata: { authorId: "test-user" },
+        }
+      : null,
+  }
+  const now = Date.now()
+  return cacheInvalidationJob("post").pipe(
+    Effect.flatMap((invalidation) => postDeleteStatements(post, invalidation, now)),
+    Effect.map((statements) => run(database, statements).at(-1)),
+  )
 }
 
 describe("atomic post deletion", () => {
-  test("deletes the post with its comments, hearts, tags, and queued cleanup", () => {
-    const { database, mediaId } = fixture()
-    expect(deletePost(database, { mediaIds: [mediaId] })).toBe(1)
-    expect(
-      database.$client.query("select status, version from posts where id = 'post'").get(),
-    ).toEqual({ status: "deleted", version: 2 })
-    expect(count(database, "select count(*) as count from comments")).toBe(0)
-    expect(count(database, "select count(*) as count from reactions")).toBe(0)
-    expect(
-      database.$client
-        .query("select kind, payload from outbox where id = ?")
-        .get(`media.cleanup:${mediaId}`),
-    ).toEqual({
-      kind: "media.cleanup",
-      payload: JSON.stringify({
-        type: "media.cleanup",
-        idempotencyKey: `media.cleanup:${mediaId}`,
-        mediaId,
-      }),
-    })
-    expect(
-      count(database, "select count(*) as count from outbox where kind = 'cache.invalidate'"),
-    ).toBe(1)
-    expect(count(database, "select count(*) as count from audit_events")).toBe(0)
-  })
+  effectTest("deletes the post with its comments, hearts, tags, and queued cleanup", () =>
+    Effect.gen(function* () {
+      const { database, mediaId } = fixture()
+      const changes = yield* deletePost(database, { mediaIds: [mediaId] })
+      expect(changes).toBe(1)
+      expect(
+        database.$client.query("select status, version from posts where id = 'post'").get(),
+      ).toEqual({ status: "deleted", version: 2 })
+      expect(count(database, "select count(*) as count from comments")).toBe(0)
+      expect(count(database, "select count(*) as count from reactions")).toBe(0)
+      expect(
+        database.$client
+          .query("select kind, payload from outbox where id = ?")
+          .get(`media.cleanup:${mediaId}`),
+      ).toEqual({
+        kind: "media.cleanup",
+        payload: JSON.stringify({
+          type: "media.cleanup",
+          idempotencyKey: `media.cleanup:${mediaId}`,
+          mediaId,
+        }),
+      })
+      expect(
+        count(database, "select count(*) as count from outbox where kind = 'cache.invalidate'"),
+      ).toBe(1)
+      expect(count(database, "select count(*) as count from audit_events")).toBe(0)
+    }),
+  )
 
-  test("records an audit event when an admin deletes another user's post", () => {
-    const { database } = fixture()
-    expect(deletePost(database, { actorId: "admin", audit: true })).toBe(1)
-    expect(
-      database.$client
-        .query("select actor_id, action, entity_type, entity_id, metadata from audit_events")
-        .get(),
-    ).toEqual({
-      actor_id: "admin",
-      action: "post.delete",
-      entity_type: "post",
-      entity_id: "post",
-      metadata: JSON.stringify({ authorId: "test-user" }),
-    })
-  })
+  effectTest("records an audit event when an admin deletes another user's post", () =>
+    Effect.gen(function* () {
+      const { database } = fixture()
+      const changes = yield* deletePost(database, { actorId: "admin", audit: true })
+      expect(changes).toBe(1)
+      expect(
+        database.$client
+          .query("select actor_id, action, entity_type, entity_id, metadata from audit_events")
+          .get(),
+      ).toEqual({
+        actor_id: "admin",
+        action: "post.delete",
+        entity_type: "post",
+        entity_id: "post",
+        metadata: JSON.stringify({ authorId: "test-user" }),
+      })
+    }),
+  )
 
   for (const [name, options] of [
     ["a stale version", { version: 2 }],
     ["another user", { actorId: "other", audit: true }],
   ] as const) {
-    test(`rejects ${name} without partial changes`, () => {
-      const { database, mediaId } = fixture()
-      const before = database.$client.serialize()
-      expect(deletePost(database, { ...options, mediaIds: [mediaId] })).toBe(0)
-      expect(database.$client.serialize()).toEqual(before)
-    })
+    effectTest(`rejects ${name} without partial changes`, () =>
+      Effect.gen(function* () {
+        const { database, mediaId } = fixture()
+        const before = database.$client.serialize()
+        const changes = yield* deletePost(database, { ...options, mediaIds: [mediaId] })
+        expect(changes).toBe(0)
+        expect(database.$client.serialize()).toEqual(before)
+      }),
+    )
   }
 
-  test("a second delete of the same version changes nothing", () => {
-    const { database, mediaId } = fixture()
-    expect(deletePost(database, { mediaIds: [mediaId] })).toBe(1)
-    const before = database.$client.serialize()
-    expect(deletePost(database, { mediaIds: [mediaId] })).toBe(0)
-    expect(database.$client.serialize()).toEqual(before)
-  })
+  effectTest("a second delete of the same version changes nothing", () =>
+    Effect.gen(function* () {
+      const { database, mediaId } = fixture()
+      const first = yield* deletePost(database, { mediaIds: [mediaId] })
+      expect(first).toBe(1)
+      const before = database.$client.serialize()
+      const second = yield* deletePost(database, { mediaIds: [mediaId] })
+      expect(second).toBe(0)
+      expect(database.$client.serialize()).toEqual(before)
+    }),
+  )
 })
 
 function publish(
   database: ReturnType<typeof createMigratedTestDatabase>,
   { authorId = "test-user", version = 1 } = {},
 ) {
-  return run(
-    database,
-    Effect.runSync(
-      postPublishStatements(
-        { id: "post", version, authorId },
-        Effect.runSync(cacheInvalidationJob("post")),
-        Date.now(),
-      ),
+  const now = Date.now()
+  return cacheInvalidationJob("post").pipe(
+    Effect.flatMap((invalidation) =>
+      postPublishStatements({ id: "post", version, authorId }, invalidation, now),
     ),
-  ).at(-1)
+    Effect.map((statements) => run(database, statements).at(-1)),
+  )
 }
 
 describe("atomic post publishing", () => {
-  test("publishes the draft and queues cache invalidation together", () => {
-    const { database } = fixture("draft")
-    expect(publish(database)).toBe(1)
-    const post = database.$client
-      .query<{ status: string; version: number; published_at: number | null }, []>(
-        "select status, version, published_at from posts where id = 'post'",
-      )
-      .get()
-    expect(post?.status).toBe("published")
-    expect(post?.version).toBe(2)
-    expect(post?.published_at).toBeNumber()
-    expect(
-      count(database, "select count(*) as count from outbox where kind = 'cache.invalidate'"),
-    ).toBe(1)
-  })
+  effectTest("publishes the draft and queues cache invalidation together", () =>
+    Effect.gen(function* () {
+      const { database } = fixture("draft")
+      const changes = yield* publish(database)
+      expect(changes).toBe(1)
+      const post = database.$client
+        .query<{ status: string; version: number; published_at: number | null }, []>(
+          "select status, version, published_at from posts where id = 'post'",
+        )
+        .get()
+      expect(post?.status).toBe("published")
+      expect(post?.version).toBe(2)
+      expect(post?.published_at).toBeNumber()
+      expect(
+        count(database, "select count(*) as count from outbox where kind = 'cache.invalidate'"),
+      ).toBe(1)
+    }),
+  )
 
-  test("rejects a draft whose file has a cleanup queued", () => {
-    const { database, mediaId } = fixture("draft")
-    const cleanup = mediaCleanupJob(mediaId)
-    database
-      .insert(schema.outbox)
-      .values({ id: cleanup.idempotencyKey, kind: cleanup.type, payload: cleanup })
-      .run()
-    const before = database.$client.serialize()
-    expect(publish(database)).toBe(0)
-    expect(database.$client.serialize()).toEqual(before)
-  })
+  effectTest("rejects a draft whose file has a cleanup queued", () =>
+    Effect.gen(function* () {
+      const { database, mediaId } = fixture("draft")
+      const cleanup = mediaCleanupJob(mediaId)
+      database
+        .insert(schema.outbox)
+        .values({ id: cleanup.idempotencyKey, kind: cleanup.type, payload: cleanup })
+        .run()
+      const before = database.$client.serialize()
+      const changes = yield* publish(database)
+      expect(changes).toBe(0)
+      expect(database.$client.serialize()).toEqual(before)
+    }),
+  )
 
-  test("rejects a draft whose file is no longer ready", () => {
-    const { database } = fixture("draft")
-    database.$client.query("update media_assets set status = 'deleted'").run()
-    expect(publish(database)).toBe(0)
-  })
+  effectTest("rejects a draft whose file is no longer ready", () =>
+    Effect.gen(function* () {
+      const { database } = fixture("draft")
+      database.$client.query("update media_assets set status = 'deleted'").run()
+      const changes = yield* publish(database)
+      expect(changes).toBe(0)
+    }),
+  )
 
   for (const [name, setup, options] of [
     ["a stale version", "draft", { version: 2 }],
     ["another author", "draft", { authorId: "other" }],
     ["a published post", "published", {}],
   ] as const) {
-    test(`rejects ${name} without queueing invalidation`, () => {
-      const { database } = fixture(setup)
-      const before = database.$client.serialize()
-      expect(publish(database, options)).toBe(0)
-      expect(database.$client.serialize()).toEqual(before)
-    })
+    effectTest(`rejects ${name} without queueing invalidation`, () =>
+      Effect.gen(function* () {
+        const { database } = fixture(setup)
+        const before = database.$client.serialize()
+        const changes = yield* publish(database, options)
+        expect(changes).toBe(0)
+        expect(database.$client.serialize()).toEqual(before)
+      }),
+    )
   }
 })

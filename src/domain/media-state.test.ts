@@ -1,19 +1,27 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { Effect, Result } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { transitionMediaStatus } from "./media-state"
 
 describe("media state", () => {
-  test("allows forward progress and idempotent webhook delivery", () => {
-    expect(Effect.runSync(transitionMediaStatus("uploading", "processing"))).toBe("processing")
-    expect(Effect.runSync(transitionMediaStatus("ready", "ready"))).toBe("ready")
-  })
+  effectTest("allows forward progress and idempotent webhook delivery", () =>
+    Effect.gen(function* () {
+      const processing = yield* transitionMediaStatus("uploading", "processing")
+      expect(processing).toBe("processing")
+      const ready = yield* transitionMediaStatus("ready", "ready")
+      expect(ready).toBe("ready")
+    }),
+  )
 
-  test("does not resurrect deleted or failed media", () => {
-    const deleted = transitionMediaStatus("deleted", "ready").pipe(Effect.result, Effect.runSync)
-    const failed = transitionMediaStatus("failed", "processing").pipe(Effect.result, Effect.runSync)
-    expect(Result.isFailure(deleted)).toBe(true)
-    expect(Result.isFailure(failed)).toBe(true)
-  })
+  effectTest("does not resurrect deleted or failed media", () =>
+    Effect.gen(function* () {
+      const deleted = yield* transitionMediaStatus("deleted", "ready").pipe(Effect.result)
+      const failed = yield* transitionMediaStatus("failed", "processing").pipe(Effect.result)
+      expect(Result.isFailure(deleted)).toBe(true)
+      expect(Result.isFailure(failed)).toBe(true)
+    }),
+  )
 })

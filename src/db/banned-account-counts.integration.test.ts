@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterEach, describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { createPost, createUser } from "./factories"
 import { listOwnedUnlistedPostReads } from "./owned-post-read-model"
@@ -102,30 +104,34 @@ function ban(database: TestDatabase, banExpires: Date | null) {
   database.update(user).set({ banned: true, banExpires }).where(eq(user.id, "banned")).run()
 }
 
-async function counts(database: TestDatabase) {
-  const [feed, detail, unlisted, publicHearts, profile] = await Promise.all([
-    Effect.runPromise(listPublicPostReads(database, { cursor: null, limit: 12 })),
-    Effect.runPromise(getPublishedPostRead(database, "public-post")),
-    Effect.runPromise(
-      listOwnedUnlistedPostReads(database, {
-        ownerId: "author",
-        username: "author",
-        cursor: null,
-        limit: 12,
-      }),
-    ),
-    Effect.runPromise(countPostHearts(database, "public-post")),
-    Effect.runPromise(getPublicProfileRead(database, "author")),
-  ])
-  const feedPost = feed.posts.find((post) => post.id === "public-post")
-  return {
-    feedHearts: feedPost?.heartCount,
-    feedComments: feedPost?.commentCount,
-    detailHearts: detail?.heartCount,
-    unlistedHearts: unlisted.posts[0]?.heartCount,
-    publicHearts,
-    followers: profile?.followerCount,
-  }
+function counts(database: TestDatabase) {
+  return Effect.gen(function* () {
+    const [feed, detail, unlisted, publicHearts, profile] = yield* Effect.all(
+      [
+        listPublicPostReads(database, { cursor: null, limit: 12 }),
+        getPublishedPostRead(database, "public-post"),
+
+        listOwnedUnlistedPostReads(database, {
+          ownerId: "author",
+          username: "author",
+          cursor: null,
+          limit: 12,
+        }),
+        countPostHearts(database, "public-post"),
+        getPublicProfileRead(database, "author"),
+      ],
+      { concurrency: "unbounded" },
+    )
+    const feedPost = feed.posts.find((post) => post.id === "public-post")
+    return {
+      feedHearts: feedPost?.heartCount,
+      feedComments: feedPost?.commentCount,
+      detailHearts: detail?.heartCount,
+      unlistedHearts: unlisted.posts[0]?.heartCount,
+      publicHearts,
+      followers: profile?.followerCount,
+    }
+  })
 }
 
 const allCounted = {
@@ -147,24 +153,34 @@ const bannedLeftOut = {
 }
 
 describe("counts with banned accounts", () => {
-  it("counts every heart, comment, and follower when nobody is banned", async () => {
-    expect(await counts(seedDatabase())).toEqual(allCounted)
-  })
+  effectTest("counts every heart, comment, and follower when nobody is banned", () =>
+    Effect.gen(function* () {
+      const currentCounts = yield* counts(seedDatabase())
+      expect(currentCounts).toEqual(allCounted)
+    }),
+  )
 
-  it("leaves out hearts, comments, and follows of a permanently banned account", async () => {
-    const database = seedDatabase()
-    ban(database, null)
+  effectTest("leaves out hearts, comments, and follows of a permanently banned account", () =>
+    Effect.gen(function* () {
+      const database = seedDatabase()
+      ban(database, null)
 
-    expect(await counts(database)).toEqual(bannedLeftOut)
-  })
+      const currentCounts = yield* counts(database)
+      expect(currentCounts).toEqual(bannedLeftOut)
+    }),
+  )
 
-  it("leaves them out during a timed ban and counts them again after it expires", async () => {
-    const database = seedDatabase()
+  effectTest("leaves them out during a timed ban and counts them again after it expires", () =>
+    Effect.gen(function* () {
+      const database = seedDatabase()
 
-    ban(database, new Date(Date.now() + DAY_MS))
-    expect(await counts(database)).toEqual(bannedLeftOut)
+      ban(database, new Date(Date.now() + DAY_MS))
+      const duringBan = yield* counts(database)
+      expect(duringBan).toEqual(bannedLeftOut)
 
-    ban(database, new Date(Date.now() - DAY_MS))
-    expect(await counts(database)).toEqual(allCounted)
-  })
+      ban(database, new Date(Date.now() - DAY_MS))
+      const afterBan = yield* counts(database)
+      expect(afterBan).toEqual(allCounted)
+    }),
+  )
 })

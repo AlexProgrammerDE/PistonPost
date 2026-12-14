@@ -2,6 +2,8 @@ import { describe, expect, mock, test } from "bun:test"
 
 import { Effect, Result } from "effect"
 
+import { effectTest } from "@/tests/effect-test"
+
 import {
   resolveVideoPlaybackUrl,
   resolveVideoThumbnailSource,
@@ -42,74 +44,91 @@ function videoClient({
 }
 
 describe("video playback URLs", () => {
-  test("accepts unrestricted Cloudflare Stream DASH delivery URLs", async () => {
-    const url = "https://customer-example.cloudflarestream.com/video-id/manifest/video.mpd"
-    const client = videoClient({ dashPlaybackUrl: url })
+  effectTest("accepts unrestricted Cloudflare Stream DASH delivery URLs", () =>
+    Effect.gen(function* () {
+      const url = "https://customer-example.cloudflarestream.com/video-id/manifest/video.mpd"
+      const client = videoClient({ dashPlaybackUrl: url })
 
-    expect(await Effect.runPromise(resolveVideoPlaybackUrl(client))).toBe(url)
-    expect(client.update).not.toHaveBeenCalled()
-    expect(client.generateToken).not.toHaveBeenCalled()
-  })
+      const playbackUrl = yield* resolveVideoPlaybackUrl(client)
+      expect(playbackUrl).toBe(url)
+      expect(client.update).not.toHaveBeenCalled()
+      expect(client.generateToken).not.toHaveBeenCalled()
+    }),
+  )
 
-  test("signs playback for a video that requires signed URLs", async () => {
-    // Moderation and author bans make Stream reject the plain video ID URL.
-    const client = videoClient({ requireSignedURLs: true })
+  effectTest("signs playback for a video that requires signed URLs", () =>
+    Effect.gen(function* () {
+      // Moderation and author bans make Stream reject the plain video ID URL.
+      const client = videoClient({ requireSignedURLs: true })
 
-    expect(await Effect.runPromise(resolveVideoPlaybackUrl(client))).toBe(
-      "https://customer-example.cloudflarestream.com/signed.token-value/manifest/video.mpd",
-    )
-    expect(await Effect.runPromise(resolveVideoPlaybackUrl(client, "hls"))).toBe(
-      "https://customer-example.cloudflarestream.com/signed.token-value/manifest/video.m3u8",
-    )
-  })
+      const dashUrl = yield* resolveVideoPlaybackUrl(client)
+      expect(dashUrl).toBe(
+        "https://customer-example.cloudflarestream.com/signed.token-value/manifest/video.mpd",
+      )
+      const hlsUrl = yield* resolveVideoPlaybackUrl(client, "hls")
+      expect(hlsUrl).toBe(
+        "https://customer-example.cloudflarestream.com/signed.token-value/manifest/video.m3u8",
+      )
+    }),
+  )
 
-  test("selects native HLS delivery when requested for AirPlay", async () => {
-    const url = "https://customer-example.cloudflarestream.com/video-id/manifest/video.m3u8"
+  effectTest("selects native HLS delivery when requested for AirPlay", () =>
+    Effect.gen(function* () {
+      const url = "https://customer-example.cloudflarestream.com/video-id/manifest/video.m3u8"
 
-    expect(
-      await Effect.runPromise(resolveVideoPlaybackUrl(videoClient({ hlsPlaybackUrl: url }), "hls")),
-    ).toBe(url)
-  })
+      const hlsUrl = yield* resolveVideoPlaybackUrl(videoClient({ hlsPlaybackUrl: url }), "hls")
+      expect(hlsUrl).toBe(url)
+    }),
+  )
 
-  test("clears origin restrictions so Cast receivers can load older videos", async () => {
-    const url = "https://customer-example.cloudflarestream.com/video-id/manifest/video.mpd"
-    const client = videoClient({
-      allowedOrigins: ["post.pistonmaster.net"],
-      dashPlaybackUrl: url,
-    })
+  effectTest("clears origin restrictions so Cast receivers can load older videos", () =>
+    Effect.gen(function* () {
+      const url = "https://customer-example.cloudflarestream.com/video-id/manifest/video.mpd"
+      const client = videoClient({
+        allowedOrigins: ["post.pistonmaster.net"],
+        dashPlaybackUrl: url,
+      })
 
-    expect(await Effect.runPromise(resolveVideoPlaybackUrl(client))).toBe(url)
-    expect(client.update).toHaveBeenCalledWith({ allowedOrigins: [] })
-  })
+      const playbackUrl = yield* resolveVideoPlaybackUrl(client)
+      expect(playbackUrl).toBe(url)
+      expect(client.update).toHaveBeenCalledWith({ allowedOrigins: [] })
+    }),
+  )
 
-  test("rejects playback URLs outside Cloudflare delivery", async () => {
-    const result = await resolveVideoPlaybackUrl(
-      videoClient({ dashPlaybackUrl: "https://example.com/video.mpd" }),
-    ).pipe(Effect.result, Effect.runPromise)
+  effectTest("rejects playback URLs outside Cloudflare delivery", () =>
+    Effect.gen(function* () {
+      const result = yield* resolveVideoPlaybackUrl(
+        videoClient({ dashPlaybackUrl: "https://example.com/video.mpd" }),
+      ).pipe(Effect.result)
 
-    expect(Result.isFailure(result)).toBeTrue()
-    if (Result.isFailure(result)) expect(result.failure.operation).toBe("validate")
-  })
+      expect(Result.isFailure(result)).toBeTrue()
+      if (Result.isFailure(result)) expect(result.failure.operation).toBe("validate")
+    }),
+  )
 
-  test("maps provider failures to a typed playback error", async () => {
-    const result = await resolveVideoPlaybackUrl({
-      details: () => Promise.reject(new Error("provider unavailable")),
-      update: () => Promise.reject(new Error("unexpected update")),
-      generateToken: () => Promise.reject(new Error("unexpected token")),
-    }).pipe(Effect.result, Effect.runPromise)
+  effectTest("maps provider failures to a typed playback error", () =>
+    Effect.gen(function* () {
+      const result = yield* resolveVideoPlaybackUrl({
+        details: () => Promise.reject(new Error("provider unavailable")),
+        update: () => Promise.reject(new Error("unexpected update")),
+        generateToken: () => Promise.reject(new Error("unexpected token")),
+      }).pipe(Effect.result)
 
-    expect(Result.isFailure(result)).toBeTrue()
-    if (Result.isFailure(result)) expect(result.failure.operation).toBe("details")
-  })
+      expect(Result.isFailure(result)).toBeTrue()
+      if (Result.isFailure(result)) expect(result.failure.operation).toBe("details")
+    }),
+  )
 
-  test("maps token failures to a typed playback error", async () => {
-    const client = videoClient({ requireSignedURLs: true })
-    client.generateToken.mockRejectedValue(new Error("no signing key"))
-    const result = await resolveVideoPlaybackUrl(client).pipe(Effect.result, Effect.runPromise)
+  effectTest("maps token failures to a typed playback error", () =>
+    Effect.gen(function* () {
+      const client = videoClient({ requireSignedURLs: true })
+      client.generateToken.mockRejectedValue(new Error("no signing key"))
+      const result = yield* resolveVideoPlaybackUrl(client).pipe(Effect.result)
 
-    expect(Result.isFailure(result)).toBeTrue()
-    if (Result.isFailure(result)) expect(result.failure.operation).toBe("sign")
-  })
+      expect(Result.isFailure(result)).toBeTrue()
+      if (Result.isFailure(result)) expect(result.failure.operation).toBe("sign")
+    }),
+  )
 })
 
 function thumbnailClient({
@@ -131,53 +150,69 @@ function thumbnailClient({
 }
 
 function thumbnailFailure(client: ReturnType<typeof thumbnailClient>) {
-  return resolveVideoThumbnailSource(client)
-    .pipe(Effect.result, Effect.runPromise)
-    .then((result) => (Result.isFailure(result) ? result.failure.operation : null))
+  return resolveVideoThumbnailSource(client).pipe(
+    Effect.result,
+    Effect.map((result) => (Result.isFailure(result) ? result.failure.operation : null)),
+  )
 }
 
 describe("video thumbnail sources", () => {
-  test("returns the plain thumbnail with its timing details", async () => {
-    const client = thumbnailClient()
+  effectTest("returns the plain thumbnail with its timing details", () =>
+    Effect.gen(function* () {
+      const client = thumbnailClient()
 
-    expect(await Effect.runPromise(resolveVideoThumbnailSource(client))).toEqual({
-      source: "https://customer-example.cloudflarestream.com/video-id/thumbnails/thumbnail.jpg",
-      durationSeconds: 12,
-      timestampPct: 0.25,
-    })
-    expect(client.generateToken).not.toHaveBeenCalled()
-  })
+      const resolved = yield* resolveVideoThumbnailSource(client)
+      expect(resolved).toEqual({
+        source: "https://customer-example.cloudflarestream.com/video-id/thumbnails/thumbnail.jpg",
+        durationSeconds: 12,
+        timestampPct: 0.25,
+      })
+      expect(client.generateToken).not.toHaveBeenCalled()
+    }),
+  )
 
-  test("signs the thumbnail of a video that requires signed URLs", async () => {
-    const resolved = await Effect.runPromise(
-      resolveVideoThumbnailSource(thumbnailClient({ requireSignedURLs: true })),
-    )
+  effectTest("signs the thumbnail of a video that requires signed URLs", () =>
+    Effect.gen(function* () {
+      const resolved = yield* resolveVideoThumbnailSource(
+        thumbnailClient({ requireSignedURLs: true }),
+      )
 
-    expect(resolved.source).toBe(
-      "https://customer-example.cloudflarestream.com/signed.token-value/thumbnails/thumbnail.jpg",
-    )
-  })
+      expect(resolved.source).toBe(
+        "https://customer-example.cloudflarestream.com/signed.token-value/thumbnails/thumbnail.jpg",
+      )
+    }),
+  )
 
-  test("maps a provider details failure to a typed error", async () => {
-    const client = thumbnailClient()
-    client.details.mockRejectedValue(new Error("provider unavailable"))
+  effectTest("maps a provider details failure to a typed error", () =>
+    Effect.gen(function* () {
+      const client = thumbnailClient()
+      client.details.mockRejectedValue(new Error("provider unavailable"))
 
-    expect(await thumbnailFailure(client)).toBe("details")
-  })
+      const failure = yield* thumbnailFailure(client)
+      expect(failure).toBe("details")
+    }),
+  )
 
-  test("maps a token failure to a typed error", async () => {
-    const client = thumbnailClient({ requireSignedURLs: true })
-    client.generateToken.mockRejectedValue(new Error("no signing key"))
+  effectTest("maps a token failure to a typed error", () =>
+    Effect.gen(function* () {
+      const client = thumbnailClient({ requireSignedURLs: true })
+      client.generateToken.mockRejectedValue(new Error("no signing key"))
 
-    expect(await thumbnailFailure(client)).toBe("sign")
-  })
+      const failure = yield* thumbnailFailure(client)
+      expect(failure).toBe("sign")
+    }),
+  )
 
-  test("rejects a missing or foreign thumbnail URL", async () => {
-    expect(await thumbnailFailure(thumbnailClient({ thumbnail: "" }))).toBe("validate")
-    expect(
-      await thumbnailFailure(thumbnailClient({ thumbnail: "https://example.com/thumbnail.jpg" })),
-    ).toBe("validate")
-  })
+  effectTest("rejects a missing or foreign thumbnail URL", () =>
+    Effect.gen(function* () {
+      const missing = yield* thumbnailFailure(thumbnailClient({ thumbnail: "" }))
+      expect(missing).toBe("validate")
+      const foreign = yield* thumbnailFailure(
+        thumbnailClient({ thumbnail: "https://example.com/thumbnail.jpg" }),
+      )
+      expect(foreign).toBe("validate")
+    }),
+  )
 })
 
 describe("signed Stream delivery URLs", () => {

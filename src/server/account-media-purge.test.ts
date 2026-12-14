@@ -1,16 +1,19 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { Effect, Exit } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { purgeAccountMedia, accountMediaPurgeLayer } from "./account-media-purge"
 
 const asset = { id: "asset-one", r2Key: "users/one/image", streamUid: "stream-one" }
 
 describe("account media purge", () => {
-  test("does not remove the database record until both providers succeed", async () => {
-    const deleted: string[] = []
-    const first = await Effect.runPromiseExit(
-      purgeAccountMedia([asset]).pipe(
+  effectTest("does not remove the database record until both providers succeed", () =>
+    Effect.gen(function* () {
+      const deleted: string[] = []
+      const first = yield* purgeAccountMedia([asset]).pipe(
+        Effect.exit,
         Effect.provide(
           accountMediaPurgeLayer({
             deleteR2: () => Promise.resolve(),
@@ -21,17 +24,17 @@ describe("account media purge", () => {
             },
           }),
         ),
-      ),
-    )
+      )
 
-    expect(Exit.isFailure(first)).toBe(true)
-    expect(deleted).toEqual([])
-  })
+      expect(Exit.isFailure(first)).toBe(true)
+      expect(deleted).toEqual([])
+    }),
+  )
 
-  test("is safe to resume when Stream already removed its video", async () => {
-    const deleted: string[] = []
-    await Effect.runPromise(
-      purgeAccountMedia([asset]).pipe(
+  effectTest("is safe to resume when Stream already removed its video", () =>
+    Effect.gen(function* () {
+      const deleted: string[] = []
+      yield* purgeAccountMedia([asset]).pipe(
         Effect.provide(
           accountMediaPurgeLayer({
             deleteR2: () => Promise.resolve(),
@@ -49,21 +52,21 @@ describe("account media purge", () => {
             },
           }),
         ),
-      ),
-    )
+      )
 
-    expect(deleted).toEqual([asset.id])
-  })
+      expect(deleted).toEqual([asset.id])
+    }),
+  )
 
-  test("purges the remaining assets when one asset fails, then reports the failure", async () => {
-    const deleted: string[] = []
-    const assets = [
-      { id: "asset-one", r2Key: "users/one/a", streamUid: null },
-      { id: "asset-two", r2Key: "users/one/b", streamUid: null },
-      { id: "asset-three", r2Key: "users/one/c", streamUid: null },
-    ]
-    const error = await Effect.runPromise(
-      purgeAccountMedia(assets).pipe(
+  effectTest("purges the remaining assets when one asset fails, then reports the failure", () =>
+    Effect.gen(function* () {
+      const deleted: string[] = []
+      const assets = [
+        { id: "asset-one", r2Key: "users/one/a", streamUid: null },
+        { id: "asset-two", r2Key: "users/one/b", streamUid: null },
+        { id: "asset-three", r2Key: "users/one/c", streamUid: null },
+      ]
+      const error = yield* purgeAccountMedia(assets).pipe(
         Effect.flip,
         Effect.provide(
           accountMediaPurgeLayer({
@@ -78,10 +81,10 @@ describe("account media purge", () => {
             },
           }),
         ),
-      ),
-    )
+      )
 
-    expect(error).toMatchObject({ assetId: "asset-one", operation: "r2" })
-    expect(deleted.toSorted()).toEqual(["asset-three", "asset-two"])
-  })
+      expect(error).toMatchObject({ assetId: "asset-one", operation: "r2" })
+      expect(deleted.toSorted()).toEqual(["asset-three", "asset-two"])
+    }),
+  )
 })

@@ -6,6 +6,7 @@ import { WebPushError } from "web-push"
 import { commentPushJob, decodePushDeliveryJob, replyPushJob } from "@/push/jobs"
 import { hashPushEndpoint, isTrustedPushEndpoint } from "@/push/subscription"
 import { classifyPushFailure } from "@/push/transport"
+import { effectTest } from "@/tests/effect-test"
 
 function providerFailure(statusCode: number, headers: Record<string, string> = {}) {
   return new WebPushError("provider response", statusCode, headers, "", "redacted")
@@ -57,21 +58,21 @@ describe("push delivery contracts", () => {
     expect(isTrustedPushEndpoint("https://fcm.googleapis.com:8443/push")).toBe(false)
   })
 
-  it("hashes endpoint capabilities without preserving the endpoint", async () => {
-    const [first, second] = await Effect.runPromise(
-      Effect.all(
+  effectTest("hashes endpoint capabilities without preserving the endpoint", () =>
+    Effect.gen(function* () {
+      const [first, second] = yield* Effect.all(
         [
           hashPushEndpoint("https://fcm.googleapis.com/fcm/send/first"),
           hashPushEndpoint("https://fcm.googleapis.com/fcm/send/second"),
         ],
         { concurrency: "unbounded" },
-      ),
-    )
+      )
 
-    expect(first).toHaveLength(64)
-    expect(first).not.toBe(second)
-    expect(first).toMatch(/^[a-f0-9]{64}$/u)
-  })
+      expect(first).toHaveLength(64)
+      expect(first).not.toBe(second)
+      expect(first).toMatch(/^[a-f0-9]{64}$/u)
+    }),
+  )
 
   it("separates expired, rate-limited, terminal, and retryable provider failures", () => {
     expect(classifyPushFailure(providerFailure(410), 0)._tag).toBe("PushSubscriptionExpired")

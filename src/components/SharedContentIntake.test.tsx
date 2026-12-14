@@ -8,6 +8,7 @@ import * as localStore from "@/lib/pwa/local-store"
 import { LocalStoreError } from "@/lib/pwa/local-store"
 import type { PendingShare } from "@/lib/pwa/share-intake"
 import { sharedContentAtom } from "@/lib/pwa/shared-content-atom"
+import { effectTest } from "@/tests/effect-test"
 
 import { SharedContentIntake } from "./SharedContentIntake"
 
@@ -21,8 +22,9 @@ const share = {
 } satisfies PendingShare
 
 function load(shareId: string) {
-  return Effect.runPromise(
-    AtomRegistry.getResult(AtomRegistry.make(), sharedContentAtom({ shareId, userId: "user-1" })),
+  return AtomRegistry.getResult(
+    AtomRegistry.make(),
+    sharedContentAtom({ shareId, userId: "user-1" }),
   )
 }
 
@@ -45,18 +47,24 @@ describe("SharedContentIntake", () => {
     expect(readSharedContent).not.toHaveBeenCalled()
   })
 
-  test("loads the share for the given user", async () => {
-    readSharedContent.mockReturnValue(Effect.succeed(share))
+  effectTest("loads the share for the given user", () =>
+    Effect.gen(function* () {
+      readSharedContent.mockReturnValue(Effect.succeed(share))
 
-    expect(await load("share-2")).toEqual(share)
-    expect(readSharedContent).toHaveBeenCalledWith("share-2", "user-1")
-  })
+      const loaded = yield* load("share-2")
+      expect(loaded).toEqual(share)
+      expect(readSharedContent).toHaveBeenCalledWith("share-2", "user-1")
+    }),
+  )
 
-  test("treats a failed read as a missing share", async () => {
-    readSharedContent.mockReturnValue(
-      Effect.fail(LocalStoreError.make({ message: "IndexedDB is unavailable" })),
-    )
+  effectTest("treats a failed read as a missing share", () =>
+    Effect.gen(function* () {
+      readSharedContent.mockReturnValue(
+        Effect.fail(LocalStoreError.make({ message: "IndexedDB is unavailable" })),
+      )
 
-    expect(await load("share-3")).toBeNull()
-  })
+      const loaded = yield* load("share-3")
+      expect(loaded).toBeNull()
+    }),
+  )
 })

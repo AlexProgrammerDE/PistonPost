@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterEach, describe, expect } from "bun:test"
 
 import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { createPost, createUser } from "./factories"
 import { incrementPostViewCount } from "./post-view-repository"
@@ -15,23 +17,24 @@ afterEach(() => {
 })
 
 describe("post view repository", () => {
-  it("increments a post's aggregate count atomically", async () => {
-    const database = createMigratedTestDatabase()
-    databases.push(database)
-    database.insert(user).values(createUser()).run()
-    database
-      .insert(posts)
-      .values(createPost({ id: "viewed-post", status: "published", publishedAt: new Date() }))
-      .run()
+  effectTest("increments a post's aggregate count atomically", () =>
+    Effect.gen(function* () {
+      const database = createMigratedTestDatabase()
+      databases.push(database)
+      database.insert(user).values(createUser()).run()
+      database
+        .insert(posts)
+        .values(createPost({ id: "viewed-post", status: "published", publishedAt: new Date() }))
+        .run()
 
-    await Promise.all(
-      Array.from({ length: 10 }, () =>
-        Effect.runPromise(incrementPostViewCount(database, "viewed-post")),
-      ),
-    )
-    expect(database.select().from(postViewCounts).get()).toEqual({
-      postId: "viewed-post",
-      viewCount: 10,
-    })
-  })
+      yield* Effect.all(
+        Array.from({ length: 10 }, () => incrementPostViewCount(database, "viewed-post")),
+        { concurrency: "unbounded" },
+      )
+      expect(database.select().from(postViewCounts).get()).toEqual({
+        postId: "viewed-post",
+        viewCount: 10,
+      })
+    }),
+  )
 })

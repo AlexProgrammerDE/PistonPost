@@ -3,6 +3,8 @@ import { describe, expect, mock, test } from "bun:test"
 import { Effect, Number } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 
+import { effectTest } from "@/tests/effect-test"
+
 import { fetchFont, socialCardFallbackFonts } from "./social-card-fonts"
 
 const fonts = socialCardFallbackFonts("Outfit", 2)
@@ -27,9 +29,7 @@ function loadFont(url: string, ...responses: Response[]) {
   const client = HttpClient.make((request, requestUrl) =>
     Effect.sync(() => HttpClientResponse.fromWeb(request, respond(requestUrl))),
   )
-  const data = Effect.runPromise(
-    fetchFont(url).pipe(Effect.provideService(HttpClient.HttpClient, client)),
-  )
+  const data = fetchFont(url).pipe(Effect.provideService(HttpClient.HttpClient, client))
   return { data, respond }
 }
 
@@ -90,27 +90,31 @@ describe("social card fallback fonts", () => {
     expect(rankOf("Noto Sans JP")).toBeLessThan(rankOf("Noto Sans SC"))
   })
 
-  test("retries a server error from the CDN before loading the font", async () => {
-    const greek = fonts.find((font) => font.name === "Noto Sans Greek")
-    if (!greek) throw new Error("The Greek fallback is missing.")
-    const { data, respond } = loadFont(
-      greek.key,
-      new Response("warming up", { status: 503 }),
-      new Response(new Uint8Array([1, 2, 3])),
-    )
-    expect((await data).byteLength).toBe(3)
-    expect(respond).toHaveBeenCalledTimes(2)
-    expect(respond.mock.calls[0]?.[0].href).toBe(greek.key)
-  })
+  effectTest("retries a server error from the CDN before loading the font", () =>
+    Effect.gen(function* () {
+      const greek = fonts.find((font) => font.name === "Noto Sans Greek")
+      if (!greek) throw new Error("The Greek fallback is missing.")
+      const { data, respond } = loadFont(
+        greek.key,
+        new Response("warming up", { status: 503 }),
+        new Response(new Uint8Array([1, 2, 3])),
+      )
+      expect((yield* data).byteLength).toBe(3)
+      expect(respond).toHaveBeenCalledTimes(2)
+      expect(respond.mock.calls[0]?.[0].href).toBe(greek.key)
+    }),
+  )
 
-  test("rejects a failed font download so the next render can retry it", async () => {
-    const { data, respond } = loadFont(
-      "https://cdn.test/font.woff2",
-      new Response("missing", { status: 404 }),
-    )
-    const failure = await data.then(() => null).catch((error: unknown) => error)
-    expect(failure).toBeInstanceOf(Error)
-    expect(String(failure)).toContain("status 404")
-    expect(respond).toHaveBeenCalledTimes(1)
-  })
+  effectTest("rejects a failed font download so the next render can retry it", () =>
+    Effect.gen(function* () {
+      const { data, respond } = loadFont(
+        "https://cdn.test/font.woff2",
+        new Response("missing", { status: 404 }),
+      )
+      const failure = yield* Effect.flip(data)
+      expect(failure).toBeInstanceOf(Error)
+      expect(String(failure)).toContain("status 404")
+      expect(respond).toHaveBeenCalledTimes(1)
+    }),
+  )
 })

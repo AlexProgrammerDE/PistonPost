@@ -6,6 +6,7 @@ import { Effect } from "effect"
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
+import { effectTest } from "@/tests/effect-test"
 
 import {
   createOutboxRepository,
@@ -105,67 +106,72 @@ describe("outbox claim policy", () => {
 })
 
 describe("outbox owner settlement", () => {
-  it("prevents an old attempt from releasing or completing its successor", async () => {
-    const db = createDatabase()
-    const repository = createOutboxRepository(db)
-    await Effect.runPromise(repository.ensure("owned", "test", {}))
-    const first = await Effect.runPromise(repository.claim("owned"))
-    expect(first).toEqual({ _tag: "Claimed", attempt: 1 })
-    db.update(schema.outbox)
-      .set({ leaseExpiresAt: new Date(0) })
-      .where(sql`true`)
-      .run()
-    expect(await Effect.runPromise(repository.claim("owned"))).toEqual({
-      _tag: "Claimed",
-      attempt: 2,
-    })
-    await Effect.runPromise(repository.release("owned", 1, "old-error"))
-    await Effect.runPromise(repository.complete("owned", 1, "stale"))
-    expect(db.select().from(schema.outbox).get()).toMatchObject({
-      attempts: 2,
-      processedAt: null,
-      lastError: null,
-      leaseExpiresAt: expect.any(Date),
-    })
-    await Effect.runPromise(repository.complete("owned", 2, "current"))
-    expect(db.select().from(schema.outbox).get()).toMatchObject({
-      processedAt: expect.any(Date),
-      leaseExpiresAt: null,
-      completedReason: "current",
-    })
-  })
-
-  it("guards both product delivery and outbox completion with the same attempt", async () => {
-    const db = createDatabase()
-    db.insert(schema.user).values(createUser()).run()
-    db.insert(schema.emailCampaigns)
-      .values({
-        id: "campaign",
-        subject: "Update",
-        preview: "Preview",
-        heading: "Update",
-        message: "A product update",
+  effectTest("prevents an old attempt from releasing or completing its successor", () =>
+    Effect.gen(function* () {
+      const db = createDatabase()
+      const repository = createOutboxRepository(db)
+      yield* repository.ensure("owned", "test", {})
+      const first = yield* repository.claim("owned")
+      expect(first).toEqual({ _tag: "Claimed", attempt: 1 })
+      db.update(schema.outbox)
+        .set({ leaseExpiresAt: new Date(0) })
+        .where(sql`true`)
+        .run()
+      const second = yield* repository.claim("owned")
+      expect(second).toEqual({
+        _tag: "Claimed",
+        attempt: 2,
       })
-      .run()
-    const repository = createOutboxRepository(db)
-    await Effect.runPromise(repository.ensure("delivery", "email.product", {}))
-    db.insert(schema.emailCampaignDeliveries)
-      .values({ id: "delivery", campaignId: "campaign", recipientUserId: "test-user" })
-      .run()
-    await Effect.runPromise(repository.claim("delivery"))
-    db.update(schema.outbox)
-      .set({ leaseExpiresAt: new Date(0) })
-      .where(sql`true`)
-      .run()
-    await Effect.runPromise(repository.claim("delivery"))
-    await Effect.runPromise(repository.completeProduct("delivery", 1, "stale", "sent"))
-    expect(db.select().from(schema.emailCampaignDeliveries).get()?.status).toBe("queued")
-    expect(db.select().from(schema.outbox).get()?.processedAt).toBeNull()
-    await Effect.runPromise(repository.completeProduct("delivery", 2, "provider-accepted", "sent"))
-    expect(db.select().from(schema.emailCampaignDeliveries).get()).toMatchObject({
-      status: "sent",
-      completedAt: expect.any(Date),
-    })
-    expect(db.select().from(schema.outbox).get()?.completedReason).toBe("provider-accepted")
-  })
+      yield* repository.release("owned", 1, "old-error")
+      yield* repository.complete("owned", 1, "stale")
+      expect(db.select().from(schema.outbox).get()).toMatchObject({
+        attempts: 2,
+        processedAt: null,
+        lastError: null,
+        leaseExpiresAt: expect.any(Date),
+      })
+      yield* repository.complete("owned", 2, "current")
+      expect(db.select().from(schema.outbox).get()).toMatchObject({
+        processedAt: expect.any(Date),
+        leaseExpiresAt: null,
+        completedReason: "current",
+      })
+    }),
+  )
+
+  effectTest("guards both product delivery and outbox completion with the same attempt", () =>
+    Effect.gen(function* () {
+      const db = createDatabase()
+      db.insert(schema.user).values(createUser()).run()
+      db.insert(schema.emailCampaigns)
+        .values({
+          id: "campaign",
+          subject: "Update",
+          preview: "Preview",
+          heading: "Update",
+          message: "A product update",
+        })
+        .run()
+      const repository = createOutboxRepository(db)
+      yield* repository.ensure("delivery", "email.product", {})
+      db.insert(schema.emailCampaignDeliveries)
+        .values({ id: "delivery", campaignId: "campaign", recipientUserId: "test-user" })
+        .run()
+      yield* repository.claim("delivery")
+      db.update(schema.outbox)
+        .set({ leaseExpiresAt: new Date(0) })
+        .where(sql`true`)
+        .run()
+      yield* repository.claim("delivery")
+      yield* repository.completeProduct("delivery", 1, "stale", "sent")
+      expect(db.select().from(schema.emailCampaignDeliveries).get()?.status).toBe("queued")
+      expect(db.select().from(schema.outbox).get()?.processedAt).toBeNull()
+      yield* repository.completeProduct("delivery", 2, "provider-accepted", "sent")
+      expect(db.select().from(schema.emailCampaignDeliveries).get()).toMatchObject({
+        status: "sent",
+        completedAt: expect.any(Date),
+      })
+      expect(db.select().from(schema.outbox).get()?.completedReason).toBe("provider-accepted")
+    }),
+  )
 })

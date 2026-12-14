@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
-import { Context, Deferred, Effect } from "effect"
+import { Context, Deferred, Effect, Layer } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { routeHandler } from "./request-effect"
 import { waitUntilEffect } from "./server-function-failure"
@@ -40,25 +42,28 @@ describe("server route handlers", () => {
     expect(finished).toBeTrue()
   })
 
-  test("background work keeps the calling program's services", async () => {
-    const background: Promise<unknown>[] = []
-    const executionContext = {
-      waitUntil: (promise: Promise<unknown>) => {
-        background.push(promise)
-      },
-    }
-    const greeted = await Effect.gen(function* () {
-      const done = yield* Deferred.make<string>()
-      yield* waitUntilEffect(
-        executionContext,
-        Effect.gen(function* () {
-          const greeting = yield* Greeting
-          yield* Deferred.succeed(done, greeting)
-        }),
-      )
-      return yield* Deferred.await(done)
-    }).pipe(Effect.provideService(Greeting, "hello"), Effect.runPromise)
-    expect(greeted).toBe("hello")
-    expect(background).toHaveLength(1)
-  })
+  effectTest(
+    "background work keeps the calling program's services",
+    () =>
+      Effect.gen(function* () {
+        const background: Promise<unknown>[] = []
+        const executionContext = {
+          waitUntil: (promise: Promise<unknown>) => {
+            background.push(promise)
+          },
+        }
+        const done = yield* Deferred.make<string>()
+        yield* waitUntilEffect(
+          executionContext,
+          Effect.gen(function* () {
+            const greeting = yield* Greeting
+            yield* Deferred.succeed(done, greeting)
+          }),
+        )
+        const greeted = yield* Deferred.await(done)
+        expect(greeted).toBe("hello")
+        expect(background).toHaveLength(1)
+      }),
+    { layer: Layer.succeed(Greeting)("hello") },
+  )
 })

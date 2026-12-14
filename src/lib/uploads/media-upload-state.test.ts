@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 
 import { Effect } from "effect"
 
+import { effectTest } from "@/tests/effect-test"
+
 import { createUploadItem, mediaUploadReducer, type UploadItem } from "./media-upload-state"
 
 function item(clientId: string): UploadItem {
@@ -61,17 +63,19 @@ describe("mediaUploadReducer", () => {
     ).toBe(current)
   })
 
-  test("keeps prepared video metadata for the eventual upload", () => {
-    const video = Effect.runSync(
-      createUploadItem(new File(["video"], "clip.mp4", { type: "video/mp4" }), "video", {
-        thumbnailTimestampPct: 0.7,
-      }),
-    )
+  effectTest("keeps prepared video metadata for the eventual upload", () =>
+    Effect.gen(function* () {
+      const video = yield* createUploadItem(
+        new File(["video"], "clip.mp4", { type: "video/mp4" }),
+        "video",
+        { thumbnailTimestampPct: 0.7 },
+      )
 
-    expect(video).toMatchObject({
-      filename: "clip.mp4",
-      mimeType: "video/mp4",
-      thumbnailTimestampPct: 0.7,
-    })
-  })
+      expect(video).toMatchObject({
+        filename: "clip.mp4",
+        mimeType: "video/mp4",
+        thumbnailTimestampPct: 0.7,
+      })
+    }),
+  )
 })

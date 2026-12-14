@@ -5,13 +5,10 @@ import { Effect } from "effect"
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
+import { effectTest } from "@/tests/effect-test"
 
 import { imageUploadIntentSlotsStatement } from "./image-upload-intent-statements"
 import { finalizeImageUploadStatements } from "./image-upload-statements"
-
-function finalizeStatements(...arguments_: Parameters<typeof finalizeImageUploadStatements>) {
-  return Effect.runSync(finalizeImageUploadStatements(...arguments_))
-}
 
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
 afterEach(() => {
@@ -74,49 +71,51 @@ describe("image upload intent slots", () => {
     expect(slots(database)).toEqual({ count: 2, nextOrdinal: 4 })
   })
 
-  test("an image added after a failed upload joins the draft", () => {
-    const database = fixture()
-    addAsset(database, 0, "failed")
-    addAsset(database, 1, "ready")
-    const result = slots(database) as { nextOrdinal: number }
-    const added = crypto.randomUUID()
-    const r2Key = `users/test-user/images/${added}/checksum`
-    database
-      .insert(schema.mediaAssets)
-      .values({
-        id: added,
-        ownerId: "test-user",
-        kind: "image",
-        provider: "r2",
-        status: "pending",
-        r2Key,
-        originalFilename: "dog.png",
-        mimeType: "image/png",
-        byteSize: 10,
-        providerMetadata: { postId: "post", ordinal: result.nextOrdinal },
-      })
-      .run()
-    const statements = finalizeStatements(
-      {
-        assetId: added,
-        r2Key,
-        finalizeToken: crypto.randomUUID(),
-        mimeType: "image/png",
-        byteSize: 10,
-        width: 64,
-        height: 32,
-        checksum: "checksum",
-        providerMetadata: { postId: "post", ordinal: result.nextOrdinal },
-      },
-      { kind: "draft-image", postId: "post", ordinal: result.nextOrdinal },
-    )
-    database.$client.transaction(() => {
-      for (const { sql, params } of statements) database.$client.query(sql).run(...params)
-    })()
-    expect(
-      database.$client
-        .query("select count(*) as count from post_media where media_id = ?")
-        .get(added),
-    ).toEqual({ count: 1 })
-  })
+  effectTest("an image added after a failed upload joins the draft", () =>
+    Effect.gen(function* () {
+      const database = fixture()
+      addAsset(database, 0, "failed")
+      addAsset(database, 1, "ready")
+      const result = slots(database) as { nextOrdinal: number }
+      const added = crypto.randomUUID()
+      const r2Key = `users/test-user/images/${added}/checksum`
+      database
+        .insert(schema.mediaAssets)
+        .values({
+          id: added,
+          ownerId: "test-user",
+          kind: "image",
+          provider: "r2",
+          status: "pending",
+          r2Key,
+          originalFilename: "dog.png",
+          mimeType: "image/png",
+          byteSize: 10,
+          providerMetadata: { postId: "post", ordinal: result.nextOrdinal },
+        })
+        .run()
+      const statements = yield* finalizeImageUploadStatements(
+        {
+          assetId: added,
+          r2Key,
+          finalizeToken: crypto.randomUUID(),
+          mimeType: "image/png",
+          byteSize: 10,
+          width: 64,
+          height: 32,
+          checksum: "checksum",
+          providerMetadata: { postId: "post", ordinal: result.nextOrdinal },
+        },
+        { kind: "draft-image", postId: "post", ordinal: result.nextOrdinal },
+      )
+      database.$client.transaction(() => {
+        for (const { sql, params } of statements) database.$client.query(sql).run(...params)
+      })()
+      expect(
+        database.$client
+          .query("select count(*) as count from post_media where media_id = ?")
+          .get(added),
+      ).toEqual({ count: 1 })
+    }),
+  )
 })

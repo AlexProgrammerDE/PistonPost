@@ -24,6 +24,7 @@ import {
   type UploadItem,
 } from "@/lib/uploads/media-upload-state"
 import * as composer from "@/server/composer"
+import { effectTest } from "@/tests/effect-test"
 
 const createPostDraft = spyOn(composer, "createPostDraft")
 const createImageUploadIntents = spyOn(composer, "createImageUploadIntents")
@@ -77,9 +78,7 @@ const imageValues = {
 }
 
 function imageItem() {
-  return Effect.runSync(
-    createUploadItem(new File(["cat"], "cat.png", { type: "image/png" }), "image"),
-  )
+  return createUploadItem(new File(["cat"], "cat.png", { type: "image/png" }), "image")
 }
 
 describe("post composer atoms", () => {
@@ -114,35 +113,37 @@ describe("post composer atoms", () => {
     }
   })
 
-  test("marks a failed image upload and stops before posting", async () => {
-    const item = imageItem()
-    const media = testMedia([item])
-    const page = testPage(media)
-    createImageUploadIntents.mockResolvedValue([
-      { assetId: "asset-1", uploadUrl: "https://upload.test/1" },
-    ] as never)
-    uploadImage.mockReturnValue(
-      Effect.fail(imageUploadClient.UploadClientError.make({ message: "The upload failed." })),
-    )
+  effectTest("marks a failed image upload and stops before posting", () =>
+    Effect.gen(function* () {
+      const item = yield* imageItem()
+      const media = testMedia([item])
+      const page = testPage(media)
+      createImageUploadIntents.mockResolvedValue([
+        { assetId: "asset-1", uploadUrl: "https://upload.test/1" },
+      ] as never)
+      uploadImage.mockReturnValue(
+        Effect.fail(imageUploadClient.UploadClientError.make({ message: "The upload failed." })),
+      )
 
-    const registry = AtomRegistry.make()
-    registry.mount(publishPostAtom)
-    registry.set(publishPostAtom, {
-      page,
-      values: imageValues,
-      preparingImageCount: 0,
-      isInspectingVideo: false,
-    })
-    await settle()
+      const registry = AtomRegistry.make()
+      registry.mount(publishPostAtom)
+      registry.set(publishPostAtom, {
+        page,
+        values: imageValues,
+        preparingImageCount: 0,
+        isInspectingVideo: false,
+      })
+      yield* Effect.promise(settle)
 
-    expect(page.setMediaIds).toHaveBeenCalledWith(["asset-1"])
-    expect(media.uploads()[0]).toMatchObject({ status: "failed", error: "The upload failed." })
-    expect(page.untrackUpload).toHaveBeenCalledWith(item.clientId)
-    expect(page.setSubmitError.mock.calls).toEqual([[null], ["The upload failed."]])
-    expect(page.resetChallenge).toHaveBeenCalledTimes(1)
-    expect(publishPost).not.toHaveBeenCalled()
-    expect(page.clearForm).not.toHaveBeenCalled()
-  })
+      expect(page.setMediaIds).toHaveBeenCalledWith(["asset-1"])
+      expect(media.uploads()[0]).toMatchObject({ status: "failed", error: "The upload failed." })
+      expect(page.untrackUpload).toHaveBeenCalledWith(item.clientId)
+      expect(page.setSubmitError.mock.calls).toEqual([[null], ["The upload failed."]])
+      expect(page.resetChallenge).toHaveBeenCalledTimes(1)
+      expect(publishPost).not.toHaveBeenCalled()
+      expect(page.clearForm).not.toHaveBeenCalled()
+    }),
+  )
 
   test("asks for verification when the challenge gives no token", async () => {
     const page = testPage(testMedia(), () => Promise.resolve(""))
@@ -161,21 +162,23 @@ describe("post composer atoms", () => {
     expect(page.resetChallenge).toHaveBeenCalledTimes(1)
   })
 
-  test("waits for images that are still being cleaned", async () => {
-    const page = testPage(testMedia([imageItem()]))
-    const registry = AtomRegistry.make()
-    registry.mount(publishPostAtom)
-    registry.set(publishPostAtom, {
-      page,
-      values: imageValues,
-      preparingImageCount: 1,
-      isInspectingVideo: false,
-    })
-    await settle()
+  effectTest("waits for images that are still being cleaned", () =>
+    Effect.gen(function* () {
+      const page = testPage(testMedia([yield* imageItem()]))
+      const registry = AtomRegistry.make()
+      registry.mount(publishPostAtom)
+      registry.set(publishPostAtom, {
+        page,
+        values: imageValues,
+        preparingImageCount: 1,
+        isInspectingVideo: false,
+      })
+      yield* Effect.promise(settle)
 
-    expect(page.setSubmitError).toHaveBeenLastCalledWith("Images are still being cleaned.")
-    expect(page.solveChallenge).not.toHaveBeenCalled()
-  })
+      expect(page.setSubmitError).toHaveBeenLastCalledWith("Images are still being cleaned.")
+      expect(page.solveChallenge).not.toHaveBeenCalled()
+    }),
+  )
 
   test("drops prepared images when a newer selection replaced them", async () => {
     const media = testMedia()
@@ -197,51 +200,55 @@ describe("post composer atoms", () => {
     expect(updates).toEqual([2, 0])
   })
 
-  test("keeps a share on the device when its images could not be prepared", async () => {
-    prepareImageForUpload.mockReturnValue(
-      Effect.fail(imageFileNormalization.ImageReadError.make({ cause: "broken" })),
-    )
-    const media = testMedia()
-    const startFrom = mock(() => undefined)
-    const registry = AtomRegistry.make()
-    registry.mount(importSharedContentAtom)
-    registry.set(importSharedContentAtom, {
-      media,
-      content: {
-        title: "Shared",
-        text: "",
-        url: "",
-        files: [new File(["cat"], "cat.png", { type: "image/png" })],
-      },
-      busy: false,
-      startFrom,
-    })
-    const exit = await Effect.runPromiseExit(
-      AtomRegistry.getResult(registry, importSharedContentAtom, { suspendOnWaiting: true }),
-    )
+  effectTest("keeps a share on the device when its images could not be prepared", () =>
+    Effect.gen(function* () {
+      prepareImageForUpload.mockReturnValue(
+        Effect.fail(imageFileNormalization.ImageReadError.make({ cause: "broken" })),
+      )
+      const media = testMedia()
+      const startFrom = mock(() => undefined)
+      const registry = AtomRegistry.make()
+      registry.mount(importSharedContentAtom)
+      registry.set(importSharedContentAtom, {
+        media,
+        content: {
+          title: "Shared",
+          text: "",
+          url: "",
+          files: [new File(["cat"], "cat.png", { type: "image/png" })],
+        },
+        busy: false,
+        startFrom,
+      })
+      const exit = yield* Effect.exit(
+        AtomRegistry.getResult(registry, importSharedContentAtom, { suspendOnWaiting: true }),
+      )
 
-    expect(Exit.isFailure(exit)).toBe(true)
-    expect(startFrom).toHaveBeenCalledTimes(1)
-    expect(toastError).toHaveBeenCalledWith("Couldn’t prepare cat.png", {
-      description: "This image could not be cleaned safely. Try exporting it again.",
-    })
-  })
+      expect(Exit.isFailure(exit)).toBe(true)
+      expect(startFrom).toHaveBeenCalledTimes(1)
+      expect(toastError).toHaveBeenCalledWith("Couldn’t prepare cat.png", {
+        description: "This image could not be cleaned safely. Try exporting it again.",
+      })
+    }),
+  )
 
-  test("refuses shared content while other work runs", async () => {
-    const startFrom = mock(() => undefined)
-    const registry = AtomRegistry.make()
-    registry.mount(importSharedContentAtom)
-    registry.set(importSharedContentAtom, {
-      media: testMedia(),
-      content: { title: "Shared", text: "", url: "", files: [] },
-      busy: true,
-      startFrom,
-    })
-    const exit = await Effect.runPromiseExit(
-      AtomRegistry.getResult(registry, importSharedContentAtom, { suspendOnWaiting: true }),
-    )
+  effectTest("refuses shared content while other work runs", () =>
+    Effect.gen(function* () {
+      const startFrom = mock(() => undefined)
+      const registry = AtomRegistry.make()
+      registry.mount(importSharedContentAtom)
+      registry.set(importSharedContentAtom, {
+        media: testMedia(),
+        content: { title: "Shared", text: "", url: "", files: [] },
+        busy: true,
+        startFrom,
+      })
+      const exit = yield* Effect.exit(
+        AtomRegistry.getResult(registry, importSharedContentAtom, { suspendOnWaiting: true }),
+      )
 
-    expect(Exit.isFailure(exit)).toBe(true)
-    expect(startFrom).not.toHaveBeenCalled()
-  })
+      expect(Exit.isFailure(exit)).toBe(true)
+      expect(startFrom).not.toHaveBeenCalled()
+    }),
+  )
 })

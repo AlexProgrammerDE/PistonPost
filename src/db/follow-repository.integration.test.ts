@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterEach, describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { createUser } from "./factories"
 import { createFollowRepository } from "./follow-repository"
@@ -16,87 +18,95 @@ afterEach(() => {
 })
 
 describe("follow repository", () => {
-  it("sets and clears user and tag follows idempotently", async () => {
-    const database = createMigratedTestDatabase()
-    close = () => {
-      database.$client.close()
-    }
-    database
-      .insert(user)
-      .values([
-        createUser({ id: "viewer", email: "viewer@example.com" }),
-        createUser({ id: "author", email: "author@example.com" }),
-      ])
-      .run()
-    database
-      .insert(profiles)
-      .values({ userId: "author", username: "Author", normalizedUsername: "author" })
-      .run()
-    database.insert(tags).values({ id: "art", displayName: "Art", normalizedName: "art" }).run()
-    const repository = createFollowRepository(database)
+  effectTest("sets and clears user and tag follows idempotently", () =>
+    Effect.gen(function* () {
+      const database = createMigratedTestDatabase()
+      close = () => {
+        database.$client.close()
+      }
+      database
+        .insert(user)
+        .values([
+          createUser({ id: "viewer", email: "viewer@example.com" }),
+          createUser({ id: "author", email: "author@example.com" }),
+        ])
+        .run()
+      database
+        .insert(profiles)
+        .values({ userId: "author", username: "Author", normalizedUsername: "author" })
+        .run()
+      database.insert(tags).values({ id: "art", displayName: "Art", normalizedName: "art" }).run()
+      const repository = createFollowRepository(database)
 
-    expect(await Effect.runPromise(repository.findUserFollow("viewer", "author"))).toEqual({
-      targetId: "author",
-      following: false,
-    })
-    expect(await Effect.runPromise(repository.findTagFollow("viewer", "art"))).toEqual({
-      targetId: "art",
-      following: false,
-    })
+      const userFollow = yield* repository.findUserFollow("viewer", "author")
+      expect(userFollow).toEqual({
+        targetId: "author",
+        following: false,
+      })
+      const tagFollow = yield* repository.findTagFollow("viewer", "art")
+      expect(tagFollow).toEqual({
+        targetId: "art",
+        following: false,
+      })
 
-    await Effect.runPromise(repository.setUserFollow("viewer", "author", true))
-    await Effect.runPromise(repository.setUserFollow("viewer", "author", true))
-    await Effect.runPromise(repository.setTagFollow("viewer", "art", true))
-    await Effect.runPromise(repository.setTagFollow("viewer", "art", true))
+      yield* repository.setUserFollow("viewer", "author", true)
+      yield* repository.setUserFollow("viewer", "author", true)
+      yield* repository.setTagFollow("viewer", "art", true)
+      yield* repository.setTagFollow("viewer", "art", true)
 
-    expect(await Effect.runPromise(repository.findUserFollow("viewer", "author"))).toEqual({
-      targetId: "author",
-      following: true,
-    })
-    expect(await Effect.runPromise(repository.findTagFollow("viewer", "art"))).toEqual({
-      targetId: "art",
-      following: true,
-    })
+      const followedUser = yield* repository.findUserFollow("viewer", "author")
+      expect(followedUser).toEqual({
+        targetId: "author",
+        following: true,
+      })
+      const followedTag = yield* repository.findTagFollow("viewer", "art")
+      expect(followedTag).toEqual({
+        targetId: "art",
+        following: true,
+      })
 
-    await Effect.runPromise(repository.setUserFollow("viewer", "author", false))
-    await Effect.runPromise(repository.setTagFollow("viewer", "art", false))
+      yield* repository.setUserFollow("viewer", "author", false)
+      yield* repository.setTagFollow("viewer", "art", false)
 
-    expect(
-      (await Effect.runPromise(repository.findUserFollow("viewer", "author")))?.following,
-    ).toBe(false)
-    expect((await Effect.runPromise(repository.findTagFollow("viewer", "art")))?.following).toBe(
-      false,
-    )
-  })
-  it("hides banned accounts from follow lookups until the ban expires", async () => {
-    const database = createMigratedTestDatabase()
-    close = () => {
-      database.$client.close()
-    }
-    database
-      .insert(user)
-      .values([
-        createUser({ id: "viewer", email: "viewer@example.com" }),
-        createUser({ id: "banned", email: "banned@example.com", banned: true }),
-      ])
-      .run()
-    database
-      .insert(profiles)
-      .values({ userId: "banned", username: "Banned", normalizedUsername: "banned" })
-      .run()
-    const repository = createFollowRepository(database)
+      const unfollowedUser = yield* repository.findUserFollow("viewer", "author")
+      expect(unfollowedUser?.following).toBe(false)
+      const unfollowedTag = yield* repository.findTagFollow("viewer", "art")
+      expect(unfollowedTag?.following).toBe(false)
+    }),
+  )
+  effectTest("hides banned accounts from follow lookups until the ban expires", () =>
+    Effect.gen(function* () {
+      const database = createMigratedTestDatabase()
+      close = () => {
+        database.$client.close()
+      }
+      database
+        .insert(user)
+        .values([
+          createUser({ id: "viewer", email: "viewer@example.com" }),
+          createUser({ id: "banned", email: "banned@example.com", banned: true }),
+        ])
+        .run()
+      database
+        .insert(profiles)
+        .values({ userId: "banned", username: "Banned", normalizedUsername: "banned" })
+        .run()
+      const repository = createFollowRepository(database)
 
-    expect(await Effect.runPromise(repository.findUserFollow("viewer", "banned"))).toBeNull()
+      const bannedFollow = yield* repository.findUserFollow("viewer", "banned")
+      expect(bannedFollow).toBeNull()
 
-    database
-      .update(user)
-      .set({ banExpires: new Date(Date.now() - 60_000) })
-      .where(eq(user.id, "banned"))
-      .run()
+      database
+        .update(user)
+        .set({ banExpires: new Date(Date.now() - 60_000) })
+        .where(eq(user.id, "banned"))
+        .run()
 
-    expect(await Effect.runPromise(repository.findUserFollow("viewer", "banned"))).toEqual({
-      targetId: "banned",
-      following: false,
-    })
-  })
+      const expiredBanFollow = yield* repository.findUserFollow("viewer", "banned")
+      expect(expiredBanFollow).toEqual({
+        targetId: "banned",
+        following: false,
+      })
+    }),
+  )
 })

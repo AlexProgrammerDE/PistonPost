@@ -6,6 +6,7 @@ import { Effect, Exit } from "effect"
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
+import { effectTest } from "@/tests/effect-test"
 
 import { mediaCleanupJob } from "./jobs"
 import {
@@ -280,124 +281,140 @@ const delay = (ms: number) =>
   })
 
 describe("Stream reconciliation", () => {
-  test("marks a video that Stream no longer has as failed and reconciles the rest", async () => {
-    const { db, videos, status } = setupVideos(["gone", "a", "b", "c", "d", "e"])
-    const lookup = streamLookup(async (uid) => {
-      if (uid === "gone") throw Object.assign(new Error("Not found"), { name: "NotFoundError" })
-      await delay(5)
-      return streamVideo()
-    })
+  effectTest("marks a video that Stream no longer has as failed and reconciles the rest", () =>
+    Effect.gen(function* () {
+      const { db, videos, status } = setupVideos(["gone", "a", "b", "c", "d", "e"])
+      const lookup = streamLookup(async (uid) => {
+        if (uid === "gone") throw Object.assign(new Error("Not found"), { name: "NotFoundError" })
+        await delay(5)
+        return streamVideo()
+      })
 
-    const exit = await Effect.runPromiseExit(reconcileStreamAssets(db, lookup))
+      const exit = yield* Effect.exit(reconcileStreamAssets(db, lookup))
 
-    expect(Exit.isSuccess(exit)).toBe(true)
-    expect(videos.map(({ id }) => status(id))).toEqual([
-      "failed",
-      "ready",
-      "ready",
-      "ready",
-      "ready",
-      "ready",
-    ])
-    expect(
-      db
-        .select({ metadata: schema.mediaAssets.providerMetadata })
-        .from(schema.mediaAssets)
-        .where(eq(schema.mediaAssets.status, "ready"))
-        .all()
-        .map(({ metadata }) => metadata["streamDownloadStatus"]),
-    ).toEqual(["ready", "ready", "ready", "ready", "ready"])
-  })
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(videos.map(({ id }) => status(id))).toEqual([
+        "failed",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+      ])
+      expect(
+        db
+          .select({ metadata: schema.mediaAssets.providerMetadata })
+          .from(schema.mediaAssets)
+          .where(eq(schema.mediaAssets.status, "ready"))
+          .all()
+          .map(({ metadata }) => metadata["streamDownloadStatus"]),
+      ).toEqual(["ready", "ready", "ready", "ready", "ready"])
+    }),
+  )
 
-  test("reconciles the other videos when one Stream lookup keeps failing", async () => {
-    const { db, videos, status } = setupVideos(["broken", "a", "b", "c", "d", "e"])
-    const lookup = streamLookup(async (uid) => {
-      if (uid === "broken") throw new Error("Stream is unavailable")
-      await delay(5)
-      return streamVideo()
-    })
+  effectTest("reconciles the other videos when one Stream lookup keeps failing", () =>
+    Effect.gen(function* () {
+      const { db, videos, status } = setupVideos(["broken", "a", "b", "c", "d", "e"])
+      const lookup = streamLookup(async (uid) => {
+        if (uid === "broken") throw new Error("Stream is unavailable")
+        await delay(5)
+        return streamVideo()
+      })
 
-    const exit = await Effect.runPromiseExit(reconcileStreamAssets(db, lookup))
+      const exit = yield* Effect.exit(reconcileStreamAssets(db, lookup))
 
-    // The task still reports the failure so the scheduled run surfaces it.
-    expect(Exit.isFailure(exit)).toBe(true)
-    expect(videos.map(({ id }) => status(id))).toEqual([
-      "processing",
-      "ready",
-      "ready",
-      "ready",
-      "ready",
-      "ready",
-    ])
-  })
+      // The task still reports the failure so the scheduled run surfaces it.
+      expect(Exit.isFailure(exit)).toBe(true)
+      expect(videos.map(({ id }) => status(id))).toEqual([
+        "processing",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+        "ready",
+      ])
+    }),
+  )
 
-  test("checks videos that waited longest first, so a full batch cannot starve the rest", async () => {
-    const { db, videos } = setupVideos(Array.from({ length: 26 }, (_, index) => `uid-${index}`))
-    const checked: string[] = []
-    const lookup = streamLookup((uid) => {
-      checked.push(uid)
-      return Promise.resolve(streamVideo({ readyToStream: false, status: { state: "inprogress" } }))
-    })
+  effectTest(
+    "checks videos that waited longest first, so a full batch cannot starve the rest",
+    () =>
+      Effect.gen(function* () {
+        const { db, videos } = setupVideos(Array.from({ length: 26 }, (_, index) => `uid-${index}`))
+        const checked: string[] = []
+        const lookup = streamLookup((uid) => {
+          checked.push(uid)
+          return Promise.resolve(
+            streamVideo({ readyToStream: false, status: { state: "inprogress" } }),
+          )
+        })
 
-    await Effect.runPromise(reconcileStreamAssets(db, lookup))
-    const firstRun = checked.splice(0)
-    await Effect.runPromise(reconcileStreamAssets(db, lookup))
+        yield* reconcileStreamAssets(db, lookup)
+        const firstRun = checked.splice(0)
+        yield* reconcileStreamAssets(db, lookup)
 
-    expect(firstRun).toHaveLength(25)
-    const skipped = videos
-      .map(({ streamUid }) => streamUid)
-      .filter((uid) => !firstRun.includes(uid))
-    expect(skipped).toHaveLength(1)
-    expect(checked).toEqual(expect.arrayContaining(skipped))
-  })
+        expect(firstRun).toHaveLength(25)
+        const skipped = videos
+          .map(({ streamUid }) => streamUid)
+          .filter((uid) => !firstRun.includes(uid))
+        expect(skipped).toHaveLength(1)
+        expect(checked).toEqual(expect.arrayContaining(skipped))
+      }),
+  )
 
-  test("does not revive a video that cleanup deleted during the Stream lookup", async () => {
-    const { db, videos, status } = setupVideos(["clip"])
-    const [video] = videos
-    if (!video) throw new Error("missing video")
-    const lookup = streamLookup(() => {
-      db.update(schema.mediaAssets)
-        .set({ status: "deleted", deletedAt: new Date() })
-        .where(eq(schema.mediaAssets.id, video.id))
-        .run()
-      return Promise.resolve(streamVideo({ readyToStream: false, status: { state: "inprogress" } }))
-    })
+  effectTest("does not revive a video that cleanup deleted during the Stream lookup", () =>
+    Effect.gen(function* () {
+      const { db, videos, status } = setupVideos(["clip"])
+      const [video] = videos
+      if (!video) throw new Error("missing video")
+      const lookup = streamLookup(() => {
+        db.update(schema.mediaAssets)
+          .set({ status: "deleted", deletedAt: new Date() })
+          .where(eq(schema.mediaAssets.id, video.id))
+          .run()
+        return Promise.resolve(
+          streamVideo({ readyToStream: false, status: { state: "inprogress" } }),
+        )
+      })
 
-    await Effect.runPromise(reconcileStreamAssets(db, lookup))
+      yield* reconcileStreamAssets(db, lookup)
 
-    expect(status(video.id)).toBe("deleted")
-  })
+      expect(status(video.id)).toBe("deleted")
+    }),
+  )
 })
 
 describe("video download reconciliation", () => {
-  test("prepares downloads for other ready videos when one download request fails", async () => {
-    const db = createMigratedTestDatabase()
-    databases.push(db)
-    db.insert(schema.user).values(createUser()).run()
-    const gone = { ...processingVideo("gone-video"), status: "ready" as const }
-    const healthy = { ...processingVideo("ready-video"), status: "ready" as const }
-    db.insert(schema.mediaAssets).values([gone, healthy]).run()
-    const pending = { status: "inprogress" as const, percentComplete: 0 }
-    const lookup: StreamVideoLookup = (streamUid) => ({
-      details: () => Promise.resolve(streamVideo()),
-      downloads: {
-        generate: () =>
-          streamUid === "gone-video"
-            ? Promise.reject(new Error("Video not found"))
-            : delay(10).then(() => ({ default: pending })),
-        get: () => Promise.resolve({}),
-      },
-    })
+  effectTest("prepares downloads for other ready videos when one download request fails", () =>
+    Effect.gen(function* () {
+      const db = createMigratedTestDatabase()
+      databases.push(db)
+      db.insert(schema.user).values(createUser()).run()
+      const gone = { ...processingVideo("gone-video"), status: "ready" as const }
+      const healthy = { ...processingVideo("ready-video"), status: "ready" as const }
+      db.insert(schema.mediaAssets).values([gone, healthy]).run()
+      const pending = { status: "inprogress" as const, percentComplete: 0 }
+      const lookup: StreamVideoLookup = (streamUid) => ({
+        details: () => Promise.resolve(streamVideo()),
+        downloads: {
+          generate: () =>
+            streamUid === "gone-video"
+              ? Promise.reject(new Error("Video not found"))
+              : delay(10).then(() => ({ default: pending })),
+          get: () => Promise.resolve({}),
+        },
+      })
 
-    const exit = await Effect.runPromiseExit(reconcileVideoDownloadAssets(db, lookup))
+      const exit = yield* Effect.exit(reconcileVideoDownloadAssets(db, lookup))
 
-    // The failing video still fails the run so the cron reports it.
-    expect(Exit.isFailure(exit)).toBe(true)
-    const row = db
-      .select({ providerMetadata: schema.mediaAssets.providerMetadata })
-      .from(schema.mediaAssets)
-      .where(eq(schema.mediaAssets.id, healthy.id))
-      .get()
-    expect(row?.providerMetadata).toEqual({ streamDownloadStatus: "inprogress" })
-  })
+      // The failing video still fails the run so the cron reports it.
+      expect(Exit.isFailure(exit)).toBe(true)
+      const row = db
+        .select({ providerMetadata: schema.mediaAssets.providerMetadata })
+        .from(schema.mediaAssets)
+        .where(eq(schema.mediaAssets.id, healthy.id))
+        .get()
+      expect(row?.providerMetadata).toEqual({ streamDownloadStatus: "inprogress" })
+    }),
+  )
 })

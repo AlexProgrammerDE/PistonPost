@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 
 import { Effect } from "effect"
 
+import { effectTest } from "@/tests/effect-test"
+
 import {
   scoreVideoThumbnailFrame,
   selectBestVideoThumbnailCandidate,
@@ -26,7 +28,10 @@ function frame(width: number, height: number, pixel: (x: number, y: number) => r
 }
 
 function durationFailure(seconds: number) {
-  return Effect.runSync(validateVideoDuration(seconds).pipe(Effect.flip)).message
+  return validateVideoDuration(seconds).pipe(
+    Effect.flip,
+    Effect.map((error) => error.message),
+  )
 }
 
 describe("video thumbnail selection", () => {
@@ -49,14 +54,16 @@ describe("video thumbnail selection", () => {
     expect(selectBestVideoThumbnailCandidate([])).toBe(0.5)
   })
 
-  test("rejects unreadable and overlong videos before upload", () => {
-    expect(Effect.runSync(validateVideoDuration(MAX_VIDEO_DURATION_SECONDS))).toBe(
-      MAX_VIDEO_DURATION_SECONDS,
-    )
-    expect(durationFailure(MAX_VIDEO_DURATION_SECONDS + 0.001)).toContain(
-      "no longer than 10 minutes",
-    )
-    expect(durationFailure(Number.POSITIVE_INFINITY)).toContain("could not be read")
-    expect(durationFailure(0)).toContain("could not be read")
-  })
+  effectTest("rejects unreadable and overlong videos before upload", () =>
+    Effect.gen(function* () {
+      const longest = yield* validateVideoDuration(MAX_VIDEO_DURATION_SECONDS)
+      const overlong = yield* durationFailure(MAX_VIDEO_DURATION_SECONDS + 0.001)
+      const infinite = yield* durationFailure(Number.POSITIVE_INFINITY)
+      const empty = yield* durationFailure(0)
+      expect(longest).toBe(MAX_VIDEO_DURATION_SECONDS)
+      expect(overlong).toContain("no longer than 10 minutes")
+      expect(infinite).toContain("could not be read")
+      expect(empty).toContain("could not be read")
+    }),
+  )
 })
