@@ -1,13 +1,11 @@
 import { and, asc, count, countDistinct, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm"
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { DateTime, Effect, Number } from "effect"
 
 import type { PublicPostCursor } from "@/domain/model"
 import { isSearchIndexingTrusted, searchIndexingTrustCondition } from "@/lib/search-indexing"
 
 import { notBannedAccount } from "./account-ban"
-import { databaseOperation } from "./database-service"
-import type * as databaseSchema from "./schema"
+import { query } from "./database-service"
 import {
   comments,
   mediaAssets,
@@ -22,8 +20,6 @@ import {
   user,
   userFollows,
 } from "./schema"
-
-type ReadDatabase = BaseSQLiteDatabase<"sync" | "async", unknown, typeof databaseSchema>
 
 export type PublicPostMedia = {
   readonly id: string
@@ -114,13 +110,12 @@ export type PublishedPostTrackingContext = {
 }
 
 export const listViewerFeedHeartPostIds = Effect.fn("listViewerFeedHeartPostIds")(function* (
-  database: ReadDatabase,
   viewerId: string,
   postIds: readonly string[],
 ) {
   if (postIds.length === 0) return []
 
-  const hearts = yield* databaseOperation("getFeedHeartStates.heartPostIds", () =>
+  const hearts = yield* query("getFeedHeartStates.heartPostIds", (database) =>
     database
       .select({ postId: reactions.postId })
       .from(reactions)
@@ -142,11 +137,8 @@ export const listViewerFeedHeartPostIds = Effect.fn("listViewerFeedHeartPostIds"
  * Counts the hearts on a post. Hearts from banned accounts do not count while the ban applies,
  * matching comment and follower counts.
  */
-export const countPostHearts = Effect.fn("countPostHearts")(function* (
-  database: ReadDatabase,
-  postId: string,
-) {
-  const aggregate = yield* databaseOperation("setHeart.aggregate", () =>
+export const countPostHearts = Effect.fn("countPostHearts")(function* (postId: string) {
+  const aggregate = yield* query("setHeart.aggregate", (database) =>
     database
       .select({ value: count() })
       .from(reactions)
@@ -176,7 +168,6 @@ type BasePostRow = {
 }
 
 export const listPublicPostReads = Effect.fn("listPublicPostReads")(function* (
-  database: ReadDatabase,
   input: PublicFeedInput,
 ) {
   const limit = Number.clamp(input.limit, { minimum: 1, maximum: 30 })
@@ -214,7 +205,7 @@ export const listPublicPostReads = Effect.fn("listPublicPostReads")(function* (
     ? ne(posts.authorId, input.followingUserId)
     : undefined
 
-  const postRows = yield* databaseOperation("listPublicPostReads.posts", () =>
+  const postRows = yield* query("listPublicPostReads.posts", (database) =>
     database
       .select({
         id: posts.id,
@@ -257,7 +248,7 @@ export const listPublicPostReads = Effect.fn("listPublicPostReads")(function* (
   const visibleRows: BasePostRow[] = postRows
     .slice(0, limit)
     .filter((row): row is typeof row & { publishedAt: Date } => row.publishedAt !== null)
-  const reads = yield* hydratePublicPosts(database, visibleRows)
+  const reads = yield* hydratePublicPosts(visibleRows)
 
   const last = reads.at(-1)
   const page: PublicFeedPage = {
@@ -268,11 +259,8 @@ export const listPublicPostReads = Effect.fn("listPublicPostReads")(function* (
   return page
 })
 
-export const getPublishedPostRead = Effect.fn("getPublishedPostRead")(function* (
-  database: ReadDatabase,
-  id: string,
-) {
-  const row = yield* databaseOperation("getPublishedPostRead.post", () =>
+export const getPublishedPostRead = Effect.fn("getPublishedPostRead")(function* (id: string) {
+  const row = yield* query("getPublishedPostRead.post", (database) =>
     database
       .select({
         id: posts.id,
@@ -304,8 +292,8 @@ export const getPublishedPostRead = Effect.fn("getPublishedPostRead")(function* 
   // The comment query needs only the post ID, so run it beside hydration to save a D1 round trip.
   const [hydrated, structuredComments] = yield* Effect.all(
     [
-      hydratePublicPosts(database, [{ ...row, publishedAt: row.publishedAt }]),
-      databaseOperation("getPublishedPostRead.comments", () =>
+      hydratePublicPosts([{ ...row, publishedAt: row.publishedAt }]),
+      query("getPublishedPostRead.comments", (database) =>
         database
           .select({
             id: comments.id,
@@ -339,10 +327,10 @@ export const getPublishedPostRead = Effect.fn("getPublishedPostRead")(function* 
 })
 
 export const getPublishedPostTrackingContext = Effect.fn("getPublishedPostTrackingContext")(
-  function* (database: ReadDatabase, id: string) {
-    const post: PublishedPostTrackingContext | undefined = yield* databaseOperation(
+  function* (id: string) {
+    const post: PublishedPostTrackingContext | undefined = yield* query(
       "getPublishedPostTrackingContext.post",
-      () =>
+      (database) =>
         database
           .select({ id: posts.id, type: posts.type, visibility: posts.visibility })
           .from(posts)
@@ -355,12 +343,9 @@ export const getPublishedPostTrackingContext = Effect.fn("getPublishedPostTracki
   },
 )
 
-export const getPublicProfileRead = Effect.fn("getPublicProfileRead")(function* (
-  database: ReadDatabase,
-  username: string,
-) {
+export const getPublicProfileRead = Effect.fn("getPublicProfileRead")(function* (username: string) {
   const now = yield* DateTime.nowAsDate
-  const profile = yield* databaseOperation("getPublicProfileRead.profile", () =>
+  const profile = yield* query("getPublicProfileRead.profile", (database) =>
     database
       .select({
         userId: profiles.userId,
@@ -391,7 +376,7 @@ export const getPublicProfileRead = Effect.fn("getPublicProfileRead")(function* 
 
   const [postCount, followerCount, recentPosts] = yield* Effect.all(
     [
-      databaseOperation("getPublicProfileRead.postCount", () =>
+      query("getPublicProfileRead.postCount", (database) =>
         database
           .select({ value: count() })
           .from(posts)
@@ -404,7 +389,7 @@ export const getPublicProfileRead = Effect.fn("getPublicProfileRead")(function* 
           )
           .get(),
       ),
-      databaseOperation("getPublicProfileRead.followerCount", () =>
+      query("getPublicProfileRead.followerCount", (database) =>
         database
           .select({ value: count() })
           .from(userFollows)
@@ -416,7 +401,7 @@ export const getPublicProfileRead = Effect.fn("getPublicProfileRead")(function* 
           )
           .get(),
       ),
-      databaseOperation("getPublicProfileRead.recentPosts", () =>
+      query("getPublicProfileRead.recentPosts", (database) =>
         database
           .select({ id: posts.id, title: posts.title, publishedAt: posts.publishedAt })
           .from(posts)
@@ -461,12 +446,9 @@ export const getPublicProfileRead = Effect.fn("getPublicProfileRead")(function* 
   }
 })
 
-export const getPublicTagRead = Effect.fn("getPublicTagRead")(function* (
-  database: ReadDatabase,
-  normalizedName: string,
-) {
+export const getPublicTagRead = Effect.fn("getPublicTagRead")(function* (normalizedName: string) {
   const now = yield* DateTime.nowAsDate
-  const tag = yield* databaseOperation("getPublicTagRead.tag", () =>
+  const tag = yield* query("getPublicTagRead.tag", (database) =>
     database
       .select({ id: tags.id, displayName: tags.displayName, normalizedName: tags.normalizedName })
       .from(tags)
@@ -477,7 +459,7 @@ export const getPublicTagRead = Effect.fn("getPublicTagRead")(function* (
 
   const [publicPost, trustedPost] = yield* Effect.all(
     [
-      databaseOperation("getPublicTagRead.publicPost", () =>
+      query("getPublicTagRead.publicPost", (database) =>
         database
           .select({ id: posts.id })
           .from(postTags)
@@ -493,7 +475,7 @@ export const getPublicTagRead = Effect.fn("getPublicTagRead")(function* (
           .limit(1)
           .get(),
       ),
-      databaseOperation("getPublicTagRead.trustedPost", () =>
+      query("getPublicTagRead.trustedPost", (database) =>
         database
           .select({ id: posts.id })
           .from(postTags)
@@ -544,13 +526,11 @@ function sitemapTagCondition(now: Date) {
   )
 }
 
-export const getPublicSitemapCounts = Effect.fn("getPublicSitemapCounts")(function* (
-  database: ReadDatabase,
-) {
+export const getPublicSitemapCounts = Effect.fn("getPublicSitemapCounts")(function* () {
   const now = yield* DateTime.nowAsDate
   const [postCount, profileCount, tagCount] = yield* Effect.all(
     [
-      databaseOperation("getPublicSitemapCounts.posts", () =>
+      query("getPublicSitemapCounts.posts", (database) =>
         database
           .select({ value: count() })
           .from(posts)
@@ -565,7 +545,7 @@ export const getPublicSitemapCounts = Effect.fn("getPublicSitemapCounts")(functi
           )
           .get(),
       ),
-      databaseOperation("getPublicSitemapCounts.profiles", () =>
+      query("getPublicSitemapCounts.profiles", (database) =>
         database
           .select({ value: count() })
           .from(profiles)
@@ -573,7 +553,7 @@ export const getPublicSitemapCounts = Effect.fn("getPublicSitemapCounts")(functi
           .where(sitemapProfileCondition(now))
           .get(),
       ),
-      databaseOperation("getPublicSitemapCounts.tags", () =>
+      query("getPublicSitemapCounts.tags", (database) =>
         database
           .select({ value: countDistinct(tags.id) })
           .from(tags)
@@ -601,35 +581,34 @@ export const getPublicSitemapCounts = Effect.fn("getPublicSitemapCounts")(functi
  * entry shifts later entries back by one, so a crawler can miss one until its next visit.
  */
 export const listPublicPostSitemapRecords = Effect.fn("listPublicPostSitemapRecords")(function* (
-  database: ReadDatabase,
   offset: number,
   limit: number,
 ) {
   const now = yield* DateTime.nowAsDate
-  const sitemapPosts = database
-    .select({
-      id: posts.id,
-      title: posts.title,
-      type: posts.type,
-      publishedAt: posts.publishedAt,
-      updatedAt: posts.updatedAt,
-    })
-    .from(posts)
-    .innerJoin(user, eq(user.id, posts.authorId))
-    .where(
-      and(
-        eq(posts.status, "published"),
-        eq(posts.visibility, "public"),
-        searchIndexingTrustCondition(now),
-        notBannedAccount(posts.authorId),
-      ),
-    )
-    .orderBy(asc(posts.publishedAt), asc(posts.id))
-    .limit(limit)
-    .offset(offset)
-    .as("sitemap_posts_page")
-  const rows = yield* databaseOperation("listPublicPostSitemapRecords.rows", () =>
-    database
+  const rows = yield* query("listPublicPostSitemapRecords.rows", (database) => {
+    const sitemapPosts = database
+      .select({
+        id: posts.id,
+        title: posts.title,
+        type: posts.type,
+        publishedAt: posts.publishedAt,
+        updatedAt: posts.updatedAt,
+      })
+      .from(posts)
+      .innerJoin(user, eq(user.id, posts.authorId))
+      .where(
+        and(
+          eq(posts.status, "published"),
+          eq(posts.visibility, "public"),
+          searchIndexingTrustCondition(now),
+          notBannedAccount(posts.authorId),
+        ),
+      )
+      .orderBy(asc(posts.publishedAt), asc(posts.id))
+      .limit(limit)
+      .offset(offset)
+      .as("sitemap_posts_page")
+    return database
       .select({
         id: sitemapPosts.id,
         title: sitemapPosts.title,
@@ -646,8 +625,8 @@ export const listPublicPostSitemapRecords = Effect.fn("listPublicPostSitemapReco
         mediaAssets,
         and(eq(mediaAssets.id, postMedia.mediaId), eq(mediaAssets.status, "ready")),
       )
-      .orderBy(asc(sitemapPosts.publishedAt), asc(sitemapPosts.id), postMedia.ordinal),
-  )
+      .orderBy(asc(sitemapPosts.publishedAt), asc(sitemapPosts.id), postMedia.ordinal)
+  })
 
   const records = new Map<string, MutablePublicPostSitemapRecord>()
   for (const row of rows) {
@@ -680,7 +659,7 @@ export const listPublicPostSitemapRecords = Effect.fn("listPublicPostSitemapReco
 })
 
 export const listPublicProfileSitemapRecords = Effect.fn("listPublicProfileSitemapRecords")(
-  function* (database: ReadDatabase, offset: number, limit: number) {
+  function* (offset: number, limit: number) {
     const now = yield* DateTime.nowAsDate
     // A profile page lists the author's posts, so it changes when one of them changes.
     const lastModified = sql<number>`max(
@@ -692,7 +671,7 @@ export const listPublicProfileSitemapRecords = Effect.fn("listPublicProfileSitem
         and profile_posts.visibility = 'public'
     ), ${profiles.updatedAt})
   )`
-    const rows = yield* databaseOperation("listPublicProfileSitemapRecords.rows", () =>
+    const rows = yield* query("listPublicProfileSitemapRecords.rows", (database) =>
       database
         .select({ username: profiles.normalizedUsername, updatedAt: lastModified })
         .from(profiles)
@@ -710,13 +689,12 @@ export const listPublicProfileSitemapRecords = Effect.fn("listPublicProfileSitem
 )
 
 export const listPublicTagSitemapRecords = Effect.fn("listPublicTagSitemapRecords")(function* (
-  database: ReadDatabase,
   offset: number,
   limit: number,
 ) {
   const now = yield* DateTime.nowAsDate
   const lastModified = sql<number>`max(${posts.updatedAt})`
-  const rows = yield* databaseOperation("listPublicTagSitemapRecords.rows", () =>
+  const rows = yield* query("listPublicTagSitemapRecords.rows", (database) =>
     database
       .select({ tag: tags.normalizedName, updatedAt: lastModified })
       .from(tags)
@@ -741,7 +719,6 @@ function sitemapDate(epochMillis: number) {
 }
 
 const hydratePublicPosts = Effect.fn("hydratePublicPosts")(function* (
-  database: ReadDatabase,
   postRows: readonly BasePostRow[],
 ) {
   const now = yield* DateTime.nowAsDate
@@ -750,7 +727,7 @@ const hydratePublicPosts = Effect.fn("hydratePublicPosts")(function* (
 
   const [mediaRows, tagRows, reactionRows, commentRows] = yield* Effect.all(
     [
-      databaseOperation("hydratePublicPosts.media", () =>
+      query("hydratePublicPosts.media", (database) =>
         database
           .select({
             postId: postMedia.postId,
@@ -769,7 +746,7 @@ const hydratePublicPosts = Effect.fn("hydratePublicPosts")(function* (
           .where(and(inArray(postMedia.postId, postIds), eq(mediaAssets.status, "ready")))
           .orderBy(postMedia.ordinal),
       ),
-      databaseOperation("hydratePublicPosts.tags", () =>
+      query("hydratePublicPosts.tags", (database) =>
         database
           .select({
             postId: postTags.postId,
@@ -781,14 +758,14 @@ const hydratePublicPosts = Effect.fn("hydratePublicPosts")(function* (
           .where(inArray(postTags.postId, postIds))
           .orderBy(postTags.ordinal),
       ),
-      databaseOperation("hydratePublicPosts.hearts", () =>
+      query("hydratePublicPosts.hearts", (database) =>
         database
           .select({ postId: reactions.postId, count: sql<number>`count(*)` })
           .from(reactions)
           .where(and(inArray(reactions.postId, postIds), notBannedAccount(reactions.userId)))
           .groupBy(reactions.postId),
       ),
-      databaseOperation("hydratePublicPosts.comments", () =>
+      query("hydratePublicPosts.comments", (database) =>
         database
           .select({ postId: comments.postId, count: sql<number>`count(*)` })
           .from(comments)

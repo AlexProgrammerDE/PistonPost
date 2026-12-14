@@ -5,7 +5,7 @@ import { Effect } from "effect"
 
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
 
 import { decodeStreamWebhookPayload, storeStreamWebhookState } from "./stream-webhook"
@@ -75,12 +75,11 @@ describe("Stream webhook state", () => {
         .run()
 
       yield* storeStreamWebhookState(
-        db,
         { id: mediaId, status: "processing" },
         payload("ready", true),
         "ready",
         new Date(),
-      )
+      ).pipe(Effect.provide(testDatabaseLayer(db)))
 
       expect(row()).toEqual({
         status: "ready",
@@ -102,12 +101,11 @@ describe("Stream webhook state", () => {
         .run()
 
       const updated = yield* storeStreamWebhookState(
-        db,
         { id: mediaId, status: "processing" },
         payload("ready", true),
         "ready",
         new Date(),
-      )
+      ).pipe(Effect.provide(testDatabaseLayer(db)))
 
       expect(updated).toEqual([])
       expect(row()?.status).toBe("deleted")

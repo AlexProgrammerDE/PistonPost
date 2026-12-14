@@ -2,8 +2,8 @@ import { cache } from "cloudflare:workers"
 import { and, eq, isNull } from "drizzle-orm"
 import { DateTime, Cause, Effect, Result, Exit, Layer, Option, Predicate, Schema } from "effect"
 
-import { createD1Database } from "@/db/d1-database"
-import { Database, databaseClient, databaseOperation, withDatabase } from "@/db/database-service"
+import type { D1DatabaseClient } from "@/db/d1-database"
+import { batch as databaseBatch, Database, query, withDatabase } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { decodeEmailQueueJob, type EmailDeliveryJob } from "@/email/jobs"
 import { cloudflareEmailTransportLayer, deliverEmail, EmailRenderer } from "@/email/transport"
@@ -63,10 +63,9 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
   return yield* withOutboxClaim(job, (claim) =>
     Effect.gen(function* () {
       const outbox = yield* OutboxRepository
-      const database = yield* databaseClient
       const asset =
         job.type === "media.cleanup"
-          ? yield* databaseOperation("media-cleanup.find", () =>
+          ? yield* query("media-cleanup.find", (database) =>
               database
                 .select({
                   id: schema.mediaAssets.id,
@@ -81,7 +80,7 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
             )
           : undefined
       if (asset?.kind === "avatar" && asset.status !== "deleted") {
-        const currentAvatar = yield* databaseOperation("media-cleanup.avatar", () =>
+        const currentAvatar = yield* query("media-cleanup.avatar", (database) =>
           database
             .select({ userId: schema.profiles.userId })
             .from(schema.profiles)
@@ -98,9 +97,9 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
         job.type === "media.cleanup" &&
         asset &&
         asset.status !== "deleted" &&
-        (yield* mediaAttachedToLivePost(database, asset.id))
+        (yield* mediaAttachedToLivePost(asset.id))
       ) {
-        yield* settleMediaCleanupInUse(database, job.idempotencyKey, claim.attempt)
+        yield* settleMediaCleanupInUse(job.idempotencyKey, claim.attempt)
         return undefined
       }
       return yield* Effect.gen(function* () {
@@ -119,20 +118,18 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
                 ),
               )
             const deletedAt = yield* DateTime.nowAsDate
-            yield* databaseOperation("media-cleanup.delete-record", () =>
-              database.batch([
-                database.delete(schema.postMedia).where(eq(schema.postMedia.mediaId, asset.id)),
-                database
-                  .update(schema.mediaAssets)
-                  .set({ status: "deleted", deletedAt })
-                  .where(eq(schema.mediaAssets.id, asset.id)),
-              ]),
-            )
+            yield* databaseBatch("media-cleanup.delete-record", (database) => [
+              database.delete(schema.postMedia).where(eq(schema.postMedia.mediaId, asset.id)),
+              database
+                .update(schema.mediaAssets)
+                .set({ status: "deleted", deletedAt })
+                .where(eq(schema.mediaAssets.id, asset.id)),
+            ])
           }
           yield* purgeCacheTags("media-cleanup.cache", [mediaCacheTag(job.mediaId)])
           yield* outbox.complete(job.idempotencyKey, claim.attempt, "delivered")
         } else if (job.type === "media.video-access") {
-          const reason = yield* syncPostVideoAccess(database, job.postId, (uid, required) =>
+          const reason = yield* syncPostVideoAccess(job.postId, (uid, required) =>
             env.STREAM.video(uid).update({ requireSignedURLs: required }),
           )
           yield* outbox.complete(job.idempotencyKey, claim.attempt, reason)
@@ -276,21 +273,19 @@ export const deliverPushJob = Effect.fn("Queue.deliverPushJob")(function* (
             const now = yield* DateTime.nowAsDate
             // The provider already accepted the push. A retry would send it again, so this
             // bookkeeping write must not fail the job.
-            yield* databaseOperation("push-mark-success", () =>
-              createD1Database(env.DB)
+            yield* query("push-mark-success", (database) =>
+              database
                 .update(schema.pushSubscriptions)
                 .set({ lastSuccessAt: now, updatedAt: now })
                 .where(eq(schema.pushSubscriptions.id, job.subscriptionId)),
             ).pipe(Effect.catch(() => logError("push.mark-success-failed", { jobType: job.type })))
             yield* outbox.complete(job.idempotencyKey, claim.attempt, "provider-accepted")
           } else if (outcome === "expired") {
-            yield* Effect.tryPromise({
-              try: () =>
-                createD1Database(env.DB)
-                  .delete(schema.pushSubscriptions)
-                  .where(eq(schema.pushSubscriptions.id, job.subscriptionId)),
-              catch: queueFailure("push-remove-subscription"),
-            })
+            yield* query("push-remove-subscription", (database) =>
+              database
+                .delete(schema.pushSubscriptions)
+                .where(eq(schema.pushSubscriptions.id, job.subscriptionId)),
+            ).pipe(Effect.mapError(queueFailure("push-remove-subscription")))
             yield* outbox.complete(job.idempotencyKey, claim.attempt, "subscription-expired")
           } else {
             yield* outbox.complete(job.idempotencyKey, claim.attempt, "provider-rejected")
@@ -377,60 +372,58 @@ const handleDeadLetter = Effect.fn("handleDeadLetter")(function* (
     batch.messages,
     (message) =>
       Effect.gen(function* () {
-        const database = yield* databaseClient
         const metadata = deadLetterMetadata(batch.queue, message)
         const originalId = originalOutboxId(message.body)
         const redactLegacy = isLegacyEmailJob(message.body)
         const now = yield* DateTime.nowAsDate
-        const insertDeadLetter = database
-          .insert(schema.outbox)
-          .values({
-            id: `dead-letter:${message.id}`,
-            kind: "dead-letter",
-            payload: metadata,
-            attempts: message.attempts,
-            processedAt: now,
-            completedReason: "dead-letter-recorded",
-            lastError: "Queue retries exhausted.",
-          })
-          .onConflictDoNothing()
+        const insertDeadLetter = (database: D1DatabaseClient) =>
+          database
+            .insert(schema.outbox)
+            .values({
+              id: `dead-letter:${message.id}`,
+              kind: "dead-letter",
+              payload: metadata,
+              attempts: message.attempts,
+              processedAt: now,
+              completedReason: "dead-letter-recorded",
+              lastError: "Queue retries exhausted.",
+            })
+            .onConflictDoNothing()
         if (originalId) {
-          yield* databaseOperation("handleDeadLetter", () =>
-            database.batch([
-              insertDeadLetter,
-              database
-                .update(schema.outbox)
-                .set({
-                  deadLetteredAt: now,
-                  leaseExpiresAt: null,
-                  completedReason: "dead-lettered",
-                  lastError: "Queue retries exhausted.",
-                  ...(redactLegacy
-                    ? {
-                        payload: {
-                          version: 1,
-                          type: "redacted",
-                          idempotencyKey: originalId,
-                        },
-                      }
-                    : {}),
-                })
-                .where(and(eq(schema.outbox.id, originalId), isNull(schema.outbox.processedAt))),
-              database
-                .update(schema.emailCampaignDeliveries)
-                .set({ status: "dead-lettered", completedAt: now })
-                // A sent or skipped delivery is final. Its message can still reach the dead-letter
-                // queue when the queue lost the ack after the outbox row was settled.
-                .where(
-                  and(
-                    eq(schema.emailCampaignDeliveries.id, originalId),
-                    eq(schema.emailCampaignDeliveries.status, "queued"),
-                  ),
+          yield* databaseBatch("handleDeadLetter", (database) => [
+            insertDeadLetter(database),
+            database
+              .update(schema.outbox)
+              .set({
+                deadLetteredAt: now,
+                leaseExpiresAt: null,
+                completedReason: "dead-lettered",
+                lastError: "Queue retries exhausted.",
+                ...(redactLegacy
+                  ? {
+                      payload: {
+                        version: 1,
+                        type: "redacted",
+                        idempotencyKey: originalId,
+                      },
+                    }
+                  : {}),
+              })
+              .where(and(eq(schema.outbox.id, originalId), isNull(schema.outbox.processedAt))),
+            database
+              .update(schema.emailCampaignDeliveries)
+              .set({ status: "dead-lettered", completedAt: now })
+              // A sent or skipped delivery is final. Its message can still reach the dead-letter
+              // queue when the queue lost the ack after the outbox row was settled.
+              .where(
+                and(
+                  eq(schema.emailCampaignDeliveries.id, originalId),
+                  eq(schema.emailCampaignDeliveries.status, "queued"),
                 ),
-            ]),
-          )
+              ),
+          ])
         } else {
-          yield* databaseOperation("handleDeadLetter", () => insertDeadLetter)
+          yield* query("handleDeadLetter", insertDeadLetter)
         }
         writeOperationalEvent(
           env,
@@ -466,17 +459,19 @@ const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
   yield* Effect.forEach(
     batch.messages,
     (message) => {
-      const database = createD1Database(env.DB)
+      // Every database read and write for this message shares one D1 session.
+      const session = Database.layer(env.DB)
       const layer = Layer.mergeAll(
-        Database.fromClient(database),
-        outboxRepositoryLayer(database),
-        productBatchStoreLayer(database),
+        Layer.provideMerge(
+          Layer.mergeAll(
+            outboxRepositoryLayer,
+            productBatchStoreLayer,
+            emailJobResolverLayer({ baseURL: env.PUBLIC_APP_URL, unsubscribeSecret }),
+            pushJobResolverLayer,
+          ),
+          session,
+        ),
         productBatchDispatchLayer((jobs) => env.JOBS.sendBatch(jobs.map((body) => ({ body })))),
-        emailJobResolverLayer(database, {
-          baseURL: env.PUBLIC_APP_URL,
-          unsubscribeSecret,
-        }),
-        pushJobResolverLayer(database),
         webPushTransportLayer({
           subject: env.VAPID_SUBJECT,
           publicKey: env.VAPID_PUBLIC_KEY,

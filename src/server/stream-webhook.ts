@@ -1,8 +1,7 @@
 import { and, eq, sql } from "drizzle-orm"
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Clock, DateTime, Effect, Result, Schema } from "effect"
 
-import { databaseClient, databaseOperation } from "@/db/database-service"
+import { query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { transitionMediaStatus, type MediaStatus } from "@/domain/media-state"
 import type { AppRequestContext } from "@/server"
@@ -106,14 +105,13 @@ type StreamWebhookPayload = NonNullable<ReturnType<typeof decodeStreamWebhookPay
 
 /** Stores a webhook's result if the asset still has the status the webhook checked. */
 export function storeStreamWebhookState(
-  database: BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema>,
   asset: Readonly<{ id: string; status: MediaStatus }>,
   payload: StreamWebhookPayload,
   status: MediaStatus,
   finalizedAt: Date | undefined,
 ) {
   const streamError = payload.errorReasonText?.slice(0, 200)
-  return databaseOperation("processStreamWebhook", () =>
+  return query("processStreamWebhook", (database) =>
     database
       .update(schema.mediaAssets)
       .set({
@@ -155,8 +153,7 @@ const processStreamWebhook = Effect.fn("processStreamWebhook")(function* (
 
   const payload = decodeStreamWebhookPayload(body)
   if (!payload) return new Response("Invalid payload", { status: 400 })
-  const database = yield* databaseClient
-  const asset = yield* databaseOperation("processStreamWebhook", () =>
+  const asset = yield* query("processStreamWebhook", (database) =>
     database
       .select({
         id: schema.mediaAssets.id,
@@ -175,13 +172,7 @@ const processStreamWebhook = Effect.fn("processStreamWebhook")(function* (
   if (Result.isFailure(transition)) return new Response("OK", { status: 200 })
   return yield* Effect.gen(function* () {
     const finalizedAt = payload.readyToStream ? yield* DateTime.nowAsDate : undefined
-    const updated = yield* storeStreamWebhookState(
-      database,
-      asset,
-      payload,
-      transition.success,
-      finalizedAt,
-    )
+    const updated = yield* storeStreamWebhookState(asset, payload, transition.success, finalizedAt)
     const row = updated[0]
     if (!row) return new Response("OK", { status: 200 })
 
@@ -191,7 +182,7 @@ const processStreamWebhook = Effect.fn("processStreamWebhook")(function* (
           context.env.STREAM.video(payload.uid).downloads,
           row.providerMetadata,
         )
-        yield* storeRefreshedVideoDownload(database, asset.id, downloadMetadata)
+        yield* storeRefreshedVideoDownload(asset.id, downloadMetadata)
       }).pipe(
         Effect.catchCause(() =>
           logError("stream.download-generation", {

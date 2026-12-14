@@ -1,14 +1,12 @@
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm"
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { DateTime, Effect, Number } from "effect"
 
 import type { PublicPostCursor } from "@/domain/model"
 import { isSearchIndexingTrusted } from "@/lib/search-indexing"
 
 import { notBannedAccount } from "./account-ban"
-import { databaseOperation } from "./database-service"
+import { query } from "./database-service"
 import type { PublicFeedPage, PublicPostRead } from "./public-read-model"
-import type * as databaseSchema from "./schema"
 import {
   comments,
   mediaAssets,
@@ -21,8 +19,6 @@ import {
   tags,
   user,
 } from "./schema"
-
-type ReadDatabase = BaseSQLiteDatabase<"sync" | "async", unknown, typeof databaseSchema>
 
 export type OwnedUnlistedPostsInput = {
   readonly ownerId: string
@@ -41,7 +37,6 @@ export type OwnedUnlistedPostsInput = {
  * two in step until that helper can be shared.
  */
 export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(function* (
-  database: ReadDatabase,
   input: OwnedUnlistedPostsInput,
 ) {
   const now = yield* DateTime.nowAsDate
@@ -53,7 +48,7 @@ export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(fu
       )
     : undefined
 
-  const rows = yield* databaseOperation("owned-post-read.posts", () =>
+  const rows = yield* query("owned-post-read.posts", (database) =>
     database
       .select({
         id: posts.id,
@@ -101,7 +96,7 @@ export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(fu
 
   const [mediaRows, tagRows, reactionRows, commentRows] = yield* Effect.all(
     [
-      databaseOperation("owned-post-read.media", () =>
+      query("owned-post-read.media", (database) =>
         database
           .select({
             postId: postMedia.postId,
@@ -120,7 +115,7 @@ export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(fu
           .where(and(inArray(postMedia.postId, postIds), eq(mediaAssets.status, "ready")))
           .orderBy(postMedia.ordinal),
       ),
-      databaseOperation("owned-post-read.tags", () =>
+      query("owned-post-read.tags", (database) =>
         database
           .select({ postId: postTags.postId, slug: tags.normalizedName, name: tags.displayName })
           .from(postTags)
@@ -128,14 +123,14 @@ export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(fu
           .where(inArray(postTags.postId, postIds))
           .orderBy(postTags.ordinal),
       ),
-      databaseOperation("owned-post-read.hearts", () =>
+      query("owned-post-read.hearts", (database) =>
         database
           .select({ postId: reactions.postId, count: sql<number>`count(*)` })
           .from(reactions)
           .where(and(inArray(reactions.postId, postIds), notBannedAccount(reactions.userId)))
           .groupBy(reactions.postId),
       ),
-      databaseOperation("owned-post-read.comments", () =>
+      query("owned-post-read.comments", (database) =>
         database
           .select({ postId: comments.postId, count: sql<number>`count(*)` })
           .from(comments)

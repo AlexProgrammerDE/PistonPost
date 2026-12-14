@@ -1,9 +1,8 @@
 import { eq, inArray, sql } from "drizzle-orm"
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Context, Effect, Layer, Schema } from "effect"
 
-import { databaseOperation } from "@/db/database-service"
-import type { DatabaseError } from "@/db/database-service"
+import type { D1DatabaseClient } from "@/db/d1-database"
+import { Database, type DatabaseError, query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { randomUuid } from "@/lib/server-uuid"
 
@@ -84,59 +83,72 @@ class AccountDeletionStore extends Context.Service<
   }
 >()("pistonpost/server/account-deletion-steps/AccountDeletionStore") {}
 
-export function accountDeletionStoreLayer(
-  database: BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema>,
-  send: (job: InternalJob) => Promise<unknown>,
-) {
-  return Layer.succeed(AccountDeletionStore, {
-    accountExists: (userId) =>
-      databaseOperation("account-deletion.account", () =>
-        database
-          .select({ id: schema.user.id })
-          .from(schema.user)
-          .where(eq(schema.user.id, userId))
-          .get(),
-      ).pipe(Effect.map((row) => row !== undefined)),
-    media: (ids) =>
-      ids.length === 0
-        ? Effect.succeed([])
-        : Schema.encodeEffect(Schema.String.pipe(Schema.Array, Schema.fromJsonString))(ids).pipe(
-            Effect.orDie,
-            Effect.flatMap((idsJson) =>
-              databaseOperation("account-deletion.media", () =>
-                database
-                  .select({
-                    id: schema.mediaAssets.id,
-                    r2Key: schema.mediaAssets.r2Key,
-                    streamUid: schema.mediaAssets.streamUid,
-                  })
-                  .from(schema.mediaAssets)
-                  .where(
-                    // One JSON parameter keeps large accounts within D1's bound-parameter limit.
-                    inArray(schema.mediaAssets.id, sql`(select value from json_each(${idsJson}))`),
+/** The store runs on the `Database` session that is current when the layer is built. */
+export function accountDeletionStoreLayer(send: (job: InternalJob) => Promise<unknown>) {
+  return Layer.effect(
+    AccountDeletionStore,
+    Effect.gen(function* () {
+      const session = yield* Database
+      const run = <A>(
+        operation: string,
+        statement: (database: D1DatabaseClient) => PromiseLike<A>,
+      ) => query(operation, statement).pipe(Effect.provideService(Database, session))
+      return {
+        accountExists: (userId) =>
+          run("account-deletion.account", (database) =>
+            database
+              .select({ id: schema.user.id })
+              .from(schema.user)
+              .where(eq(schema.user.id, userId))
+              .get(),
+          ).pipe(Effect.map((row) => row !== undefined)),
+        media: (ids) =>
+          ids.length === 0
+            ? Effect.succeed([])
+            : Schema.encodeEffect(Schema.String.pipe(Schema.Array, Schema.fromJsonString))(
+                ids,
+              ).pipe(
+                Effect.orDie,
+                Effect.flatMap((idsJson) =>
+                  run("account-deletion.media", (database) =>
+                    database
+                      .select({
+                        id: schema.mediaAssets.id,
+                        r2Key: schema.mediaAssets.r2Key,
+                        streamUid: schema.mediaAssets.streamUid,
+                      })
+                      .from(schema.mediaAssets)
+                      .where(
+                        // One JSON parameter keeps large accounts within D1's bound-parameter limit.
+                        inArray(
+                          schema.mediaAssets.id,
+                          sql`(select value from json_each(${idsJson}))`,
+                        ),
+                      ),
                   ),
+                ),
+              ),
+        scheduleCachePurge: (job) =>
+          bindingOperation("account-deletion.cache-purge", () => send(job)).pipe(Effect.asVoid),
+        complete: (input) =>
+          randomUuid.pipe(
+            Effect.flatMap((id) =>
+              run("account-deletion.audit", (database) =>
+                database.insert(schema.auditEvents).values({
+                  id,
+                  actorId: null,
+                  action: "account.deletion-complete",
+                  entityType: "user",
+                  entityId: input.userId,
+                  metadata: { mediaCount: input.mediaIds.length },
+                }),
               ),
             ),
+            Effect.asVoid,
           ),
-    scheduleCachePurge: (job) =>
-      bindingOperation("account-deletion.cache-purge", () => send(job)).pipe(Effect.asVoid),
-    complete: (input) =>
-      randomUuid.pipe(
-        Effect.flatMap((id) =>
-          databaseOperation("account-deletion.audit", () =>
-            database.insert(schema.auditEvents).values({
-              id,
-              actorId: null,
-              action: "account.deletion-complete",
-              entityType: "user",
-              entityId: input.userId,
-              metadata: { mediaCount: input.mediaIds.length },
-            }),
-          ),
-        ),
-        Effect.asVoid,
-      ),
-  })
+      }
+    }),
+  )
 }
 
 /**

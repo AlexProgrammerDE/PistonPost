@@ -7,8 +7,8 @@ import { effectTest } from "@/tests/effect-test"
 
 import { createUser } from "./factories"
 import { emailPreferenceChanges, user, userSettings } from "./schema"
-import { createMigratedTestDatabase } from "./test-database"
-import { createUserSettingsRepository } from "./user-settings-repository"
+import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
+import { userSettingsRepository } from "./user-settings-repository"
 
 let close: (() => void) | undefined
 
@@ -34,37 +34,39 @@ describe("user settings repository", () => {
           productNotifications: false,
         })
         .run()
-      const repository = createUserSettingsRepository(database)
+      yield* Effect.gen(function* () {
+        const repository = userSettingsRepository
 
-      yield* Effect.all(
-        [
-          repository.setNotificationPreference("test-user", "comment-email", false),
-          repository.setNotificationPreference("test-user", "product-email", true),
-        ],
-        { concurrency: "unbounded" },
-      )
+        yield* Effect.all(
+          [
+            repository.setNotificationPreference("test-user", "comment-email", false),
+            repository.setNotificationPreference("test-user", "product-email", true),
+          ],
+          { concurrency: "unbounded" },
+        )
 
-      expect(database.select().from(userSettings).get()).toMatchObject({
-        commentNotifications: false,
-        replyNotifications: false,
-        productNotifications: true,
-        commentPushNotifications: true,
-        replyPushNotifications: true,
-      })
-      expect(database.select().from(emailPreferenceChanges).all()).toEqual([
-        expect.objectContaining({
-          userId: "test-user",
-          preference: "comment-email",
-          enabled: false,
-          source: "settings",
-        }),
-        expect.objectContaining({
-          userId: "test-user",
-          preference: "product-email",
-          enabled: true,
-          source: "settings",
-        }),
-      ])
+        expect(database.select().from(userSettings).get()).toMatchObject({
+          commentNotifications: false,
+          replyNotifications: false,
+          productNotifications: true,
+          commentPushNotifications: true,
+          replyPushNotifications: true,
+        })
+        expect(database.select().from(emailPreferenceChanges).all()).toEqual([
+          expect.objectContaining({
+            userId: "test-user",
+            preference: "comment-email",
+            enabled: false,
+            source: "settings",
+          }),
+          expect.objectContaining({
+            userId: "test-user",
+            preference: "product-email",
+            enabled: true,
+            source: "settings",
+          }),
+        ])
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
     }),
   )
 
@@ -75,24 +77,26 @@ describe("user settings repository", () => {
         database.$client.close()
       }
       database.insert(user).values(createUser()).run()
-      const repository = createUserSettingsRepository(database)
+      yield* Effect.gen(function* () {
+        const repository = userSettingsRepository
 
-      yield* repository.setNotificationPreference("test-user", "reply-email", false, "email-link")
-      yield* repository.setNotificationPreference("test-user", "reply-push", false, "settings")
+        yield* repository.setNotificationPreference("test-user", "reply-email", false, "email-link")
+        yield* repository.setNotificationPreference("test-user", "reply-push", false, "settings")
 
-      expect(database.select().from(emailPreferenceChanges).all()).toEqual([
-        expect.objectContaining({
-          preference: "reply-email",
-          enabled: false,
-          source: "email-link",
-        }),
-      ])
+        expect(database.select().from(emailPreferenceChanges).all()).toEqual([
+          expect.objectContaining({
+            preference: "reply-email",
+            enabled: false,
+            source: "email-link",
+          }),
+        ])
 
-      database
-        .delete(user)
-        .where(sql`true`)
-        .run()
-      expect(database.select().from(emailPreferenceChanges).all()).toHaveLength(0)
+        database
+          .delete(user)
+          .where(sql`true`)
+          .run()
+        expect(database.select().from(emailPreferenceChanges).all()).toHaveLength(0)
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
     }),
   )
 })

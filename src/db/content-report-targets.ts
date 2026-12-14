@@ -1,20 +1,17 @@
 import { and, eq } from "drizzle-orm"
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Effect } from "effect"
 
 import { notBannedAccount } from "./account-ban"
-import { databaseOperation } from "./database-service"
-import type * as databaseSchema from "./schema"
+import type { D1DatabaseClient } from "./d1-database"
+import { query } from "./database-service"
 import { comments, posts, profiles } from "./schema"
-
-type Database = BaseSQLiteDatabase<"sync" | "async", unknown, typeof databaseSchema>
 
 export type ContentReportTarget =
   | { readonly type: "post"; readonly id: string }
   | { readonly type: "comment"; readonly id: string }
   | { readonly type: "profile"; readonly normalizedUsername: string }
 
-function reportTargetOwnerQuery(database: Database, target: ContentReportTarget) {
+function reportTargetOwnerQuery(database: D1DatabaseClient, target: ContentReportTarget) {
   if (target.type === "post") {
     return database
       .select({ ownerId: posts.authorId })
@@ -61,10 +58,9 @@ function reportTargetOwnerQuery(database: Database, target: ContentReportTarget)
  * reportable, so hidden content, including everything from a banned account, is not found.
  */
 export const findReportTargetOwner = Effect.fn("ContentReport.targetOwner")(function* (
-  database: Database,
   target: ContentReportTarget,
 ) {
-  const row = yield* databaseOperation("content-report.target-owner", () =>
+  const row = yield* query("content-report.target-owner", (database) =>
     reportTargetOwnerQuery(database, target),
   )
   const owner: { readonly ownerId: string } | null = row ?? null

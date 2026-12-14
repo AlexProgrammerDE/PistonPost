@@ -1,13 +1,9 @@
 import { and, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm"
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { DateTime, Clock, Context, Effect, Layer, Schema } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
-import type { SqliteDatabaseClient } from "@/db/database"
-import { databaseOperation } from "@/db/database-service"
+import { Database, query } from "@/db/database-service"
 import * as schema from "@/db/schema"
-
-type Database = D1DatabaseClient | SqliteDatabaseClient
 
 export type OutboxClaim =
   | Readonly<{ _tag: "Claimed"; attempt: number }>
@@ -79,25 +75,30 @@ export function outboxRetryAfterSeconds(availableAt: Date, now: Date) {
   return Math.max(1, Math.ceil((availableAt.getTime() - now.getTime()) / 1000))
 }
 
-function repositoryOperation<A>(operation: string, task: () => A | PromiseLike<A>) {
-  return databaseOperation(`outbox.${operation}`, task).pipe(
-    Effect.mapError(() => OutboxRepositoryError.make({ operation })),
-  )
-}
-
-export function createOutboxRepository(
-  database: Database,
-): Context.Service.Shape<typeof OutboxRepository> {
-  const db: BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema> = database
+/** Builds the repository on the `Database` session that is current at that point. */
+export const makeOutboxRepository = Effect.gen(function* (): Effect.fn.Return<
+  Context.Service.Shape<typeof OutboxRepository>,
+  never,
+  Database
+> {
+  const session = yield* Database
+  const repositoryOperation = <A>(
+    operation: string,
+    statement: (database: D1DatabaseClient) => PromiseLike<A>,
+  ) =>
+    query(`outbox.${operation}`, statement).pipe(
+      Effect.provideService(Database, session),
+      Effect.mapError(() => OutboxRepositoryError.make({ operation })),
+    )
   return {
     ensure: (id, kind, payload) =>
-      repositoryOperation("ensure", () =>
+      repositoryOperation("ensure", (db) =>
         db.insert(schema.outbox).values({ id, kind, payload }).onConflictDoNothing(),
       ).pipe(Effect.asVoid),
     claim: Effect.fn("Outbox.claim")(function* (id) {
       const now = yield* DateTime.nowAsDate
       // Return the attempt from the claiming statement. A later read could observe a successor.
-      const claimed = yield* repositoryOperation("claim", () =>
+      const claimed = yield* repositoryOperation("claim", (db) =>
         db
           .update(schema.outbox)
           .set({
@@ -112,7 +113,7 @@ export function createOutboxRepository(
       )
       const owner = claimed[0]
       if (owner) return { _tag: "Claimed", attempt: owner.attempt } satisfies OutboxClaim
-      const row = yield* repositoryOperation("claim-status", () =>
+      const row = yield* repositoryOperation("claim-status", (db) =>
         db
           .select({
             processedAt: schema.outbox.processedAt,
@@ -133,10 +134,15 @@ export function createOutboxRepository(
     }),
     complete: Effect.fn("Outbox.complete")(function* (id, attempt, reason) {
       const now = yield* DateTime.nowAsDate
-      yield* repositoryOperation("complete", () =>
+      yield* repositoryOperation("complete", (db) =>
         db
           .update(schema.outbox)
-          .set({ processedAt: now, leaseExpiresAt: null, completedReason: reason, lastError: null })
+          .set({
+            processedAt: now,
+            leaseExpiresAt: null,
+            completedReason: reason,
+            lastError: null,
+          })
           .where(outboxOwnerCondition(id, attempt)),
       )
     }),
@@ -147,35 +153,10 @@ export function createOutboxRepository(
         skipReason: status === "skipped" ? reason : null,
         completedAt,
       }
-      if ("batch" in database) {
-        // Update the delivery first, while the matching claim is still present, in the same batch.
-        yield* repositoryOperation("complete-product", () =>
-          database.batch([
-            db
-              .update(schema.emailCampaignDeliveries)
-              .set(values)
-              .where(
-                and(
-                  eq(schema.emailCampaignDeliveries.id, id),
-                  sql`exists (select 1 from ${schema.outbox} where ${outboxOwnerCondition(id, attempt)})`,
-                ),
-              ),
-            db
-              .update(schema.outbox)
-              .set({
-                processedAt: completedAt,
-                leaseExpiresAt: null,
-                completedReason: reason,
-                lastError: null,
-              })
-              .where(outboxOwnerCondition(id, attempt)),
-          ]),
-        )
-        return
-      }
-      yield* repositoryOperation("complete-product", () => {
-        database.transaction((transaction) => {
-          transaction
+      // Update the delivery first, while the matching claim is still present, in the same batch.
+      yield* repositoryOperation("complete-product", (db) =>
+        db.batch([
+          db
             .update(schema.emailCampaignDeliveries)
             .set(values)
             .where(
@@ -183,9 +164,8 @@ export function createOutboxRepository(
                 eq(schema.emailCampaignDeliveries.id, id),
                 sql`exists (select 1 from ${schema.outbox} where ${outboxOwnerCondition(id, attempt)})`,
               ),
-            )
-            .run()
-          transaction
+            ),
+          db
             .update(schema.outbox)
             .set({
               processedAt: completedAt,
@@ -193,15 +173,14 @@ export function createOutboxRepository(
               completedReason: reason,
               lastError: null,
             })
-            .where(outboxOwnerCondition(id, attempt))
-            .run()
-        })
-      })
+            .where(outboxOwnerCondition(id, attempt)),
+        ]),
+      )
     }),
     release: Effect.fn("Outbox.release")(function* (id, attempt, errorCode, minimumDelayMs) {
       const now = yield* Clock.currentTimeMillis
       const delayMs = Math.max(outboxRetryDelayMs(attempt), minimumDelayMs ?? 0)
-      yield* repositoryOperation("release", () =>
+      yield* repositoryOperation("release", (db) =>
         db
           .update(schema.outbox)
           .set({
@@ -212,9 +191,7 @@ export function createOutboxRepository(
           .where(outboxOwnerCondition(id, attempt)),
       )
     }),
-  }
-}
+  } satisfies Context.Service.Shape<typeof OutboxRepository>
+})
 
-export function outboxRepositoryLayer(database: Database) {
-  return Layer.succeed(OutboxRepository, createOutboxRepository(database))
-}
+export const outboxRepositoryLayer = Layer.effect(OutboxRepository, makeOutboxRepository)

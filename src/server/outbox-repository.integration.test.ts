@@ -5,11 +5,11 @@ import { Effect } from "effect"
 
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
 
 import {
-  createOutboxRepository,
+  makeOutboxRepository,
   outboxClaimCondition,
   outboxRetryAfterSeconds,
   outboxRetryDelayMs,
@@ -109,7 +109,7 @@ describe("outbox owner settlement", () => {
   effectTest("prevents an old attempt from releasing or completing its successor", () =>
     Effect.gen(function* () {
       const db = createDatabase()
-      const repository = createOutboxRepository(db)
+      const repository = yield* makeOutboxRepository.pipe(Effect.provide(testDatabaseLayer(db)))
       yield* repository.ensure("owned", "test", {})
       const first = yield* repository.claim("owned")
       expect(first).toEqual({ _tag: "Claimed", attempt: 1 })
@@ -152,7 +152,7 @@ describe("outbox owner settlement", () => {
           message: "A product update",
         })
         .run()
-      const repository = createOutboxRepository(db)
+      const repository = yield* makeOutboxRepository.pipe(Effect.provide(testDatabaseLayer(db)))
       yield* repository.ensure("delivery", "email.product", {})
       db.insert(schema.emailCampaignDeliveries)
         .values({ id: "delivery", campaignId: "campaign", recipientUserId: "test-user" })

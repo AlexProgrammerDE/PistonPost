@@ -1,11 +1,11 @@
 import { afterEach, describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import {
   commentEmailJob,
   replyEmailJob,
@@ -57,10 +57,10 @@ function setup() {
       },
     ])
     .run()
-  const layer = emailJobResolverLayer(database, {
+  const layer = emailJobResolverLayer({
     baseURL: "https://pistonpost.test",
     unsubscribeSecret: Effect.succeed("test-unsubscribe-secret-with-enough-length"),
-  })
+  }).pipe(Layer.provide(testDatabaseLayer(database)))
   const resolve = (job: EmailDeliveryJob) =>
     Effect.gen(function* () {
       const resolver = yield* EmailJobResolver

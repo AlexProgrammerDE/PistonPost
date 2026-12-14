@@ -6,7 +6,7 @@ import { Effect, Exit, Layer } from "effect"
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { d1Binding } from "@/db/test-d1-binding"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { productEmailJob } from "@/email/jobs"
 import { commentPushJob } from "@/push/jobs"
 import { PushTransport } from "@/push/transport"
@@ -247,7 +247,7 @@ describe("push delivery", () => {
         )
         let sends = 0
         const services = Layer.mergeAll(
-          outboxRepositoryLayer(database),
+          outboxRepositoryLayer,
           Layer.succeed(PushJobResolver, {
             resolve: () =>
               Effect.succeed({
@@ -266,7 +266,7 @@ describe("push delivery", () => {
                 sends += 1
               }),
           }),
-        )
+        ).pipe(Layer.provideMerge(testDatabaseLayer(database)))
         const deliver = () => Effect.exit(deliverPushJob(job, env).pipe(Effect.provide(services)))
 
         const first = yield* deliver()

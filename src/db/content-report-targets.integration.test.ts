@@ -8,7 +8,7 @@ import { effectTest } from "@/tests/effect-test"
 import { findReportTargetOwner } from "./content-report-targets"
 import { createPost, createUser } from "./factories"
 import { comments, posts, profiles, user } from "./schema"
-import { createMigratedTestDatabase } from "./test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
 
 let close: (() => void) | undefined
 
@@ -75,21 +75,25 @@ describe("content report targets", () => {
     Effect.gen(function* () {
       const database = seedDatabase()
 
-      const postOwner = yield* findReportTargetOwner(database, { type: "post", id: "author-post" })
+      const postOwner = yield* findReportTargetOwner({ type: "post", id: "author-post" }).pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(postOwner).toEqual({
         ownerId: "author",
       })
-      const commentOwner = yield* findReportTargetOwner(database, {
+      const commentOwner = yield* findReportTargetOwner({
         type: "comment",
         id: "author-comment",
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(commentOwner).toEqual({ ownerId: "author" })
-      const profileOwner = yield* findReportTargetOwner(database, {
+      const profileOwner = yield* findReportTargetOwner({
         type: "profile",
         normalizedUsername: "author",
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(profileOwner).toEqual({ ownerId: "author" })
-      const draftOwner = yield* findReportTargetOwner(database, { type: "post", id: "draft-post" })
+      const draftOwner = yield* findReportTargetOwner({ type: "post", id: "draft-post" }).pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(draftOwner).toBeNull()
     }),
   )
@@ -98,25 +102,25 @@ describe("content report targets", () => {
     Effect.gen(function* () {
       const database = seedDatabase()
 
-      const bannedPostOwner = yield* findReportTargetOwner(database, {
+      const bannedPostOwner = yield* findReportTargetOwner({
         type: "post",
         id: "banned-post",
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(bannedPostOwner).toBeNull()
-      const bannedCommentOwner = yield* findReportTargetOwner(database, {
+      const bannedCommentOwner = yield* findReportTargetOwner({
         type: "comment",
         id: "banned-comment",
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(bannedCommentOwner).toBeNull()
-      const hiddenPostCommentOwner = yield* findReportTargetOwner(database, {
+      const hiddenPostCommentOwner = yield* findReportTargetOwner({
         type: "comment",
         id: "comment-on-banned-post",
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(hiddenPostCommentOwner).toBeNull()
-      const bannedProfileOwner = yield* findReportTargetOwner(database, {
+      const bannedProfileOwner = yield* findReportTargetOwner({
         type: "profile",
         normalizedUsername: "banned",
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(bannedProfileOwner).toBeNull()
 
       database
@@ -125,17 +129,17 @@ describe("content report targets", () => {
         .where(eq(user.id, "banned"))
         .run()
 
-      const unbannedPostOwner = yield* findReportTargetOwner(database, {
+      const unbannedPostOwner = yield* findReportTargetOwner({
         type: "post",
         id: "banned-post",
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(unbannedPostOwner).toEqual({
         ownerId: "banned",
       })
-      const unbannedProfileOwner = yield* findReportTargetOwner(database, {
+      const unbannedProfileOwner = yield* findReportTargetOwner({
         type: "profile",
         normalizedUsername: "banned",
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(unbannedProfileOwner).toEqual({ ownerId: "banned" })
     }),
   )

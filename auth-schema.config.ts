@@ -1,13 +1,16 @@
 import { Effect } from "effect"
 
 import { createSqliteDatabase } from "@/db/database"
+import { testDatabaseLayer } from "@/db/test-database"
 
 import { createAuth } from "./src/auth/server"
 
 const database = createSqliteDatabase()
 
 export const auth = createAuth({
-  runPromise: Effect.runPromise,
+  // Schema generation never runs the hooks. They would use the same SQLite database.
+  runPromise: (program) =>
+    Effect.runPromise(program.pipe(Effect.provide(testDatabaseLayer(database)))),
   database,
   baseURL: "http://localhost:3000",
   betterAuthInfra: { state: "enabled", apiKey: "schema-generation-only-api-key" },

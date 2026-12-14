@@ -4,7 +4,7 @@ import { Effect } from "effect"
 
 import { createUser } from "@/db/factories"
 import { emailPreferenceChanges, user, userSettings } from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { signUnsubscribeToken } from "@/email/unsubscribe"
 import { effectTest } from "@/tests/effect-test"
 
@@ -34,11 +34,10 @@ describe("email unsubscribe preferences", () => {
         const token = yield* signUnsubscribeToken("test-user", "comment-email", secret)
 
         const preference = yield* applyUnsubscribeToken(
-          database,
           token,
           [rotatedSecret, secret],
           "one-click",
-        )
+        ).pipe(Effect.provide(testDatabaseLayer(database)))
 
         expect(preference).toBe("comment-email")
         expect(database.select().from(userSettings).get()).toMatchObject({
@@ -63,7 +62,9 @@ describe("email unsubscribe preferences", () => {
       }
       const token = yield* signUnsubscribeToken("deleted-user", "reply-email", secret)
 
-      const result = yield* applyUnsubscribeToken(database, token, [secret], "one-click")
+      const result = yield* applyUnsubscribeToken(token, [secret], "one-click").pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
 
       expect(result).toBe("reply-email")
       expect(database.select().from(emailPreferenceChanges).all()).toHaveLength(0)

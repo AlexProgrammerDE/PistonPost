@@ -3,8 +3,7 @@ import { Cause, Effect, Option, Schema } from "effect"
 
 import { initializeUserProfile } from "@/auth/profile"
 import { createAuth } from "@/auth/server"
-import { createD1Database } from "@/db/d1-database"
-import { databaseOperation } from "@/db/database-service"
+import { batch, Database, query } from "@/db/database-service"
 import { listActivePushSubscriptionIds } from "@/db/push-subscription-queries"
 import * as schema from "@/db/schema"
 import { securityEmailJob } from "@/email/jobs"
@@ -55,9 +54,9 @@ function reportBackgroundFailure(event: string) {
 export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(function* (
   context: AppRequestContext,
 ) {
-  const effectContext = yield* Effect.context()
+  const effectContext = yield* Effect.context<Database>()
   // Better Auth hooks and waitUntil take Promises, so they run with this request's services.
-  const runAuthEffect = <A, E>(effect: Effect.Effect<A, E>) =>
+  const runAuthEffect = <A, E>(effect: Effect.Effect<A, E, Database>) =>
     runServerBoundary(effect.pipe(Effect.provideContext(effectContext)))
 
   const { env, runtime } = context
@@ -79,12 +78,13 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
     { concurrency: 3 },
   )
   const emailTransport = createCloudflareEmailTransport(requireEmailBinding(env))
-  const database = createD1Database(env.DB)
+  // Better Auth and its hooks use the request's session.
+  const { client } = yield* Database
   const notifyNewDevice = Effect.fn("Auth.notifyNewDevice")(function* (
     userId: string,
     sessionId: string,
   ) {
-    const sessions = yield* databaseOperation("auth.device-sessions", () =>
+    const sessions = yield* query("auth.device-sessions", (database) =>
       database
         .select({ id: schema.session.id })
         .from(schema.session)
@@ -95,7 +95,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
     yield* enqueueSecurityNotification(context, userId, "auth.new-device", sessionId)
   })
   const beforeDeleteUser = Effect.fn("Auth.beforeDeleteUser")(function* (userId: string) {
-    const mediaIds = yield* databaseOperation("auth.owned-media", () =>
+    const mediaIds = yield* query("auth.owned-media", (database) =>
       database
         .select({ id: schema.mediaAssets.id })
         .from(schema.mediaAssets)
@@ -109,7 +109,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
 
   return createAuth({
     runPromise: runAuthEffect,
-    database,
+    database: client,
     baseURL,
     betterAuthInfra,
     secret,
@@ -117,7 +117,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
     turnstileSecret,
     production: runtime.config.APP_ENV === "production",
     backgroundTasks: betterAuthBackgroundTasks,
-    isManagedUserAvatar: (userId, image) => isManagedUserAvatar(database, userId, image),
+    isManagedUserAvatar,
     sendEmail: (message) =>
       deliverImmediateEmail({
         content: message.content,
@@ -149,19 +149,18 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
           ),
         )
       }),
-    initializeProfile: (user) => initializeUserProfile(database, user),
+    initializeProfile: initializeUserProfile,
     beforeDeleteUser,
   })
 })
 
 export const recordAuthAudit = Effect.fn("Auth.recordAudit")(function* (
-  context: AppRequestContext,
   action: string,
   userId: string,
 ) {
   const id = yield* randomUuid
-  yield* databaseOperation("auth.audit", () =>
-    createD1Database(context.env.DB).insert(schema.auditEvents).values({
+  yield* query("auth.audit", (database) =>
+    database.insert(schema.auditEvents).values({
       id,
       actorId: userId,
       action,
@@ -183,9 +182,8 @@ export const enqueueSecurityNotification = Effect.fn("Auth.enqueueSecurityNotifi
   entityId: string,
   previousEmail?: string,
 ) {
-  const database = createD1Database(context.env.DB)
   const auditEventId = yield* randomUuid
-  const subscriptions = yield* listActivePushSubscriptionIds(database, userId)
+  const subscriptions = yield* listActivePushSubscriptionIds(userId)
   // An email change warns the previous address too, because the new address may be an attacker's.
   const warnedEmail = action === EMAIL_CHANGE_AUDIT_ACTION ? previousEmail : undefined
   const jobs: (ReturnType<typeof securityEmailJob> | PushDeliveryJob)[] = [
@@ -198,24 +196,22 @@ export const enqueueSecurityNotification = Effect.fn("Auth.enqueueSecurityNotifi
     ),
   ]
   yield* Effect.gen(function* () {
-    yield* databaseOperation("auth.stage-security-notification", () =>
-      database.batch([
-        database.insert(schema.auditEvents).values({
-          id: auditEventId,
-          actorId: userId,
-          action,
-          entityType: "user",
-          entityId,
-          metadata: warnedEmail === undefined ? {} : emailChangeAuditMetadata(warnedEmail),
-        }),
-        ...jobs.map((job) =>
-          database
-            .insert(schema.outbox)
-            .values({ id: job.idempotencyKey, kind: job.type, payload: job })
-            .onConflictDoNothing(),
-        ),
-      ]),
-    )
+    yield* batch("auth.stage-security-notification", (database) => [
+      database.insert(schema.auditEvents).values({
+        id: auditEventId,
+        actorId: userId,
+        action,
+        entityType: "user",
+        entityId,
+        metadata: warnedEmail === undefined ? {} : emailChangeAuditMetadata(warnedEmail),
+      }),
+      ...jobs.map((job) =>
+        database
+          .insert(schema.outbox)
+          .values({ id: job.idempotencyKey, kind: job.type, payload: job })
+          .onConflictDoNothing(),
+      ),
+    ])
     yield* bindingOperation("auth.dispatch-security-notification", () =>
       context.env.JOBS.sendBatch(jobs.map((job) => ({ body: job }))),
     )

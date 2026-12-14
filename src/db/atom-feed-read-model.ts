@@ -1,15 +1,11 @@
 import { and, desc, eq } from "drizzle-orm"
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { DateTime, Effect } from "effect"
 
 import { searchIndexingTrustCondition } from "@/lib/search-indexing"
 
 import { notBannedAccount } from "./account-ban"
-import { databaseOperation } from "./database-service"
-import type * as databaseSchema from "./schema"
+import { query } from "./database-service"
 import { posts, profiles, user } from "./schema"
-
-type ReadDatabase = BaseSQLiteDatabase<"sync" | "async", unknown, typeof databaseSchema>
 
 export const ATOM_FEED_ITEM_LIMIT = 30
 
@@ -27,11 +23,9 @@ export type PublicAtomFeedRecord = {
   }
 }
 
-export const listPublicAtomFeedRecords = Effect.fn("AtomFeed.records")(function* (
-  database: ReadDatabase,
-) {
+export const listPublicAtomFeedRecords = Effect.fn("AtomFeed.records")(function* () {
   const now = yield* DateTime.nowAsDate
-  const rows = yield* databaseOperation("atom-feed.records", () =>
+  const rows = yield* query("atom-feed.records", (database) =>
     database
       .select({
         id: posts.id,

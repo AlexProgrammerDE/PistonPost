@@ -6,7 +6,7 @@ import { Effect } from "effect"
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import type { MediaProviderMetadata } from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
 
 import { storeRefreshedVideoDownload } from "./video-download"
@@ -58,7 +58,9 @@ describe("refreshed video download storage", () => {
         streamDownloadUrl: downloadUrl,
       })
 
-      yield* storeRefreshedVideoDownload(db, mediaId, { streamDownloadStatus: "inprogress" })
+      yield* storeRefreshedVideoDownload(mediaId, { streamDownloadStatus: "inprogress" }).pipe(
+        Effect.provide(testDatabaseLayer(db)),
+      )
 
       expect(storedMetadata(db, mediaId)).toEqual({
         streamState: "ready",
@@ -73,20 +75,20 @@ describe("refreshed video download storage", () => {
       const { db, mediaId } = setup({ thumbnailTimestampPct: 0.5, streamState: "ready" })
 
       // The request snapshot predates streamState, which must survive the write.
-      yield* storeRefreshedVideoDownload(db, mediaId, {
+      yield* storeRefreshedVideoDownload(mediaId, {
         thumbnailTimestampPct: 0.5,
         streamDownloadStatus: "inprogress",
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(db)))
       expect(storedMetadata(db, mediaId)).toEqual({
         thumbnailTimestampPct: 0.5,
         streamState: "ready",
         streamDownloadStatus: "inprogress",
       })
 
-      yield* storeRefreshedVideoDownload(db, mediaId, {
+      yield* storeRefreshedVideoDownload(mediaId, {
         streamDownloadStatus: "ready",
         streamDownloadUrl: downloadUrl,
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(db)))
       expect(storedMetadata(db, mediaId)).toEqual({
         thumbnailTimestampPct: 0.5,
         streamState: "ready",

@@ -1,17 +1,13 @@
 import { afterEach, describe, expect } from "bun:test"
 
 import { eq, sql } from "drizzle-orm"
-import { Cause, Deferred, Effect, Exit, Fiber } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer } from "effect"
 
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
 
-import {
-  createOutboxRepository,
-  OutboxRepository,
-  outboxRepositoryLayer,
-} from "./outbox-repository"
+import { makeOutboxRepository, OutboxRepository, outboxRepositoryLayer } from "./outbox-repository"
 import { QueueDeliveryError, withOutboxClaim } from "./queue-job"
 
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
@@ -21,7 +17,11 @@ afterEach(() => {
 function setup() {
   const db = createMigratedTestDatabase()
   databases.push(db)
-  return { db, layer: outboxRepositoryLayer(db), job: { idempotencyKey: "job-one", type: "test" } }
+  return {
+    db,
+    layer: outboxRepositoryLayer.pipe(Layer.provide(testDatabaseLayer(db))),
+    job: { idempotencyKey: "job-one", type: "test" },
+  }
 }
 
 describe("outbox job lifetime", () => {
@@ -130,7 +130,7 @@ describe("outbox job lifetime", () => {
   effectTest("does not execute completed or deferred work", () =>
     Effect.gen(function* () {
       const { db, layer, job } = setup()
-      const repository = createOutboxRepository(db)
+      const repository = yield* makeOutboxRepository.pipe(Effect.provide(testDatabaseLayer(db)))
       yield* repository.ensure(job.idempotencyKey, job.type, job)
       db.update(schema.outbox)
         .set({ availableAt: new Date(Date.now() + 120_000) })

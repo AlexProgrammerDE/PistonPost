@@ -8,6 +8,7 @@ import { inArray } from "drizzle-orm"
 import { Effect, FiberSet, Layer } from "effect"
 
 import { createD1Database } from "@/db/d1-database"
+import { Database } from "@/db/database-service"
 import * as schema from "@/db/schema"
 
 import {
@@ -26,9 +27,12 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<
   AccountDeletionParams
 > {
   private services() {
+    // Every step of this run shares one D1 session.
     const database = createD1Database(this.env.DB)
     return Layer.mergeAll(
-      accountDeletionStoreLayer(database, (job) => this.env.JOBS.send(job)),
+      accountDeletionStoreLayer((job) => this.env.JOBS.send(job)).pipe(
+        Layer.provide(Database.fromClient(database)),
+      ),
       accountMediaPurgeLayer({
         deleteR2: (key) => this.env.MEDIA.delete(key),
         deleteStream: (uid) => this.env.STREAM.video(uid).delete(),

@@ -5,7 +5,7 @@ import { Deferred, Effect, Fiber, Layer } from "effect"
 
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { productEmailBatchJob, productEmailJob } from "@/email/jobs"
 import { effectTest } from "@/tests/effect-test"
 
@@ -46,7 +46,9 @@ function setup(count: number) {
       message: "A product update",
     })
     .run()
-  const services = Layer.mergeAll(outboxRepositoryLayer(db), productBatchStoreLayer(db))
+  const services = Layer.mergeAll(outboxRepositoryLayer, productBatchStoreLayer).pipe(
+    Layer.provide(testDatabaseLayer(db)),
+  )
   return { db, services, job: productEmailBatchJob("campaign", null) }
 }
 

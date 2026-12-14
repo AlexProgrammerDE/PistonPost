@@ -26,9 +26,9 @@ export const getOwnedUnlistedPosts = createServerFn({ method: "GET" })
   .handler(
     effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const cursor = data.cursor ? yield* decodePublicPostCursor(data.cursor) : null
-        const page = yield* listOwnedUnlistedPostReads(database, {
+        const page = yield* listOwnedUnlistedPostReads({
           ownerId: session.user.id,
           username: data.username.toLocaleLowerCase("en-US"),
           cursor,

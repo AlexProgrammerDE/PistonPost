@@ -7,7 +7,7 @@ import { effectTest } from "@/tests/effect-test"
 import { createPost, createUser } from "./factories"
 import { listOwnedUnlistedPostReads } from "./owned-post-read-model"
 import { comments, posts, profiles, reactions, user } from "./schema"
-import { createMigratedTestDatabase } from "./test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
 
 let close: (() => void) | undefined
 
@@ -109,12 +109,12 @@ describe("owned unlisted posts read model", () => {
         .values({ id: "comment", postId: "unlisted-b", authorId: "other", content: "Nice" })
         .run()
 
-      const page = yield* listOwnedUnlistedPostReads(database, {
+      const page = yield* listOwnedUnlistedPostReads({
         ownerId: "owner",
         username: "owner",
         cursor: null,
         limit: 12,
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
 
       expect(page.posts.map((post) => post.id)).toEqual(["unlisted-c", "unlisted-b", "unlisted-a"])
       expect(page.nextCursor).toBeNull()
@@ -132,32 +132,32 @@ describe("owned unlisted posts read model", () => {
     Effect.gen(function* () {
       const database = seedDatabase()
 
-      const first = yield* listOwnedUnlistedPostReads(database, {
+      const first = yield* listOwnedUnlistedPostReads({
         ownerId: "owner",
         username: "owner",
         cursor: null,
         limit: 1,
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(first.posts.map((post) => post.id)).toEqual(["unlisted-c"])
       expect(first.nextCursor).toEqual({
         publishedAt: new Date("2026-01-03T00:00:00.000Z"),
         id: "unlisted-c",
       })
 
-      const second = yield* listOwnedUnlistedPostReads(database, {
+      const second = yield* listOwnedUnlistedPostReads({
         ownerId: "owner",
         username: "owner",
         cursor: first.nextCursor,
         limit: 1,
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(second.posts.map((post) => post.id)).toEqual(["unlisted-b"])
 
-      const last = yield* listOwnedUnlistedPostReads(database, {
+      const last = yield* listOwnedUnlistedPostReads({
         ownerId: "owner",
         username: "owner",
         cursor: second.nextCursor,
         limit: 1,
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(last.posts.map((post) => post.id)).toEqual(["unlisted-a"])
       expect(last.nextCursor).toBeNull()
     }),
@@ -167,18 +167,18 @@ describe("owned unlisted posts read model", () => {
     Effect.gen(function* () {
       const database = seedDatabase()
 
-      const onOtherProfile = yield* listOwnedUnlistedPostReads(database, {
+      const onOtherProfile = yield* listOwnedUnlistedPostReads({
         ownerId: "owner",
         username: "other",
         cursor: null,
         limit: 12,
-      })
-      const visitorOnOwnerProfile = yield* listOwnedUnlistedPostReads(database, {
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
+      const visitorOnOwnerProfile = yield* listOwnedUnlistedPostReads({
         ownerId: "other",
         username: "owner",
         cursor: null,
         limit: 12,
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
 
       expect(onOtherProfile).toEqual({ posts: [], nextCursor: null })
       expect(visitorOnOwnerProfile).toEqual({ posts: [], nextCursor: null })

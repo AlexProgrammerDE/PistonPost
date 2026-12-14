@@ -1,16 +1,13 @@
 import { and, eq, sql } from "drizzle-orm"
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Effect, Schema } from "effect"
 import { HttpBody, HttpClient, HttpClientRequest } from "effect/http"
 
-import { databaseOperation } from "@/db/database-service"
+import { query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import type { MediaProviderMetadata } from "@/db/schema"
 
 import type { OperationError } from "./operation"
 import { signStreamDeliveryUrl } from "./video-playback"
-
-type Database = BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema>
 
 type VideoDownloadClient = Pick<StreamScopedDownloads, "generate" | "get">
 
@@ -100,15 +97,11 @@ export const refreshVideoDownload = Effect.fn("refreshVideoDownload")(function* 
  * metadata from a concurrent webhook or job stays intact, and it never replaces a stored ready
  * download with an older in-progress or error state.
  */
-export function storeRefreshedVideoDownload(
-  database: Database,
-  mediaId: string,
-  metadata: MediaProviderMetadata,
-) {
+export function storeRefreshedVideoDownload(mediaId: string, metadata: MediaProviderMetadata) {
   const status = storedDownloadStatus(metadata) ?? "error"
   const url = cloudflareDownloadUrl(metadata[DOWNLOAD_URL_KEY])
   const storedStatus = sql`json_extract(${schema.mediaAssets.providerMetadata}, '$.${sql.raw(DOWNLOAD_STATUS_KEY)}')`
-  return databaseOperation("video-download.store", () =>
+  return query("video-download.store", (database) =>
     database
       .update(schema.mediaAssets)
       .set({

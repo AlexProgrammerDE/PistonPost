@@ -3,14 +3,21 @@ import { afterEach, describe, expect, it } from "bun:test"
 import { eq, sql } from "drizzle-orm"
 import { Effect } from "effect"
 
+import type { Database } from "@/db/database-service"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { isValidUsername } from "@/domain/validation"
 
 import { initializeUserProfile } from "./profile"
 import { createAuth, type AuthenticationEmail } from "./server"
 
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
+
+/** Runs Better Auth hook programs on the test database. */
+function runWithDatabase(database: ReturnType<typeof createMigratedTestDatabase>) {
+  return <A, E>(program: Effect.Effect<A, E, Database>) =>
+    Effect.runPromise(program.pipe(Effect.provide(testDatabaseLayer(database))))
+}
 
 afterEach(() => {
   for (const database of databases) {
@@ -29,7 +36,7 @@ function setup(
   const deletionsStarted: string[] = []
   databases.push(database)
   const auth = createAuth({
-    runPromise: Effect.runPromise,
+    runPromise: runWithDatabase(database),
     database,
     baseURL: "http://localhost:3000",
     betterAuthInfra: { state: "disabled" },
@@ -38,7 +45,7 @@ function setup(
     turnstileSecret: options.production ? "1x0000000000000000000000000000000AA" : "unused",
     production: options.production ?? false,
     isManagedUserAvatar,
-    initializeProfile: (user) => initializeUserProfile(database, user).pipe(Effect.orDie),
+    initializeProfile: (user) => initializeUserProfile(user).pipe(Effect.orDie),
     beforeDeleteUser: (userId) =>
       Effect.sync(() => {
         deletionsStarted.push(userId)
@@ -129,7 +136,7 @@ describe("request-scoped Better Auth", () => {
     const database = createMigratedTestDatabase()
     databases.push(database)
     const auth = createAuth({
-      runPromise: Effect.runPromise,
+      runPromise: runWithDatabase(database),
       database,
       baseURL: "http://localhost:3000",
       betterAuthInfra: { state: "enabled", apiKey: "test-only-better-auth-api-key" },
@@ -181,7 +188,7 @@ describe("request-scoped Better Auth", () => {
       scheduled.push(promise)
     }
     const auth = createAuth({
-      runPromise: Effect.runPromise,
+      runPromise: runWithDatabase(database),
       database,
       baseURL: "http://localhost:3000",
       betterAuthInfra: { state: "disabled" },
@@ -483,7 +490,7 @@ describe("request-scoped Better Auth", () => {
     const database = createMigratedTestDatabase()
     databases.push(database)
     const auth = createAuth({
-      runPromise: Effect.runPromise,
+      runPromise: runWithDatabase(database),
       database,
       baseURL: "http://localhost:3000",
       betterAuthInfra: { state: "disabled" },

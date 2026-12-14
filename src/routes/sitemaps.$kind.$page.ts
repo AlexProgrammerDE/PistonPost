@@ -1,8 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Schema, SchemaGetter, Effect, SchemaIssue, Option } from "effect"
 
-import type { D1DatabaseClient } from "@/db/d1-database"
-import { databaseClient } from "@/db/database-service"
 import {
   getPublicSitemapCounts,
   listPublicPostSitemapRecords,
@@ -37,13 +35,12 @@ const sitemapPageSchema = Schema.Unknown.pipe(
   .check(Schema.isGreaterThan(0))
 
 const sitemapBody = Effect.fn("Route.sitemapBody")(function* (
-  database: D1DatabaseClient,
   origin: string,
   kind: typeof sitemapKindSchema.Type,
   page: number,
   method: string,
 ) {
-  const counts = yield* getPublicSitemapCounts(database)
+  const counts = yield* getPublicSitemapCounts()
   const pageCount = kind === "static" ? 1 : sitemapPageCount(kind, counts[kind])
   if (page > pageCount) return { found: false } as const
   if (method === "HEAD") return { found: true, body: null } as const
@@ -52,14 +49,14 @@ const sitemapBody = Effect.fn("Route.sitemapBody")(function* (
   const limit = SITEMAP_PAGE_SIZES[kind]
   const offset = (page - 1) * limit
   if (kind === "posts") {
-    const records = yield* listPublicPostSitemapRecords(database, offset, limit)
+    const records = yield* listPublicPostSitemapRecords(offset, limit)
     return { found: true, body: buildPostSitemapXml(origin, records) } as const
   }
   if (kind === "profiles") {
-    const records = yield* listPublicProfileSitemapRecords(database, offset, limit)
+    const records = yield* listPublicProfileSitemapRecords(offset, limit)
     return { found: true, body: buildProfileSitemapXml(origin, records) } as const
   }
-  const records = yield* listPublicTagSitemapRecords(database, offset, limit)
+  const records = yield* listPublicTagSitemapRecords(offset, limit)
   const body = buildTagSitemapXml(origin, records)
   return { found: true, body } as const
 })
@@ -81,8 +78,7 @@ const sitemapPage = Effect.fn("Route.sitemapPage")(function* ({
   const kind = decodedKind.value
   const page = decodedPage.value
   const origin = context.runtime.config.PUBLIC_APP_URL.origin
-  const database = yield* databaseClient
-  const sitemap = yield* sitemapBody(database, origin, kind, page, request.method)
+  const sitemap = yield* sitemapBody(origin, kind, page, request.method)
   if (!sitemap.found) return new Response("Sitemap page not found.", { status: 404 })
 
   return new Response(sitemap.body, {

@@ -5,8 +5,7 @@ import { eq } from "drizzle-orm"
 import { DateTime, Effect } from "effect"
 
 import { isBannedUser } from "@/db/account-ban"
-import { createD1Database, type D1DatabaseClient } from "@/db/d1-database"
-import { databaseOperation } from "@/db/database-service"
+import { Database, query, withDatabase } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { serverFunctionErrorStatus, toServerFunctionClientError } from "@/lib/server-function-error"
 import type { AppRequestContext } from "@/server"
@@ -80,24 +79,18 @@ export const authenticatedServerFunctionMiddleware = createMiddleware({ type: "f
   ({ context, next }) =>
     runRequestEffect(
       Effect.gen(function* () {
+        // The session lookup and the handler share this request's D1 session.
+        const { client: database } = yield* Database
         const session = yield* authenticatedSession(context)
-        return yield* continueChain(() =>
-          next({
-            context: {
-              database: createD1Database(context.env.DB),
-              session,
-            },
-          }),
-        )
-      }),
+        return yield* continueChain(() => next({ context: { database, session } }))
+      }).pipe(withDatabase(context.env.DB)),
     ),
 )
 
 const requireActiveAdministrator = Effect.fn("requireActiveAdministrator")(function* (
-  database: D1DatabaseClient,
   userId: string,
 ) {
-  const currentUser = yield* databaseOperation("administrator.current-user", () =>
+  const currentUser = yield* query("administrator.current-user", (database) =>
     database
       .select({
         role: schema.user.role,
@@ -119,8 +112,9 @@ export const administratorServerFunctionMiddleware = createMiddleware({ type: "f
   .middleware([authenticatedServerFunctionMiddleware])
   .server(({ context, next }) =>
     runRequestEffect(
-      requireActiveAdministrator(context.database, context.session.user.id).pipe(
+      requireActiveAdministrator(context.session.user.id).pipe(
         Effect.andThen(continueChain(() => next())),
+        Effect.provideService(Database, { client: context.database }),
       ),
     ),
   )

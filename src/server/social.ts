@@ -4,7 +4,7 @@ import { and, desc, eq, lt, or } from "drizzle-orm"
 import { DateTime, Schema, Effect, Option } from "effect"
 
 import { notBannedAccount } from "@/db/account-ban"
-import { batch, databaseClient, query } from "@/db/database-service"
+import { batch, query } from "@/db/database-service"
 import { countPostHearts, listViewerFeedHeartPostIds } from "@/db/public-read-model"
 import { listActivePushSubscriptionIds } from "@/db/push-subscription-queries"
 import * as schema from "@/db/schema"
@@ -204,12 +204,7 @@ export const getFeedHeartStates = createServerFn({ method: "GET" })
         const viewer = yield* optionalViewer(context)
         if (!viewer) return { heartPostIds: [] }
 
-        const database = yield* databaseClient
-        const heartPostIds = yield* listViewerFeedHeartPostIds(
-          database,
-          viewer.user.id,
-          data.postIds,
-        )
+        const heartPostIds = yield* listViewerFeedHeartPostIds(viewer.user.id, data.postIds)
 
         return { heartPostIds }
       }),
@@ -271,7 +266,7 @@ export const setHeart = createServerFn({ method: "POST" })
                 ),
             )
           }
-          const heartCount = yield* countPostHearts(context.database, post.id)
+          const heartCount = yield* countPostHearts(post.id)
           return { heartCount }
         }).pipe(Effect.uninterruptible)
       }),
@@ -348,10 +343,7 @@ export const createComment = createServerFn({ method: "POST" })
         )[] = []
         if (parent && parent.authorId !== session.user.id) {
           jobs.push(replyEmailJob(parent.authorId, id))
-          const subscriptions = yield* listActivePushSubscriptionIds(
-            context.database,
-            parent.authorId,
-          )
+          const subscriptions = yield* listActivePushSubscriptionIds(parent.authorId)
           jobs.push(
             ...subscriptions.map(({ subscriptionId }) =>
               replyPushJob({ recipientUserId: parent.authorId, subscriptionId }, id),
@@ -360,10 +352,7 @@ export const createComment = createServerFn({ method: "POST" })
         }
         if (post.authorId !== session.user.id && (!parent || parent.authorId !== post.authorId)) {
           jobs.push(commentEmailJob(post.authorId, id))
-          const subscriptions = yield* listActivePushSubscriptionIds(
-            context.database,
-            post.authorId,
-          )
+          const subscriptions = yield* listActivePushSubscriptionIds(post.authorId)
           jobs.push(
             ...subscriptions.map(({ subscriptionId }) =>
               commentPushJob({ recipientUserId: post.authorId, subscriptionId }, id),

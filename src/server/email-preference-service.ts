@@ -1,17 +1,13 @@
 import { eq } from "drizzle-orm"
 import { Effect, Schema } from "effect"
 
-import type { D1DatabaseClient } from "@/db/d1-database"
-import type { SqliteDatabaseClient } from "@/db/database"
-import { databaseOperation } from "@/db/database-service"
+import { query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import {
-  createUserSettingsRepository,
   type EmailPreferenceChangeSource,
+  userSettingsRepository,
 } from "@/db/user-settings-repository"
 import { verifyUnsubscribeToken } from "@/email/unsubscribe"
-
-type PreferenceDatabase = D1DatabaseClient | SqliteDatabaseClient
 
 class EmailPreferenceQueryError extends Schema.TaggedError<
   EmailPreferenceQueryError,
@@ -25,34 +21,22 @@ function repositoryQueryError(cause: unknown) {
   })
 }
 
-function userExists(database: PreferenceDatabase, userId: string) {
-  if ("batch" in database) {
-    return databaseOperation("email-preferences.user-exists", () =>
-      database
-        .select({ id: schema.user.id })
-        .from(schema.user)
-        .where(eq(schema.user.id, userId))
-        .get(),
-    ).pipe(
-      Effect.mapBoth({
-        onFailure: (error) => repositoryQueryError(error.cause),
-        onSuccess: Boolean,
-      }),
-    )
-  }
-  return Effect.try({
-    try: () =>
-      database
-        .select({ id: schema.user.id })
-        .from(schema.user)
-        .where(eq(schema.user.id, userId))
-        .get(),
-    catch: repositoryQueryError,
-  }).pipe(Effect.map(Boolean))
+function userExists(userId: string) {
+  return query("email-preferences.user-exists", (database) =>
+    database
+      .select({ id: schema.user.id })
+      .from(schema.user)
+      .where(eq(schema.user.id, userId))
+      .get(),
+  ).pipe(
+    Effect.mapBoth({
+      onFailure: (error) => repositoryQueryError(error.cause),
+      onSuccess: Boolean,
+    }),
+  )
 }
 
 export const applyUnsubscribeToken = Effect.fn("EmailPreferences.applyUnsubscribeToken")(function* (
-  database: PreferenceDatabase,
   token: string,
   verificationKeys: readonly [string, ...string[]],
   source: EmailPreferenceChangeSource,
@@ -60,10 +44,14 @@ export const applyUnsubscribeToken = Effect.fn("EmailPreferences.applyUnsubscrib
   const claims = yield* Effect.firstSuccessOf(
     verificationKeys.map((secret) => verifyUnsubscribeToken(token, secret)),
   )
-  const recipientExists = yield* userExists(database, claims.userId)
+  const recipientExists = yield* userExists(claims.userId)
   if (!recipientExists) return claims.preference
 
-  const repository = createUserSettingsRepository(database)
-  yield* repository.setNotificationPreference(claims.userId, claims.preference, false, source)
+  yield* userSettingsRepository.setNotificationPreference(
+    claims.userId,
+    claims.preference,
+    false,
+    source,
+  )
   return claims.preference
 })

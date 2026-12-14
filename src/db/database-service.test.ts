@@ -5,11 +5,10 @@ import { Effect, Exit, Fiber } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
-import { batch, Database, DatabaseError, databaseOperation, query } from "./database-service"
+import { batch, DatabaseError, query } from "./database-service"
 import { createUser } from "./factories"
 import * as schema from "./schema"
-import { d1Binding } from "./test-d1-binding"
-import { createMigratedTestDatabase } from "./test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
 
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
 afterEach(() => {
@@ -23,7 +22,7 @@ function databaseLayer() {
     .insert(schema.user)
     .values(createUser({ id: "user" }))
     .run()
-  return Database.layer(d1Binding(database.$client))
+  return testDatabaseLayer(database)
 }
 
 describe("Database", () => {
@@ -71,7 +70,7 @@ describe("Database", () => {
     Effect.gen(function* () {
       const settled = Promise.withResolvers<undefined>()
       let finished = false
-      const fiber = yield* databaseOperation("slow", () =>
+      const fiber = yield* query("slow", () =>
         settled.promise.then(() => {
           finished = true
           return finished
@@ -84,6 +83,6 @@ describe("Database", () => {
       settled.resolve(undefined)
       yield* Fiber.join(interruption)
       expect(finished).toBe(true)
-    }),
+    }).pipe(Effect.provide(databaseLayer())),
   )
 })

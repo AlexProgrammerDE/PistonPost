@@ -23,6 +23,7 @@ import { type Cause, Effect, Option, Predicate, Schema } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
 import type { SqliteDatabaseClient } from "@/db/database"
+import type { Database } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { isValidUsername, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/domain/validation"
 import type { EmailContent } from "@/email/email"
@@ -38,15 +39,19 @@ export type AuthenticationEmail = {
   readonly idempotencyKey: string
 }
 
-/** A failed callback rejects the Better Auth hook that called it with the same error. */
-type AuthCallback<A = void> = Effect.Effect<A, Cause.YieldableError>
+/**
+ * A failed callback rejects the Better Auth hook that called it with the same error. Callbacks run
+ * on the `Database` session that `runPromise` provides.
+ */
+type AuthCallback<A = void> = Effect.Effect<A, Cause.YieldableError, Database>
 
 export type AuthRuntime = {
   /**
    * Runs one hook program where Better Auth expects a Promise. The caller supplies it, so hooks
    * keep the caller's Effect context and each hook runs its program once.
    */
-  readonly runPromise: <A, E>(program: Effect.Effect<A, E>) => Promise<A>
+  readonly runPromise: <A, E>(program: Effect.Effect<A, E, Database>) => Promise<A>
+  /** Better Auth's own adapter. Hook programs use the `Database` service. */
   readonly database: D1DatabaseClient | SqliteDatabaseClient
   readonly baseURL: string
   /** Dash and Sentinel need the hosted Better Auth service and its API key. */
@@ -291,7 +296,7 @@ export function createAuth(runtime: AuthRuntime) {
                 const requestedUsername = user["username"]
                 const owner =
                   typeof requestedUsername === "string"
-                    ? yield* findUsernameOwner(runtime.database, requestedUsername)
+                    ? yield* findUsernameOwner(requestedUsername)
                     : undefined
                 if (owner !== undefined) return yield* rejectTakenUsername()
                 return undefined
@@ -314,7 +319,7 @@ export function createAuth(runtime: AuthRuntime) {
                     context?.path === "/admin/update-user"
                       ? Reflect.get(new Object(context.body), "userId")
                       : context?.context.session?.user.id
-                  const owner = yield* findUsernameOwner(runtime.database, requestedUsername)
+                  const owner = yield* findUsernameOwner(requestedUsername)
                   if (owner !== undefined && owner !== targetUserId) {
                     return yield* rejectTakenUsername()
                   }
@@ -338,7 +343,7 @@ export function createAuth(runtime: AuthRuntime) {
             const updatedUsername = user["username"]
             if (typeof updatedUsername !== "string") return Promise.resolve()
             return run(
-              syncProfileUsername(runtime.database, {
+              syncProfileUsername({
                 id: user.id,
                 username: updatedUsername,
                 displayUsername:

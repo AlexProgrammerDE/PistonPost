@@ -1,14 +1,11 @@
 import { and, eq, inArray, ne } from "drizzle-orm"
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { DateTime, Effect } from "effect"
 
-import { databaseOperation } from "@/db/database-service"
+import { query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { isValidUsername, MAX_USERNAME_LENGTH } from "@/domain/validation"
 import { randomUuid } from "@/lib/server-uuid"
 import { OperationError } from "@/server/operation"
-
-type ProfileDatabase = BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema>
 
 type NewProfileUser = {
   readonly id: string
@@ -45,12 +42,11 @@ function withRandomSuffix(base: string) {
 
 /** Find a profile other than `exceptUserId` that already owns this username. */
 export const findUsernameOwner = Effect.fn("Profile.findUsernameOwner")(function* (
-  database: ProfileDatabase,
   username: string,
   exceptUserId?: string,
 ) {
   const normalizedUsername = normalizeUsername(username)
-  const row = yield* databaseOperation("auth.username-owner", () =>
+  const row = yield* query("auth.username-owner", (database) =>
     database
       .select({ userId: schema.profiles.userId })
       .from(schema.profiles)
@@ -83,10 +79,9 @@ const INITIALIZE = "auth.initialize-profile"
  * another profile owns gets a random suffix, so every account has a profile.
  */
 export const initializeUserProfile = Effect.fn("Profile.initialize")(function* (
-  database: ProfileDatabase,
   user: NewProfileUser,
 ) {
-  const existing = yield* databaseOperation(INITIALIZE, () =>
+  const existing = yield* query(INITIALIZE, (database) =>
     database
       .select({ userId: schema.profiles.userId })
       .from(schema.profiles)
@@ -98,7 +93,7 @@ export const initializeUserProfile = Effect.fn("Profile.initialize")(function* (
     const base = preferredUsername(user)
     const suffixed = yield* Effect.replicateEffect(withRandomSuffix(base), SUFFIX_CANDIDATES)
     const candidates = [base, ...suffixed]
-    const taken = yield* databaseOperation(INITIALIZE, () =>
+    const taken = yield* query(INITIALIZE, (database) =>
       database
         .select({ normalizedUsername: schema.profiles.normalizedUsername })
         .from(schema.profiles)
@@ -119,7 +114,7 @@ export const initializeUserProfile = Effect.fn("Profile.initialize")(function* (
       })
     }
 
-    yield* databaseOperation(INITIALIZE, () =>
+    yield* query(INITIALIZE, (database) =>
       database
         .insert(schema.profiles)
         .values({ userId: user.id, username, normalizedUsername: normalizeUsername(username) })
@@ -127,7 +122,7 @@ export const initializeUserProfile = Effect.fn("Profile.initialize")(function* (
     )
   }
 
-  yield* databaseOperation(INITIALIZE, () =>
+  yield* query(INITIALIZE, (database) =>
     database
       .insert(schema.userSettings)
       .values({ userId: user.id })
@@ -137,14 +132,11 @@ export const initializeUserProfile = Effect.fn("Profile.initialize")(function* (
 })
 
 /** Keep the profile username in step with a Better Auth username change. */
-export const syncProfileUsername = Effect.fn("Profile.syncUsername")(function* (
-  database: ProfileDatabase,
-  user: {
-    readonly id: string
-    readonly username: string
-    readonly displayUsername?: string | null
-  },
-) {
+export const syncProfileUsername = Effect.fn("Profile.syncUsername")(function* (user: {
+  readonly id: string
+  readonly username: string
+  readonly displayUsername?: string | null
+}) {
   const displayUsername =
     typeof user.displayUsername === "string" &&
     normalizeUsername(user.displayUsername) === normalizeUsername(user.username)
@@ -153,7 +145,7 @@ export const syncProfileUsername = Effect.fn("Profile.syncUsername")(function* (
   const normalizedUsername = normalizeUsername(user.username)
   const updatedAt = yield* DateTime.nowAsDate
 
-  yield* databaseOperation("auth.sync-profile-username", () =>
+  yield* query("auth.sync-profile-username", (database) =>
     database
       .update(schema.profiles)
       .set({ username: displayUsername, normalizedUsername, updatedAt })

@@ -4,7 +4,7 @@ import { Effect } from "effect"
 
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { mediaImageUrl } from "@/lib/media-image"
 import { effectTest } from "@/tests/effect-test"
 
@@ -58,31 +58,27 @@ describe("managed avatar policy", () => {
     Effect.gen(function* () {
       const { database, userId, mediaId } = setupAvatar()
 
-      const ownAvatar = yield* isManagedUserAvatar(
-        database,
-        userId,
-        mediaImageUrl(mediaId, "avatar"),
+      const ownAvatar = yield* isManagedUserAvatar(userId, mediaImageUrl(mediaId, "avatar")).pipe(
+        Effect.provide(testDatabaseLayer(database)),
       )
       expect(ownAvatar).toBeTrue()
-      const tracker = yield* isManagedUserAvatar(
-        database,
-        userId,
-        "https://tracker.example/pixel.png",
+      const tracker = yield* isManagedUserAvatar(userId, "https://tracker.example/pixel.png").pipe(
+        Effect.provide(testDatabaseLayer(database)),
       )
       expect(tracker).toBeFalse()
-      const dataUrl = yield* isManagedUserAvatar(database, userId, "data:image/png;base64,AAAA")
+      const dataUrl = yield* isManagedUserAvatar(userId, "data:image/png;base64,AAAA").pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(dataUrl).toBeFalse()
       const resized = yield* isManagedUserAvatar(
-        database,
         userId,
         `${mediaImageUrl(mediaId, "avatar")}&width=32`,
-      )
+      ).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(resized).toBeFalse()
       const otherUser = yield* isManagedUserAvatar(
-        database,
         "another-user",
         mediaImageUrl(mediaId, "avatar"),
-      )
+      ).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(otherUser).toBeFalse()
     }),
   )
@@ -91,7 +87,9 @@ describe("managed avatar policy", () => {
     Effect.gen(function* () {
       const { database, userId, mediaId } = setupAvatar("pending")
 
-      const managed = yield* isManagedUserAvatar(database, userId, mediaImageUrl(mediaId, "avatar"))
+      const managed = yield* isManagedUserAvatar(userId, mediaImageUrl(mediaId, "avatar")).pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(managed).toBeFalse()
     }),
   )

@@ -1,11 +1,11 @@
 import { afterEach, describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { commentPushJob, replyPushJob, type PushDeliveryJob } from "@/push/jobs"
 import { effectTest } from "@/tests/effect-test"
 
@@ -81,7 +81,7 @@ function setup() {
     Effect.gen(function* () {
       const resolver = yield* PushJobResolver
       return yield* resolver.resolve(job)
-    }).pipe(Effect.provide(pushJobResolverLayer(database)))
+    }).pipe(Effect.provide(pushJobResolverLayer.pipe(Layer.provide(testDatabaseLayer(database)))))
   const ban = (banExpires: Date | null) => {
     database
       .update(schema.user)

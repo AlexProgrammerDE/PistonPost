@@ -28,7 +28,7 @@ import {
   user,
   userFollows,
 } from "./schema"
-import { createMigratedTestDatabase } from "./test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
 
 let close: (() => void) | undefined
 
@@ -86,11 +86,11 @@ describe("following feed read model", () => {
         ])
         .run()
 
-      const heartPostIds = yield* listViewerFeedHeartPostIds(database, "viewer", [
+      const heartPostIds = yield* listViewerFeedHeartPostIds("viewer", [
         "public-post",
         "unlisted-post",
         "draft-post",
-      ])
+      ]).pipe(Effect.provide(testDatabaseLayer(database)))
 
       expect(heartPostIds).toEqual(["public-post"])
     }),
@@ -172,11 +172,11 @@ describe("following feed read model", () => {
         .run()
       database.insert(tagFollows).values({ userId: "viewer", tagId: "art" }).run()
 
-      const page = yield* listPublicPostReads(database, {
+      const page = yield* listPublicPostReads({
         cursor: null,
         followingUserId: "viewer",
         limit: 12,
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
 
       expect(page.posts.map((post) => post.id)).toEqual([
         "followed-and-tagged",
@@ -236,11 +236,11 @@ describe("following feed read model", () => {
         .run()
       database.insert(tagFollows).values({ userId: "viewer", tagId: "art" }).run()
 
-      const page = yield* listPublicPostReads(database, {
+      const page = yield* listPublicPostReads({
         cursor: null,
         followingUserId: "viewer",
         limit: 12,
-      })
+      }).pipe(Effect.provide(testDatabaseLayer(database)))
 
       expect(page.posts.map((post) => post.id)).toEqual(["other-tagged"])
     }),
@@ -308,13 +308,21 @@ describe("following feed read model", () => {
         ])
         .run()
 
-      const emptyTag = yield* getPublicTagRead(database, "empty")
+      const emptyTag = yield* getPublicTagRead("empty").pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(emptyTag).toBeNull()
-      const probationTag = yield* getPublicTagRead(database, "probation")
+      const probationTag = yield* getPublicTagRead("probation").pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(probationTag?.searchIndexable).toBe(false)
-      const trustedTag = yield* getPublicTagRead(database, "trusted")
+      const trustedTag = yield* getPublicTagRead("trusted").pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(trustedTag?.searchIndexable).toBe(true)
-      const sitemapCounts = yield* getPublicSitemapCounts(database)
+      const sitemapCounts = yield* getPublicSitemapCounts().pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(sitemapCounts).toEqual({
         posts: 1,
         profiles: 1,
@@ -381,7 +389,9 @@ describe("public sitemap read model", () => {
         )
         .run()
 
-      const records = yield* listPublicPostSitemapRecords(database, 10, 110)
+      const records = yield* listPublicPostSitemapRecords(10, 110).pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
 
       expect(records).toHaveLength(110)
       expect(records[0]?.id).toBe("sitemap-post-010")
@@ -420,17 +430,23 @@ describe("public sitemap read model", () => {
         )
         .run()
 
-      const firstPage = yield* listPublicPostSitemapRecords(database, 0, 2)
+      const firstPage = yield* listPublicPostSitemapRecords(0, 2).pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       // An edit between the two page fetches must not move a post across pages.
       database
         .update(posts)
         .set({ updatedAt: new Date("2026-02-01T00:00:00.000Z") })
         .where(eq(posts.id, "post-b"))
         .run()
-      const secondPage = yield* listPublicPostSitemapRecords(database, 2, 2)
+      const secondPage = yield* listPublicPostSitemapRecords(2, 2).pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
 
       expect([...firstPage, ...secondPage].map((record) => record.id)).toEqual(postIds)
-      const refreshedFirstPage = yield* listPublicPostSitemapRecords(database, 0, 2)
+      const refreshedFirstPage = yield* listPublicPostSitemapRecords(0, 2).pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(refreshedFirstPage[1]?.updatedAt).toEqual(new Date("2026-02-01T00:00:00.000Z"))
     }),
   )
@@ -496,11 +512,15 @@ describe("public sitemap read model", () => {
         ])
         .run()
 
-      const profileRecords = yield* listPublicProfileSitemapRecords(database, 0, 10)
+      const profileRecords = yield* listPublicProfileSitemapRecords(0, 10).pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(profileRecords).toEqual([
         { username: "author", updatedAt: new Date("2026-01-03T00:00:00.000Z") },
       ])
-      const sitemapCounts = yield* getPublicSitemapCounts(database)
+      const sitemapCounts = yield* getPublicSitemapCounts().pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(sitemapCounts.profiles).toBe(1)
     }),
   )
@@ -549,9 +569,13 @@ describe("public sitemap read model", () => {
         ])
         .run()
 
-      const tagRecords = yield* listPublicTagSitemapRecords(database, 0, 10)
+      const tagRecords = yield* listPublicTagSitemapRecords(0, 10).pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(tagRecords).toEqual([{ tag: "art", updatedAt: new Date("2026-01-03T00:00:00.000Z") }])
-      const sitemapCounts = yield* getPublicSitemapCounts(database)
+      const sitemapCounts = yield* getPublicSitemapCounts().pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(sitemapCounts.tags).toBe(1)
     }),
   )

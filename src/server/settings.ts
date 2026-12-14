@@ -4,7 +4,7 @@ import { DateTime, Schema, Effect } from "effect"
 
 import { batch, query } from "@/db/database-service"
 import * as schema from "@/db/schema"
-import { createUserSettingsRepository } from "@/db/user-settings-repository"
+import { userSettingsRepository } from "@/db/user-settings-repository"
 import {
   notificationPreferenceSchema,
   profileWebsiteSchema,
@@ -166,11 +166,10 @@ export const updateNotificationPreference = createServerFn({ method: "POST" })
   .handler(
     effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         yield* limitSettingsChange(context.env, "updateNotificationPreference", session.user.id)
-        const repository = createUserSettingsRepository(database)
         return yield* Effect.gen(function* () {
-          yield* repository.setNotificationPreference(
+          yield* userSettingsRepository.setNotificationPreference(
             session.user.id,
             data.preference,
             data.enabled,

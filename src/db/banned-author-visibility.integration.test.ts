@@ -31,7 +31,7 @@ import {
   user,
   userFollows,
 } from "./schema"
-import { createMigratedTestDatabase } from "./test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
 
 let close: (() => void) | undefined
 
@@ -168,22 +168,32 @@ function publicView(database: TestDatabase) {
       atom,
     ] = yield* Effect.all(
       [
-        listPublicPostReads(database, { cursor: null, limit: 12 }),
+        listPublicPostReads({ cursor: null, limit: 12 }).pipe(
+          Effect.provide(testDatabaseLayer(database)),
+        ),
 
-        listPublicPostReads(database, { cursor: null, limit: 12, followingUserId: "viewer" }),
-        listPublicPostReads(database, { cursor: null, limit: 12, tag: "solo" }),
-        listPublicPostReads(database, { cursor: null, limit: 12, username: "banned" }),
-        getPublishedPostRead(database, "banned-post"),
-        getPublishedPostRead(database, "author-post"),
-        getPublishedPostTrackingContext(database, "banned-post"),
-        getPublicProfileRead(database, "banned"),
-        getPublicTagRead(database, "art"),
-        getPublicTagRead(database, "solo"),
-        getPublicSitemapCounts(database),
-        listPublicPostSitemapRecords(database, 0, 50),
-        listPublicProfileSitemapRecords(database, 0, 50),
-        listPublicTagSitemapRecords(database, 0, 50),
-        listPublicAtomFeedRecords(database),
+        listPublicPostReads({ cursor: null, limit: 12, followingUserId: "viewer" }).pipe(
+          Effect.provide(testDatabaseLayer(database)),
+        ),
+        listPublicPostReads({ cursor: null, limit: 12, tag: "solo" }).pipe(
+          Effect.provide(testDatabaseLayer(database)),
+        ),
+        listPublicPostReads({ cursor: null, limit: 12, username: "banned" }).pipe(
+          Effect.provide(testDatabaseLayer(database)),
+        ),
+        getPublishedPostRead("banned-post").pipe(Effect.provide(testDatabaseLayer(database))),
+        getPublishedPostRead("author-post").pipe(Effect.provide(testDatabaseLayer(database))),
+        getPublishedPostTrackingContext("banned-post").pipe(
+          Effect.provide(testDatabaseLayer(database)),
+        ),
+        getPublicProfileRead("banned").pipe(Effect.provide(testDatabaseLayer(database))),
+        getPublicTagRead("art").pipe(Effect.provide(testDatabaseLayer(database))),
+        getPublicTagRead("solo").pipe(Effect.provide(testDatabaseLayer(database))),
+        getPublicSitemapCounts().pipe(Effect.provide(testDatabaseLayer(database))),
+        listPublicPostSitemapRecords(0, 50).pipe(Effect.provide(testDatabaseLayer(database))),
+        listPublicProfileSitemapRecords(0, 50).pipe(Effect.provide(testDatabaseLayer(database))),
+        listPublicTagSitemapRecords(0, 50).pipe(Effect.provide(testDatabaseLayer(database))),
+        listPublicAtomFeedRecords().pipe(Effect.provide(testDatabaseLayer(database))),
       ],
       { concurrency: "unbounded" },
     )

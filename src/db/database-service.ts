@@ -8,16 +8,19 @@ export { DatabaseError } from "@/server/operation"
 
 /**
  * Runs one database driver call. An executing D1 call cannot be cancelled, so the call settles
- * before its owner can finish. Read models that also run on SQLite in tests use this directly.
+ * before its owner can finish.
  */
-export function databaseOperation<A>(operation: string, task: () => A | PromiseLike<A>) {
+function databaseOperation<A>(operation: string, task: () => A | PromiseLike<A>) {
   return Effect.tryPromise({
     try: () => Promise.resolve(task()),
     catch: (cause) => DatabaseError.make({ operation, cause }),
   }).pipe(Effect.uninterruptible)
 }
 
-/** The request's D1 session, wrapped by Drizzle. One layer build creates one session. */
+/**
+ * The request's D1 session, wrapped by Drizzle. One layer build creates one session. Tests build
+ * the layer over bun:sqlite with `testDatabaseLayer`.
+ */
 export class Database extends Context.Service<Database, { readonly client: D1DatabaseClient }>()(
   "pistonpost/db/database-service/Database",
 ) {
@@ -41,7 +44,7 @@ export function withDatabase(
   )
 }
 
-/** The Drizzle client of the current session, for read models that take it as an argument. */
+/** The Drizzle client of the current session. */
 export const databaseClient = Database.pipe(Effect.map(({ client }) => client))
 
 /** Runs one query on the current session and names it for failures. */

@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Effect, Result, Schema } from "effect"
 
-import { databaseClient } from "@/db/database-service"
 import type { AppRequestContext } from "@/server"
 import { cacheTagHeader } from "@/server/cache-tags"
 import { logError } from "@/server/error-log"
@@ -50,10 +49,9 @@ const videoDownload = Effect.fn("Route.videoDownload")(function* ({
     if (Result.isFailure(refreshed)) return unavailableDownload()
     metadata = refreshed.success
     downloadUrl = readyVideoDownloadUrl(metadata)
-    const database = yield* databaseClient
     yield* waitUntilEffect(
       context.executionContext,
-      storeRefreshedVideoDownload(database, mediaId.success, metadata).pipe(
+      storeRefreshedVideoDownload(mediaId.success, metadata).pipe(
         Effect.catchCause(() => logError("video-download.store", { mediaId: mediaId.success })),
       ),
     )

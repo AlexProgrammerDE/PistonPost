@@ -734,10 +734,7 @@ export const moderateEntity = createServerFn({ method: "POST" })
             jobs.push(videoAccessJob(target.postId, moderationEventId))
           if (target.authorId !== session.user.id) {
             jobs.push(moderationEmailJob(target.authorId, moderationEventId))
-            const subscriptions = yield* listActivePushSubscriptionIds(
-              context.database,
-              target.authorId,
-            )
+            const subscriptions = yield* listActivePushSubscriptionIds(target.authorId)
             jobs.push(
               ...subscriptions.map(({ subscriptionId }) =>
                 moderationPushJob(

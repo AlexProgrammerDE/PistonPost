@@ -14,7 +14,7 @@ import {
   listPublicPostReads,
 } from "./public-read-model"
 import { comments, posts, profiles, reactions, user, userFollows } from "./schema"
-import { createMigratedTestDatabase } from "./test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
 
 let close: (() => void) | undefined
 
@@ -108,17 +108,19 @@ function counts(database: TestDatabase) {
   return Effect.gen(function* () {
     const [feed, detail, unlisted, publicHearts, profile] = yield* Effect.all(
       [
-        listPublicPostReads(database, { cursor: null, limit: 12 }),
-        getPublishedPostRead(database, "public-post"),
+        listPublicPostReads({ cursor: null, limit: 12 }).pipe(
+          Effect.provide(testDatabaseLayer(database)),
+        ),
+        getPublishedPostRead("public-post").pipe(Effect.provide(testDatabaseLayer(database))),
 
-        listOwnedUnlistedPostReads(database, {
+        listOwnedUnlistedPostReads({
           ownerId: "author",
           username: "author",
           cursor: null,
           limit: 12,
-        }),
-        countPostHearts(database, "public-post"),
-        getPublicProfileRead(database, "author"),
+        }).pipe(Effect.provide(testDatabaseLayer(database))),
+        countPostHearts("public-post").pipe(Effect.provide(testDatabaseLayer(database))),
+        getPublicProfileRead("author").pipe(Effect.provide(testDatabaseLayer(database))),
       ],
       { concurrency: "unbounded" },
     )

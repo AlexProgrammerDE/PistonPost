@@ -7,7 +7,7 @@ import { effectTest } from "@/tests/effect-test"
 import { listPublicAtomFeedRecords } from "./atom-feed-read-model"
 import { createPost, createUser } from "./factories"
 import { posts, profiles, user } from "./schema"
-import { createMigratedTestDatabase } from "./test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
 
 let close: (() => void) | undefined
 
@@ -84,7 +84,9 @@ describe("Atom feed read model", () => {
         ])
         .run()
 
-      const records = yield* listPublicAtomFeedRecords(database)
+      const records = yield* listPublicAtomFeedRecords().pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
 
       expect(records.map((record) => record.id)).toEqual(["admin-post", "trusted-post"])
       expect(records.map((record) => record.author.normalizedUsername)).toEqual([

@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequestHeaders } from "@tanstack/react-start/server"
 import { Schema, Effect } from "effect"
 
-import { createFollowRepository } from "@/db/follow-repository"
+import { followRepository } from "@/db/follow-repository"
 import { listPublicPostReads } from "@/db/public-read-model"
 import { decodePublicPostCursor, encodePublicPostCursor } from "@/domain/cursor"
 import { canFollowUser } from "@/domain/policy"
@@ -63,9 +63,9 @@ export const getFollowingFeed = createServerFn({ method: "GET" })
   .handler(
     effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const cursor = data.cursor ? yield* decodePublicPostCursor(data.cursor) : null
-        const page = yield* listPublicPostReads(database, {
+        const page = yield* listPublicPostReads({
           cursor,
           limit: data.limit,
           followingUserId: session.user.id,
@@ -85,18 +85,20 @@ export const getFollowState = createServerFn({ method: "GET" })
   .handler(
     effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
-        const repository = createFollowRepository(database)
+        const { session } = context
 
         if (data.kind === "user") {
-          const state = yield* repository.findUserFollow(session.user.id, normalize(data.username))
+          const state = yield* followRepository.findUserFollow(
+            session.user.id,
+            normalize(data.username),
+          )
           return {
             canFollow: state ? canFollowUser(session.user.id, state.targetId) : false,
             following: state?.following ?? false,
           }
         }
 
-        const state = yield* repository.findTagFollow(session.user.id, normalize(data.tag))
+        const state = yield* followRepository.findTagFollow(session.user.id, normalize(data.tag))
         return { canFollow: state !== null, following: state?.following ?? false }
       }),
     ),
@@ -108,7 +110,7 @@ export const setFollow = createServerFn({ method: "POST" })
   .handler(
     effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         const rateLimit = yield* bindingOperation("setFollow.rateLimit", () =>
           context.env.USER_RATE_LIMITER.limit({ key: session.user.id }),
         )
@@ -116,11 +118,10 @@ export const setFollow = createServerFn({ method: "POST" })
           return yield* rateLimitedFailure(
             "You're following too fast. Wait a minute and try again.",
           )
-        const repository = createFollowRepository(database)
 
         return yield* Effect.gen(function* () {
           if (data.kind === "user") {
-            const state = yield* repository.findUserFollow(
+            const state = yield* followRepository.findUserFollow(
               session.user.id,
               normalize(data.username),
             )
@@ -128,11 +129,14 @@ export const setFollow = createServerFn({ method: "POST" })
             if (!canFollowUser(session.user.id, state.targetId)) {
               return yield* forbiddenFailure("You cannot follow yourself.")
             }
-            yield* repository.setUserFollow(session.user.id, state.targetId, data.following)
+            yield* followRepository.setUserFollow(session.user.id, state.targetId, data.following)
           } else {
-            const state = yield* repository.findTagFollow(session.user.id, normalize(data.tag))
+            const state = yield* followRepository.findTagFollow(
+              session.user.id,
+              normalize(data.tag),
+            )
             if (!state) return yield* notFoundFailure("The tag was not found.")
-            yield* repository.setTagFollow(session.user.id, state.targetId, data.following)
+            yield* followRepository.setTagFollow(session.user.id, state.targetId, data.following)
           }
 
           return { canFollow: true, following: data.following }

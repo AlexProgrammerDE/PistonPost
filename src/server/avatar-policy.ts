@@ -1,21 +1,18 @@
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm"
 import { Effect } from "effect"
 
-import type { D1DatabaseClient } from "@/db/d1-database"
-import type { SqliteDatabaseClient } from "@/db/database"
-import { databaseOperation } from "@/db/database-service"
+import { query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { parseManagedAvatarMediaId } from "@/lib/media-image"
 
 export const isManagedUserAvatar = Effect.fn("AvatarPolicy.isManagedUserAvatar")(function* (
-  database: D1DatabaseClient | SqliteDatabaseClient,
   userId: string,
   image: string,
 ) {
   const mediaId = parseManagedAvatarMediaId(image)
   if (!mediaId) return false
 
-  const avatar = yield* databaseOperation("auth.managed-avatar", () =>
+  const avatar = yield* query("auth.managed-avatar", (database) =>
     database.query.mediaAssets.findFirst({
       columns: { id: true },
       where: and(

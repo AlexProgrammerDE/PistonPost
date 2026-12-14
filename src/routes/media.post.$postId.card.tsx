@@ -6,7 +6,6 @@ import { Base64 } from "effect/encoding"
 import { ImageResponse } from "takumi-js/response"
 
 import { TextPostSocialCard } from "@/components/TextPostSocialCard"
-import { databaseClient } from "@/db/database-service"
 import { getPublishedPostRead } from "@/db/public-read-model"
 import { postMarkdownToPlainText } from "@/lib/markdown"
 import { textPostCardUrl } from "@/lib/post-seo"
@@ -57,8 +56,7 @@ const textPostCard = Effect.fn("Route.textPostCard")(function* ({
   )(params.postId)
   if (!Result.isSuccess(postId)) return new Response("Not found", { status: 404 })
 
-  const database = yield* databaseClient
-  const post = yield* getPublishedPostRead(database, postId.success)
+  const post = yield* getPublishedPostRead(postId.success)
   if (post?.type !== "text") return new Response("Not found", { status: 404 })
 
   // Only the current versioned URL may render. Other query strings would each fill

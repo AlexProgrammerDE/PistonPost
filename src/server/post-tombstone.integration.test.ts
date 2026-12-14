@@ -6,7 +6,7 @@ import { Effect, Record as EffectRecord } from "effect"
 import { createPost, createUser } from "@/db/factories"
 import { getPublishedPostRead } from "@/db/public-read-model"
 import { auditEvents, posts, profiles, user } from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { effectTest, runEffectTest } from "@/tests/effect-test"
 
 import { findModeratedPostTombstone } from "./post-tombstone"
@@ -124,10 +124,14 @@ function postPageResults(database: TestDatabase, postId: string) {
     for (const name of EffectRecord.keys(viewers)) {
       const viewer = viewers[name]
       // The post page loads the shared post first and asks for a tombstone only when it is missing.
-      const post = yield* getPublishedPostRead(database, postId)
+      const post = yield* getPublishedPostRead(postId).pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       const tombstone = post
         ? null
-        : yield* findModeratedPostTombstone(database, requestActor(viewer, now), postId, now)
+        : yield* findModeratedPostTombstone(requestActor(viewer, now), postId, now).pipe(
+            Effect.provide(testDatabaseLayer(database)),
+          )
       results[name] = post ? "post" : tombstone ? "tombstone" : "not-found"
     }
     return results
@@ -168,17 +172,15 @@ describe("post page visibility", () => {
     Effect.gen(function* () {
       const database = seedDatabase()
       const owner = yield* findModeratedPostTombstone(
-        database,
         requestActor(viewers.owner, now),
         "moderated",
         now,
-      )
+      ).pipe(Effect.provide(testDatabaseLayer(database)))
       const admin = yield* findModeratedPostTombstone(
-        database,
         requestActor(viewers.admin, now),
         "moderated",
         now,
-      )
+      ).pipe(Effect.provide(testDatabaseLayer(database)))
       const expected = {
         kind: "moderated" as const,
         id: "moderated",
@@ -199,11 +201,10 @@ describe("post page visibility", () => {
       const database = seedDatabase()
       database.delete(auditEvents).where(eq(auditEvents.entityId, "moderated")).run()
       const tombstone = yield* findModeratedPostTombstone(
-        database,
         requestActor(viewers.owner, now),
         "moderated",
         now,
-      )
+      ).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(tombstone?.hiddenAt).toBeNull()
     }),
   )
@@ -217,20 +218,18 @@ describe("post page visibility", () => {
         { ...viewers.owner, banned: true, banExpires: null },
       ]) {
         const tombstone = yield* findModeratedPostTombstone(
-          database,
           requestActor(viewer, now),
           "moderated",
           now,
-        )
+        ).pipe(Effect.provide(testDatabaseLayer(database)))
         expect(tombstone).toBeNull()
       }
       const expiredBan = { ...viewers.admin, banned: true, banExpires: publishedAt }
       const tombstone = yield* findModeratedPostTombstone(
-        database,
         requestActor(expiredBan, now),
         "moderated",
         now,
-      )
+      ).pipe(Effect.provide(testDatabaseLayer(database)))
       expect(tombstone).not.toBeNull()
     }),
   )

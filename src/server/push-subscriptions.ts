@@ -2,8 +2,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { and, eq } from "drizzle-orm"
 import { DateTime, Clock, Schema, Effect } from "effect"
 
-import type { D1DatabaseClient } from "@/db/d1-database"
-import { query, databaseOperation } from "@/db/database-service"
+import { query } from "@/db/database-service"
 import { listActivePushSubscriptionIds } from "@/db/push-subscription-queries"
 import * as schema from "@/db/schema"
 import { serverFunctionValidator } from "@/lib/server-function-error"
@@ -40,15 +39,11 @@ function limitPushChanges(limiter: RateLimit, userId: string) {
   )
 }
 
-const activeSubscriptionCount = Effect.fn("activeSubscriptionCount")(function* (
-  database: D1DatabaseClient,
-  userId: string,
-) {
-  return (yield* listActivePushSubscriptionIds(database, userId)).length
+const activeSubscriptionCount = Effect.fn("activeSubscriptionCount")(function* (userId: string) {
+  return (yield* listActivePushSubscriptionIds(userId)).length
 })
 
 const saveSubscription = Effect.fn("saveSubscription")(function* (
-  database: D1DatabaseClient,
   userId: string,
   sessionId: string,
   input: PushSubscriptionInput,
@@ -57,7 +52,7 @@ const saveSubscription = Effect.fn("saveSubscription")(function* (
     return yield* invalidInputFailure("This push subscription has already expired.")
   }
   const endpointHash = yield* hashPushEndpoint(input.endpoint)
-  const existing = yield* databaseOperation("saveSubscription.existing", () =>
+  const existing = yield* query("saveSubscription.existing", (database) =>
     database
       .select({ id: schema.pushSubscriptions.id, userId: schema.pushSubscriptions.userId })
       .from(schema.pushSubscriptions)
@@ -66,7 +61,7 @@ const saveSubscription = Effect.fn("saveSubscription")(function* (
   )
   if (
     (!existing || existing.userId !== userId) &&
-    (yield* activeSubscriptionCount(database, userId)) >= maxSubscriptionsPerUser
+    (yield* activeSubscriptionCount(userId)) >= maxSubscriptionsPerUser
   ) {
     return yield* conflictFailure("Remove another push-enabled device before adding this one.")
   }
@@ -77,7 +72,7 @@ const saveSubscription = Effect.fn("saveSubscription")(function* (
     input.expirationTime === null
       ? null
       : DateTime.toDateUtc(DateTime.makeUnsafe(input.expirationTime))
-  yield* databaseOperation("saveSubscription.operation", () =>
+  yield* query("saveSubscription.operation", (database) =>
     database
       .insert(schema.pushSubscriptions)
       .values({
@@ -115,9 +110,9 @@ export const upsertPushSubscription = createServerFn({ method: "POST" })
   .handler(
     effectHandler(({ context, data }) =>
       Effect.gen(function* () {
-        const { database, session } = context
+        const { session } = context
         yield* limitPushChanges(context.env.USER_RATE_LIMITER, session.user.id)
-        return yield* saveSubscription(database, session.user.id, session.session.id, data).pipe(
+        return yield* saveSubscription(session.user.id, session.session.id, data).pipe(
           Effect.uninterruptible,
         )
       }),

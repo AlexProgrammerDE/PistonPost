@@ -7,7 +7,7 @@ import { effectTest } from "@/tests/effect-test"
 import { createPost, createUser } from "./factories"
 import { incrementPostViewCount } from "./post-view-repository"
 import { posts, postViewCounts, user } from "./schema"
-import { createMigratedTestDatabase } from "./test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
 
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
 
@@ -28,7 +28,9 @@ describe("post view repository", () => {
         .run()
 
       yield* Effect.all(
-        Array.from({ length: 10 }, () => incrementPostViewCount(database, "viewed-post")),
+        Array.from({ length: 10 }, () =>
+          incrementPostViewCount("viewed-post").pipe(Effect.provide(testDatabaseLayer(database))),
+        ),
         { concurrency: "unbounded" },
       )
       expect(database.select().from(postViewCounts).get()).toEqual({

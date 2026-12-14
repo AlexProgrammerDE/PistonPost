@@ -1,10 +1,8 @@
 import { and, eq, gt } from "drizzle-orm"
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { DateTime, Context, Effect, Layer } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
-import type { SqliteDatabaseClient } from "@/db/database"
-import { type DatabaseError, databaseOperation } from "@/db/database-service"
+import { Database, type DatabaseError, query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import {
   productEmailBatchJob,
@@ -49,94 +47,82 @@ export class ProductBatchDispatch extends Context.Service<
   }
 >()("pistonpost/server/product-batch/ProductBatchDispatch") {}
 
-export function productBatchStoreLayer(database: D1DatabaseClient | SqliteDatabaseClient) {
-  const db: BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema> = database
-  return Layer.succeed(ProductBatchStore, {
-    campaign: (id) =>
-      databaseOperation("product-batch.campaign", () =>
-        db
-          .select({ status: schema.emailCampaigns.status })
-          .from(schema.emailCampaigns)
-          .where(eq(schema.emailCampaigns.id, id))
-          .get(),
-      ),
-    recipients: (cursor) =>
-      databaseOperation("product-batch.recipients", () =>
-        db
-          .select({ id: schema.user.id })
-          .from(schema.user)
-          .innerJoin(schema.userSettings, eq(schema.userSettings.userId, schema.user.id))
-          .where(
-            and(
-              eq(schema.userSettings.productNotifications, true),
-              cursor ? gt(schema.user.id, cursor) : undefined,
-            ),
-          )
-          .orderBy(schema.user.id)
-          .limit(100),
-      ),
-    stage: (jobs) => {
-      const [first, ...remaining] = jobs
-      if (!first) return Effect.void
-      if ("batch" in database) {
-        const statements = (job: ProductEmailJob) =>
-          [
-            database
-              .insert(schema.outbox)
-              .values({ id: job.idempotencyKey, kind: job.type, payload: job })
-              .onConflictDoNothing(),
-            database
-              .insert(schema.emailCampaignDeliveries)
-              .values({
-                id: job.idempotencyKey,
-                campaignId: job.campaignId,
-                recipientUserId: job.recipientUserId,
-              })
-              .onConflictDoNothing(),
-          ] as const
-        return databaseOperation("product-batch.stage-recipients", () =>
-          database.batch([...statements(first), ...remaining.flatMap((job) => statements(job))]),
-        ).pipe(Effect.asVoid)
-      }
-      return databaseOperation("product-batch.stage-recipients", () => {
-        database.transaction((transaction) => {
-          for (const job of jobs) {
-            transaction
-              .insert(schema.outbox)
-              .values({ id: job.idempotencyKey, kind: job.type, payload: job })
-              .onConflictDoNothing()
-              .run()
-            transaction
-              .insert(schema.emailCampaignDeliveries)
-              .values({
-                id: job.idempotencyKey,
-                campaignId: job.campaignId,
-                recipientUserId: job.recipientUserId,
-              })
-              .onConflictDoNothing()
-              .run()
-          }
-        })
-      })
-    },
-    continue: (job) =>
-      databaseOperation("product-batch.continuation", () =>
-        db
-          .insert(schema.outbox)
-          .values({ id: job.idempotencyKey, kind: job.type, payload: job })
-          .onConflictDoNothing(),
-      ).pipe(Effect.asVoid),
-    finish: Effect.fn("ProductBatch.finish")(function* (campaignId: string) {
-      const now = yield* DateTime.nowAsDate
-      yield* databaseOperation("product-batch.finish-campaign", () =>
-        db
-          .update(schema.emailCampaigns)
-          .set({ status: "sent", sentAt: now, updatedAt: now })
-          .where(eq(schema.emailCampaigns.id, campaignId)),
-      )
-    }),
-  })
-}
+/** The store runs on the `Database` session that is current when the layer is built. */
+export const productBatchStoreLayer = Layer.effect(
+  ProductBatchStore,
+  Effect.gen(function* () {
+    const session = yield* Database
+    const run = <A>(operation: string, statement: (database: D1DatabaseClient) => PromiseLike<A>) =>
+      query(operation, statement).pipe(Effect.provideService(Database, session))
+    return {
+      campaign: (id) =>
+        run("product-batch.campaign", (database) =>
+          database
+            .select({ status: schema.emailCampaigns.status })
+            .from(schema.emailCampaigns)
+            .where(eq(schema.emailCampaigns.id, id))
+            .get(),
+        ),
+      recipients: (cursor) =>
+        run("product-batch.recipients", (database) =>
+          database
+            .select({ id: schema.user.id })
+            .from(schema.user)
+            .innerJoin(schema.userSettings, eq(schema.userSettings.userId, schema.user.id))
+            .where(
+              and(
+                eq(schema.userSettings.productNotifications, true),
+                cursor ? gt(schema.user.id, cursor) : undefined,
+              ),
+            )
+            .orderBy(schema.user.id)
+            .limit(100),
+        ),
+      stage: (jobs) => {
+        const [first, ...remaining] = jobs
+        if (!first) return Effect.void
+        // Each recipient's outbox row and delivery row commit with the rest of the batch.
+        return run("product-batch.stage-recipients", (database) => {
+          const statements = (job: ProductEmailJob) =>
+            [
+              database
+                .insert(schema.outbox)
+                .values({ id: job.idempotencyKey, kind: job.type, payload: job })
+                .onConflictDoNothing(),
+              database
+                .insert(schema.emailCampaignDeliveries)
+                .values({
+                  id: job.idempotencyKey,
+                  campaignId: job.campaignId,
+                  recipientUserId: job.recipientUserId,
+                })
+                .onConflictDoNothing(),
+            ] as const
+          return database.batch([
+            ...statements(first),
+            ...remaining.flatMap((job) => statements(job)),
+          ])
+        }).pipe(Effect.asVoid)
+      },
+      continue: (job) =>
+        run("product-batch.continuation", (database) =>
+          database
+            .insert(schema.outbox)
+            .values({ id: job.idempotencyKey, kind: job.type, payload: job })
+            .onConflictDoNothing(),
+        ).pipe(Effect.asVoid),
+      finish: Effect.fn("ProductBatch.finish")(function* (campaignId: string) {
+        const now = yield* DateTime.nowAsDate
+        yield* run("product-batch.finish-campaign", (database) =>
+          database
+            .update(schema.emailCampaigns)
+            .set({ status: "sent", sentAt: now, updatedAt: now })
+            .where(eq(schema.emailCampaigns.id, campaignId)),
+        )
+      }),
+    }
+  }),
+)
 
 export function productBatchDispatchLayer(send: (jobs: ProductJob[]) => Promise<unknown>) {
   return Layer.succeed(ProductBatchDispatch, {

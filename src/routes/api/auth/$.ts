@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
 
-import { databaseClient, query, databaseOperation } from "@/db/database-service"
+import { batch, query } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { randomUuid } from "@/lib/server-uuid"
 import type { AppRequestContext } from "@/server"
@@ -133,14 +133,11 @@ const recordAdminAuditEffect = Effect.fn("Auth.recordAdminAudit")(function* (
   context: AppRequestContext,
   audit: AdminAudit,
 ) {
-  const database = yield* databaseClient
   const auditEventId = yield* randomUuid
   const changesVisibility = contentVisibilityActions.has(audit.action)
   // Stream videos are reachable by their public UID, so a ban must also switch them to signed
   // URLs. Each job re-reads the ban state when it runs, so ban and unban jobs converge.
-  const videoPostIds = changesVisibility
-    ? yield* authorVideoPostIds(database, audit.targetUserId)
-    : []
+  const videoPostIds = changesVisibility ? yield* authorVideoPostIds(audit.targetUserId) : []
   const jobs = changesVisibility
     ? [
         yield* cacheInvalidationTagsJob(
@@ -152,24 +149,22 @@ const recordAdminAuditEffect = Effect.fn("Auth.recordAdminAudit")(function* (
       ]
     : []
   yield* Effect.gen(function* () {
-    yield* databaseOperation("auth.admin-audit", () =>
-      database.batch([
-        database.insert(schema.auditEvents).values({
-          id: auditEventId,
-          actorId: audit.actorId,
-          action: audit.action,
-          entityType: "user",
-          entityId: audit.targetUserId,
-          metadata: audit.metadata,
-        }),
-        ...jobs.map((job) =>
-          database
-            .insert(schema.outbox)
-            .values({ id: job.idempotencyKey, kind: job.type, payload: job })
-            .onConflictDoNothing(),
-        ),
-      ]),
-    )
+    yield* batch("auth.admin-audit", (database) => [
+      database.insert(schema.auditEvents).values({
+        id: auditEventId,
+        actorId: audit.actorId,
+        action: audit.action,
+        entityType: "user",
+        entityId: audit.targetUserId,
+        metadata: audit.metadata,
+      }),
+      ...jobs.map((job) =>
+        database
+          .insert(schema.outbox)
+          .values({ id: job.idempotencyKey, kind: job.type, payload: job })
+          .onConflictDoNothing(),
+      ),
+    ])
     // Queues accept at most 100 messages per sendBatch call.
     for (let start = 0; start < jobs.length; start += 100) {
       const chunk = jobs.slice(start, start + 100)
@@ -211,10 +206,7 @@ const handleAuth = Effect.fn("Route.handleAuth")(function* ({
       const response = yield* bindingOperation("auth.handler", () => auth.handler(request))
 
       if (action && session?.user.id && response.ok) {
-        yield* waitUntilEffect(
-          context.executionContext,
-          recordAuthAudit(context, action, session.user.id),
-        )
+        yield* waitUntilEffect(context.executionContext, recordAuthAudit(action, session.user.id))
       }
 
       if (adminAudit && response.ok) {

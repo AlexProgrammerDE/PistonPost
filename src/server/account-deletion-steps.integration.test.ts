@@ -5,7 +5,7 @@ import { Effect, Layer } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
 
 import {
@@ -44,10 +44,10 @@ function setup() {
     })
     .run()
   const queued: InternalJob[] = []
-  const store = accountDeletionStoreLayer(db, (job) => {
+  const store = accountDeletionStoreLayer((job) => {
     queued.push(job)
     return Promise.resolve()
-  })
+  }).pipe(Layer.provide(testDatabaseLayer(db)))
   const input = { userId: "test-user", mediaIds: ["asset"] }
   return { db, store, queued, input }
 }

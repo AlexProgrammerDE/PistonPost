@@ -5,7 +5,7 @@ import { Effect, Exit } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
 
 import { mediaCleanupJob } from "./jobs"
@@ -290,7 +290,9 @@ describe("Stream reconciliation", () => {
         return streamVideo()
       })
 
-      const exit = yield* Effect.exit(reconcileStreamAssets(db, lookup))
+      const exit = yield* Effect.exit(
+        reconcileStreamAssets(lookup).pipe(Effect.provide(testDatabaseLayer(db))),
+      )
 
       expect(Exit.isSuccess(exit)).toBe(true)
       expect(videos.map(({ id }) => status(id))).toEqual([
@@ -321,7 +323,9 @@ describe("Stream reconciliation", () => {
         return streamVideo()
       })
 
-      const exit = yield* Effect.exit(reconcileStreamAssets(db, lookup))
+      const exit = yield* Effect.exit(
+        reconcileStreamAssets(lookup).pipe(Effect.provide(testDatabaseLayer(db))),
+      )
 
       // The task still reports the failure so the scheduled run surfaces it.
       expect(Exit.isFailure(exit)).toBe(true)
@@ -349,9 +353,9 @@ describe("Stream reconciliation", () => {
           )
         })
 
-        yield* reconcileStreamAssets(db, lookup)
+        yield* reconcileStreamAssets(lookup).pipe(Effect.provide(testDatabaseLayer(db)))
         const firstRun = checked.splice(0)
-        yield* reconcileStreamAssets(db, lookup)
+        yield* reconcileStreamAssets(lookup).pipe(Effect.provide(testDatabaseLayer(db)))
 
         expect(firstRun).toHaveLength(25)
         const skipped = videos
@@ -377,7 +381,7 @@ describe("Stream reconciliation", () => {
         )
       })
 
-      yield* reconcileStreamAssets(db, lookup)
+      yield* reconcileStreamAssets(lookup).pipe(Effect.provide(testDatabaseLayer(db)))
 
       expect(status(video.id)).toBe("deleted")
     }),
@@ -405,7 +409,9 @@ describe("video download reconciliation", () => {
         },
       })
 
-      const exit = yield* Effect.exit(reconcileVideoDownloadAssets(db, lookup))
+      const exit = yield* Effect.exit(
+        reconcileVideoDownloadAssets(lookup).pipe(Effect.provide(testDatabaseLayer(db))),
+      )
 
       // The failing video still fails the run so the cron reports it.
       expect(Exit.isFailure(exit)).toBe(true)

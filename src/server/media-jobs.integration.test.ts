@@ -5,7 +5,7 @@ import { Clock, Effect } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
 
 import { cacheInvalidationJob, mediaCleanupJob } from "./jobs"
@@ -15,7 +15,7 @@ import {
   settleMediaCleanupInUse,
   syncPostVideoAccess,
 } from "./media-jobs"
-import { createOutboxRepository } from "./outbox-repository"
+import { makeOutboxRepository } from "./outbox-repository"
 import { postDeleteStatements } from "./post-lifecycle-statements"
 
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
@@ -55,10 +55,13 @@ function setup(status: "published" | "moderated" | "deleted" | "draft") {
 
 function sync(db: ReturnType<typeof setup>["db"]) {
   const updates: [string, boolean][] = []
-  return syncPostVideoAccess(db, "post", (uid, required) => {
+  return syncPostVideoAccess("post", (uid, required) => {
     updates.push([uid, required])
     return Promise.resolve()
-  }).pipe(Effect.map((reason) => ({ reason, updates })))
+  }).pipe(
+    Effect.provide(testDatabaseLayer(db)),
+    Effect.map((reason) => ({ reason, updates })),
+  )
 }
 
 describe("post video access", () => {
@@ -83,7 +86,9 @@ describe("post video access", () => {
   effectTest("requires signed URLs while the author is banned and lifts them after the ban", () =>
     Effect.gen(function* () {
       const { db } = setup("published")
-      const postIds = yield* authorVideoPostIds(db, "test-user")
+      const postIds = yield* authorVideoPostIds("test-user").pipe(
+        Effect.provide(testDatabaseLayer(db)),
+      )
       expect(postIds).toEqual(["post"])
       db.update(schema.user).set({ banned: true }).where(eq(schema.user.id, "test-user")).run()
       const banned = yield* sync(db)
@@ -109,7 +114,7 @@ describe("post video access", () => {
       const gone = yield* sync(setup("deleted").db)
       expect(gone).toEqual({ reason: "post-unavailable", updates: [] })
       const { db } = setup("moderated")
-      const removed = yield* syncPostVideoAccess(db, "post", () =>
+      const removed = yield* syncPostVideoAccess("post", () =>
         Promise.reject(
           Object.assign(new Error("Video not found"), {
             name: "NotFoundError",
@@ -117,7 +122,7 @@ describe("post video access", () => {
             statusCode: 404,
           }),
         ),
-      )
+      ).pipe(Effect.provide(testDatabaseLayer(db)))
       expect(removed).toBe("signed-urls-required")
     }),
   )
@@ -127,13 +132,19 @@ describe("media cleanup guard", () => {
   effectTest("keeps media shown by a live post and releases it once the post is deleted", () =>
     Effect.gen(function* () {
       const { db, mediaId } = setup("published")
-      const published = yield* mediaAttachedToLivePost(db, mediaId)
+      const published = yield* mediaAttachedToLivePost(mediaId).pipe(
+        Effect.provide(testDatabaseLayer(db)),
+      )
       expect(published).toBe(true)
       db.update(schema.posts).set({ status: "moderated" }).where(eq(schema.posts.id, "post")).run()
-      const moderated = yield* mediaAttachedToLivePost(db, mediaId)
+      const moderated = yield* mediaAttachedToLivePost(mediaId).pipe(
+        Effect.provide(testDatabaseLayer(db)),
+      )
       expect(moderated).toBe(true)
       db.update(schema.posts).set({ status: "deleted" }).where(eq(schema.posts.id, "post")).run()
-      const deleted = yield* mediaAttachedToLivePost(db, mediaId)
+      const deleted = yield* mediaAttachedToLivePost(mediaId).pipe(
+        Effect.provide(testDatabaseLayer(db)),
+      )
       expect(deleted).toBe(false)
     }),
   )
@@ -141,7 +152,9 @@ describe("media cleanup guard", () => {
   effectTest("does not protect media attached only to a draft", () =>
     Effect.gen(function* () {
       const { db, mediaId } = setup("draft")
-      const attached = yield* mediaAttachedToLivePost(db, mediaId)
+      const attached = yield* mediaAttachedToLivePost(mediaId).pipe(
+        Effect.provide(testDatabaseLayer(db)),
+      )
       expect(attached).toBe(false)
     }),
   )
@@ -152,12 +165,14 @@ describe("media cleanup that found its media in use", () => {
     Effect.gen(function* () {
       const { db, mediaId } = setup("published")
       const job = mediaCleanupJob(mediaId)
-      const outbox = createOutboxRepository(db)
+      const outbox = yield* makeOutboxRepository.pipe(Effect.provide(testDatabaseLayer(db)))
       // A cleanup queued earlier, for example by a canceled upload, runs after the post went live.
       yield* outbox.ensure(job.idempotencyKey, job.type, job)
       const claim = yield* outbox.claim(job.idempotencyKey)
       if (claim._tag !== "Claimed") throw new Error("The cleanup was not claimed.")
-      yield* settleMediaCleanupInUse(db, job.idempotencyKey, claim.attempt)
+      yield* settleMediaCleanupInUse(job.idempotencyKey, claim.attempt).pipe(
+        Effect.provide(testDatabaseLayer(db)),
+      )
 
       const invalidation = yield* cacheInvalidationJob("post")
       const now = yield* Clock.currentTimeMillis
@@ -188,12 +203,14 @@ describe("media cleanup that found its media in use", () => {
     Effect.gen(function* () {
       const { db, mediaId } = setup("published")
       const job = mediaCleanupJob(mediaId)
-      const outbox = createOutboxRepository(db)
+      const outbox = yield* makeOutboxRepository.pipe(Effect.provide(testDatabaseLayer(db)))
       yield* outbox.ensure(job.idempotencyKey, job.type, job)
       const claim = yield* outbox.claim(job.idempotencyKey)
       if (claim._tag !== "Claimed") throw new Error("The cleanup was not claimed.")
 
-      yield* settleMediaCleanupInUse(db, job.idempotencyKey, claim.attempt + 1)
+      yield* settleMediaCleanupInUse(job.idempotencyKey, claim.attempt + 1).pipe(
+        Effect.provide(testDatabaseLayer(db)),
+      )
 
       expect(
         db

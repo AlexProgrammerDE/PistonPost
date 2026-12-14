@@ -2,7 +2,6 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequestHeaders } from "@tanstack/react-start/server"
 import { DateTime, Effect, Schema } from "effect"
 
-import { databaseClient } from "@/db/database-service"
 import { incrementPostViewCount } from "@/db/post-view-repository"
 import {
   getPublishedPostRead,
@@ -45,8 +44,7 @@ export const getPublicFeed = createServerFn({ method: "GET" })
     effectHandler(({ data }) =>
       Effect.gen(function* () {
         const cursor = data.cursor ? yield* decodePublicPostCursor(data.cursor) : null
-        const database = yield* databaseClient
-        const page = yield* listPublicPostReads(database, {
+        const page = yield* listPublicPostReads({
           cursor,
           limit: data.limit,
           tag: data.tag?.toLocaleLowerCase("en-US"),
@@ -67,11 +65,7 @@ export const getPublishedPost = createServerFn({ method: "GET" })
       Schema.Struct({ id: Schema.Trim.check(Schema.isMinLength(1)).check(Schema.isMaxLength(64)) }),
     ),
   )
-  .handler(
-    effectHandler(({ data }) =>
-      Effect.flatMap(databaseClient, (database) => getPublishedPostRead(database, data.id)),
-    ),
-  )
+  .handler(effectHandler(({ data }) => getPublishedPostRead(data.id)))
 
 /**
  * The tombstone of a moderated post for its owner or an active administrator. Everyone else gets
@@ -89,13 +83,7 @@ export const getModeratedPost = createServerFn({ method: "GET" })
       Effect.gen(function* () {
         const session = yield* findRequestSession(context)
         const now = yield* DateTime.nowAsDate
-        const database = yield* databaseClient
-        return yield* findModeratedPostTombstone(
-          database,
-          requestActor(session?.user, now),
-          data.id,
-          now,
-        )
+        return yield* findModeratedPostTombstone(requestActor(session?.user, now), data.id, now)
       }),
     ),
   )
@@ -106,12 +94,11 @@ export const trackPostViews = createServerFn({ method: "POST" })
     effectHandler(({ context, data }) =>
       Effect.gen(function* () {
         const headers = getRequestHeaders()
-        const database = yield* databaseClient
         const address = headers.get("cf-connecting-ip") ?? "local"
         const dependencies = {
           analytics: context.env.ANALYTICS,
-          findPublishedPost: (postId: string) => getPublishedPostTrackingContext(database, postId),
-          incrementViewCount: (postId: string) => incrementPostViewCount(database, postId),
+          findPublishedPost: getPublishedPostTrackingContext,
+          incrementViewCount: incrementPostViewCount,
           limiter: context.env.POST_VIEW_RATE_LIMITER,
         }
         const postIds = Array.from(new Set(data.postIds))
@@ -143,11 +130,7 @@ export const getPublicProfile = createServerFn({ method: "GET" })
       }),
     ),
   )
-  .handler(
-    effectHandler(({ data }) =>
-      Effect.flatMap(databaseClient, (database) => getPublicProfileRead(database, data.username)),
-    ),
-  )
+  .handler(effectHandler(({ data }) => getPublicProfileRead(data.username)))
 
 export const getPublicTag = createServerFn({ method: "GET" })
   .validator(
@@ -157,10 +140,4 @@ export const getPublicTag = createServerFn({ method: "GET" })
       }),
     ),
   )
-  .handler(
-    effectHandler(({ data }) =>
-      Effect.flatMap(databaseClient, (database) =>
-        getPublicTagRead(database, data.tag.toLocaleLowerCase("en-US")),
-      ),
-    ),
-  )
+  .handler(effectHandler(({ data }) => getPublicTagRead(data.tag.toLocaleLowerCase("en-US"))))

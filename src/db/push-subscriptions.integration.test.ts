@@ -5,7 +5,7 @@ import { Effect } from "effect"
 
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase } from "@/db/test-database"
+import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
 
 import { listActivePushSubscriptionIds } from "./push-subscription-queries"
@@ -82,7 +82,9 @@ describe("push subscription storage", () => {
         ])
         .run()
 
-      const subscriptionIds = yield* listActivePushSubscriptionIds(database, "test-user")
+      const subscriptionIds = yield* listActivePushSubscriptionIds("test-user").pipe(
+        Effect.provide(testDatabaseLayer(database)),
+      )
       expect(subscriptionIds).toEqual([{ subscriptionId: "active" }])
     }),
   )
