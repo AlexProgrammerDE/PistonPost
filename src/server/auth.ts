@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm"
-import { Cause, Effect, Layer, Option, Schema } from "effect"
+import { Cause, Effect, Option, Schema } from "effect"
 
 import { initializeUserProfile } from "@/auth/profile"
 import { createAuth } from "@/auth/server"
@@ -9,9 +9,11 @@ import { listActivePushSubscriptionIds } from "@/db/push-subscription-queries"
 import * as schema from "@/db/schema"
 import { securityEmailJob } from "@/email/jobs"
 import {
-  cloudflareEmailTransportLayer,
+  createCloudflareEmailTransport,
   deliverImmediateEmail,
   EmailRenderer,
+  EmailTransport,
+  reactEmailRenderer,
 } from "@/email/transport"
 import { randomUuid } from "@/lib/server-uuid"
 import { securityPushJob, type PushDeliveryJob } from "@/push/jobs"
@@ -20,6 +22,7 @@ import { logError } from "@/server/error-log"
 import type { AppRequestContext } from "../server"
 import { startAccountDeletion } from "./account-deletion-steps"
 import { isManagedUserAvatar } from "./avatar-policy"
+import { runServerBoundary } from "./effect-boundary"
 import { requireEmailBinding } from "./email-binding"
 import { EMAIL_CHANGE_AUDIT_ACTION, emailChangeAuditMetadata } from "./email-change-audit"
 import { bindingOperation } from "./operation"
@@ -53,8 +56,9 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
   context: AppRequestContext,
 ) {
   const effectContext = yield* Effect.context()
-  // oxlint-disable-next-line eslint/no-restricted-properties -- Better Auth hooks and waitUntil take Promises, so they run with this request's services.
-  const runAuthEffect = Effect.runPromiseWith(effectContext)
+  // Better Auth hooks and waitUntil take Promises, so they run with this request's services.
+  const runAuthEffect = <A, E>(effect: Effect.Effect<A, E>) =>
+    runServerBoundary(effect.pipe(Effect.provideContext(effectContext)))
 
   const { env, runtime } = context
   const { betterAuthBackgroundTasks } = yield* bindingOperation(
@@ -74,10 +78,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
     ],
     { concurrency: 3 },
   )
-  const emailLayer = Layer.mergeAll(
-    EmailRenderer.layer,
-    cloudflareEmailTransportLayer(requireEmailBinding(env)),
-  )
+  const emailTransport = createCloudflareEmailTransport(requireEmailBinding(env))
   const database = createD1Database(env.DB)
   const notifyNewDevice = Effect.fn("Auth.notifyNewDevice")(function* (
     userId: string,
@@ -124,8 +125,10 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
         from: env.AUTH_EMAIL_FROM,
         replyTo: env.SUPPORT_EMAIL,
         idempotencyKey: message.idempotencyKey,
-        // oxlint-disable-next-line effecttsgo/strict-effect-provide -- Better Auth runs this email callback as its own program
-      }).pipe(Effect.provide(emailLayer)),
+      }).pipe(
+        Effect.provideService(EmailRenderer, reactEmailRenderer),
+        Effect.provideService(EmailTransport, emailTransport),
+      ),
     notifyNewDevice: (userId, sessionId) =>
       Effect.sync(() => {
         context.executionContext.waitUntil(

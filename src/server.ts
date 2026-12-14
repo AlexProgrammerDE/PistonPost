@@ -3,6 +3,7 @@ import { Effect } from "effect"
 
 import { requestAllowed, routeClass } from "./request-rate-limit"
 import { applyResponseCachePolicy } from "./server/cache-policy"
+import { runServerBoundary } from "./server/effect-boundary"
 import { handleQueue } from "./server/email-queue"
 import { healthResponse } from "./server/health"
 import { handleScheduled } from "./server/maintenance"
@@ -112,8 +113,7 @@ const serveRequest = Effect.fn("Worker.fetch")(function* (
 /** The Worker fetch entry point. Each request runs as one Effect. */
 export function createWorkerFetch(handlerFetch: typeof handler.fetch) {
   return (request: Request, env: Cloudflare.Env, ctx: ExecutionContext) =>
-    // oxlint-disable-next-line eslint/no-restricted-properties -- Worker fetch handler entry point for each request.
-    Effect.runPromise(serveRequest(handlerFetch, request, env, ctx))
+    runServerBoundary(serveRequest(handlerFetch, request, env, ctx))
 }
 
 const workerFetch = createWorkerFetch(handler.fetch)

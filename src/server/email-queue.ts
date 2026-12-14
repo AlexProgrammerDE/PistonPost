@@ -14,6 +14,7 @@ import { logError } from "@/server/error-log"
 import { missingProviderObject } from "./account-media-purge"
 import { mediaCacheTag } from "./cache-tags"
 import { deadLetterMetadata } from "./dead-letter"
+import { runServerBoundary } from "./effect-boundary"
 import { requireEmailBinding } from "./email-binding"
 import { readUnsubscribeKeyring } from "./email-config"
 import { EmailJobResolver, emailJobResolverLayer } from "./email-job-resolver"
@@ -501,7 +502,7 @@ const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
             message.retry({ delaySeconds })
           }),
         ),
-        // oxlint-disable-next-line effecttsgo/strict-effect-provide -- queue consumer entry point for one message
+        // oxlint-disable-next-line effecttsgo/strict-effect-provide -- Each message gets its own D1 session, so its services are built per message.
         Effect.provide(layer),
       )
     },
@@ -511,8 +512,7 @@ const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
 
 /** Queue consumer entry point. Each batch runs as one Effect. */
 export function handleQueue(batch: MessageBatch, env: Cloudflare.Env) {
-  // oxlint-disable-next-line eslint/no-restricted-properties -- Queue consumer entry point for one batch.
-  return Effect.runPromise(
+  return runServerBoundary(
     batch.queue.endsWith("-dead-letter")
       ? handleDeadLetter(batch, env)
       : deliverQueueBatch(batch, env),

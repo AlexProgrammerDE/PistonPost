@@ -35,7 +35,7 @@ export function runWithRequestServices<A, E>(
       ? Effect.provideService(program, Database, { client: context.database })
       : program.pipe(withDatabase(context.env.DB))
     ).pipe(
-      // oxlint-disable-next-line effecttsgo/strict-effect-provide -- each request program is an entry point
+      // oxlint-disable-next-line effecttsgo/strict-effect-provide -- FetchHttpClient offers its client only as a Layer, and this runs once per request program.
       Effect.provide(FetchHttpClient.layer),
     ),
     { signal },

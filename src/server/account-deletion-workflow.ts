@@ -5,7 +5,7 @@ import {
   type WorkflowStepConfig,
 } from "cloudflare:workers"
 import { inArray } from "drizzle-orm"
-import { Effect, Layer } from "effect"
+import { Effect, FiberSet, Layer } from "effect"
 
 import { createD1Database } from "@/db/d1-database"
 import * as schema from "@/db/schema"
@@ -19,6 +19,7 @@ import {
   type AccountDeletionParams,
 } from "./account-deletion-steps"
 import { accountMediaPurgeLayer } from "./account-media-purge"
+import { runServerBoundary } from "./effect-boundary"
 
 export class AccountDeletionWorkflow extends WorkflowEntrypoint<
   Cloudflare.Env,
@@ -39,22 +40,23 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<
 
   override run(event: Readonly<WorkflowEvent<AccountDeletionParams>>, step: WorkflowStep) {
     const input = event.payload
-    const services = this.services()
-    // Each step callback is its own runtime boundary because the Workflows runtime retries it.
-    const runStep = <A extends Rpc.Serializable<A>, E>(
-      name: string,
-      config: WorkflowStepConfig | undefined,
-      effect: Effect.Effect<A, E, Layer.Success<typeof services>>,
-    ) => {
-      // oxlint-disable-next-line eslint/no-restricted-properties -- WorkflowStep.do runs and retries a Promise-returning callback.
-      const callback = () => Effect.runPromise(effect.pipe(Effect.provide(services)))
-      return Effect.promise(() =>
-        config === undefined ? step.do(name, callback) : step.do(name, config, callback),
-      )
-    }
-    // oxlint-disable-next-line eslint/no-restricted-properties -- WorkflowEntrypoint.run is the Workflow entry point and must return a Promise.
-    return Effect.runPromise(
+    const layer = this.services()
+    return runServerBoundary(
       Effect.gen(function* () {
+        const services = yield* Layer.build(layer)
+        // WorkflowStep.do runs and retries a Promise-returning callback. Each attempt runs on this
+        // program's runtime with the services built above.
+        const runPromise = yield* FiberSet.makeRuntimePromise()
+        const runStep = <A extends Rpc.Serializable<A>, E>(
+          name: string,
+          config: WorkflowStepConfig | undefined,
+          effect: Effect.Effect<A, E, Layer.Success<typeof layer>>,
+        ) => {
+          const callback = () => runPromise(effect.pipe(Effect.provideContext(services)))
+          return Effect.promise(() =>
+            config === undefined ? step.do(name, callback) : step.do(name, config, callback),
+          )
+        }
         // Better Auth deletes the user row after this instance starts. Wait about ten minutes for it.
         yield* runStep(
           "confirm account deleted",
@@ -72,7 +74,7 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<
           scheduleAccountCachePurge(input),
         )
         yield* runStep("verify account purge", undefined, verifyAccountPurge(input))
-      }),
+      }).pipe(Effect.scoped),
     )
   }
 }

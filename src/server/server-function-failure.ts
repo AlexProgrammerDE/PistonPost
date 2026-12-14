@@ -18,6 +18,8 @@ import { HUMAN_VERIFICATION_ERROR_MESSAGE } from "@/lib/turnstile"
 import { StreamDirectUploadError } from "@/server/stream-direct-upload"
 import { TurnstileVerificationError } from "@/server/turnstile"
 
+import { runServerBoundary } from "./effect-boundary"
+
 export class ServerFunctionFailure extends Schema.TaggedError<
   ServerFunctionFailure,
   { readonly brand: unique symbol }
@@ -130,18 +132,6 @@ export function mapEffectFailure(cause: unknown) {
       : internalFailure(cause)
   }
   return internalFailure(cause)
-}
-
-/**
- * Server code leaves Effect only here: at TanStack server function and server route boundaries,
- * and for Worker background work. A failure rejects the promise with the failure itself.
- */
-function runServerBoundary<Success, Failure>(
-  effect: Effect.Effect<Success, Failure>,
-  options?: { readonly signal?: AbortSignal },
-) {
-  // oxlint-disable-next-line eslint/no-restricted-properties -- TanStack server functions and server routes take a Promise; this is their single boundary.
-  return Effect.runPromise(effect, options)
 }
 
 /** Rejects with the mapped server function failure, which TanStack Start serializes. */

@@ -36,12 +36,13 @@ export class EmailTransport extends Context.Service<EmailTransport, EmailTranspo
   "pistonpost/email/transport/EmailTransport",
 ) {}
 
+/** Renders the React Email templates. */
+export const reactEmailRenderer: EmailRendererService = { render: renderEmail }
+
 export class EmailRenderer extends Context.Service<EmailRenderer, EmailRendererService>()(
   "pistonpost/email/transport/EmailRenderer",
 ) {
-  static readonly layer = Layer.succeed(EmailRenderer, {
-    render: renderEmail,
-  })
+  static readonly layer = Layer.succeed(EmailRenderer, reactEmailRenderer)
 }
 
 export type CloudflareEmailBinding = {

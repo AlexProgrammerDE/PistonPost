@@ -38,7 +38,7 @@ export async function runEffectTest<A, E, ROut = never, LE = never, T extends bo
     options.layer ?? Layer.empty,
     options.testServices === true ? testServices : Layer.empty,
   )
-  // oxlint-disable-next-line effecttsgo/strict-effect-provide -- Each test is an entry point.
+  // oxlint-disable-next-line effecttsgo/strict-effect-provide -- Bun runs each test body as its own program, so its layer is built and released per test.
   const program = Effect.suspend(self).pipe(Effect.scoped, Effect.provide(layer))
   const controller = new AbortController()
   const exit = Effect.runPromiseExit(
