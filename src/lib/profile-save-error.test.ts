@@ -66,6 +66,19 @@ describe("profile save field errors", () => {
     })
   })
 
+  test("puts a taken username on the username field", () => {
+    const error = new ServerFunctionClientError({
+      code: "CONFLICT",
+      message: "That username is already in use.",
+      issues: [{ path: "username", message: "That username is already in use." }],
+    })
+
+    expect(profileSaveErrors(error, fieldNames)).toEqual({
+      form: null,
+      fields: { username: "That username is already in use." },
+    })
+  })
+
   test("shows other failures on the form", () => {
     const error = new ServerFunctionClientError({
       code: "CONFLICT",

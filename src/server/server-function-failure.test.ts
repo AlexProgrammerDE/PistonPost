@@ -129,6 +129,20 @@ effectTest("the public middleware envelope strips causes before error serializat
   }),
 )
 
+effectTest("a conflict with one input keeps that input in the public error", () =>
+  Effect.gen(function* () {
+    const issues = [{ path: "username", message: "That username is already in use." }]
+    const publicError = yield* publicServerFunctionError(
+      conflictFailure("That username is already in use.", issues),
+    )
+    expect(publicError).toEqual({
+      code: "CONFLICT",
+      message: "That username is already in use.",
+      issues,
+    })
+  }),
+)
+
 effectTest("gives each internal failure its own request ID", () =>
   Effect.gen(function* () {
     const first = yield* publicServerFunctionError(new Error("first"))

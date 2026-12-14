@@ -124,7 +124,9 @@ export const updateProfile = createServerFn({ method: "POST" })
             ]),
         )
         if (profileCollision || userCollision)
-          return yield* conflictFailure("That username is already in use.")
+          return yield* conflictFailure("That username is already in use.", [
+            { path: "username", message: "That username is already in use." },
+          ])
         return yield* Effect.gen(function* () {
           const updatedAt = yield* DateTime.nowAsDate
           yield* batch("updateProfile.operation", (database) => [

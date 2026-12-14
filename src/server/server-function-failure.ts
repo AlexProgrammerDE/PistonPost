@@ -45,8 +45,8 @@ export function notFoundFailure(message: string) {
   return failure({ code: "NOT_FOUND", message })
 }
 
-export function conflictFailure(message: string) {
-  return failure({ code: "CONFLICT", message })
+export function conflictFailure(message: string, issues?: ServerFunctionErrorIssues) {
+  return failure(issues ? { code: "CONFLICT", message, issues } : { code: "CONFLICT", message })
 }
 
 export function rateLimitedFailure(message: string, retryAfterSeconds = 60) {

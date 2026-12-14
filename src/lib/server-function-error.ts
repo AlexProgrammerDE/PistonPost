@@ -7,16 +7,25 @@ const validationIssueSchema = Schema.Struct({
   message: messageSchema,
 })
 
+const validationIssuesSchema = validationIssueSchema
+  .pipe(Schema.Array, Schema.mutable)
+  .check(Schema.isMaxLength(20))
+
 export const serverFunctionErrorSchema = Schema.Union([
   Schema.Struct({
     code: Schema.Literal("INVALID_INPUT"),
     message: messageSchema,
-    issues: validationIssueSchema.pipe(Schema.Array, Schema.mutable).check(Schema.isMaxLength(20)),
+    issues: validationIssuesSchema,
   }),
   Schema.Struct({ code: Schema.Literal("UNAUTHENTICATED"), message: messageSchema }),
   Schema.Struct({ code: Schema.Literal("FORBIDDEN"), message: messageSchema }),
   Schema.Struct({ code: Schema.Literal("NOT_FOUND"), message: messageSchema }),
-  Schema.Struct({ code: Schema.Literal("CONFLICT"), message: messageSchema }),
+  // A conflict with one input, such as a taken username, names that input in its issues.
+  Schema.Struct({
+    code: Schema.Literal("CONFLICT"),
+    message: messageSchema,
+    issues: Schema.optionalKey(validationIssuesSchema),
+  }),
   Schema.Struct({
     code: Schema.Literal("RATE_LIMITED"),
     message: messageSchema,

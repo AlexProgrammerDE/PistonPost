@@ -14,20 +14,27 @@ export type ProfileSaveErrors = {
   readonly fields: Readonly<Record<string, string>>
 }
 
+function fieldIssues(error: unknown) {
+  if (!(error instanceof ServerFunctionClientError)) return []
+  const { details } = error
+  if (details.code === "INVALID_INPUT") return details.issues
+  if (details.code === "CONFLICT") return details.issues ?? []
+  return []
+}
+
 /**
- * Splits a failed profile save into field messages and a form message. Validation issues for the
- * named fields go on those fields. The form message stays for any other failure or issue.
+ * Splits a failed profile save into field messages and a form message. Validation and conflict
+ * issues for the named fields, such as a taken username, go on those fields. The form message
+ * stays for any other failure or issue.
  */
 export function profileSaveErrors(
   error: unknown,
   fieldNames: readonly string[],
 ): ProfileSaveErrors {
-  if (!(error instanceof ServerFunctionClientError) || error.details.code !== "INVALID_INPUT") {
-    return { form: profileSaveErrorMessage(error), fields: {} }
-  }
+  const issues = fieldIssues(error)
   const fields: Record<string, string> = {}
-  let unmatched = error.details.issues.length === 0
-  for (const issue of error.details.issues) {
+  let unmatched = issues.length === 0
+  for (const issue of issues) {
     if (!fieldNames.includes(issue.path)) unmatched = true
     else fields[issue.path] ??= issue.message
   }
