@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
-import { Effect, Number } from "effect"
+import { DateTime, Effect, Number } from "effect"
 
 import type { PublicPostCursor } from "@/domain/model"
 import { isSearchIndexingTrusted } from "@/lib/search-indexing"
@@ -44,6 +44,7 @@ export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(fu
   database: ReadDatabase,
   input: OwnedUnlistedPostsInput,
 ) {
+  const now = yield* DateTime.nowAsDate
   const limit = Number.clamp(input.limit, { minimum: 1, maximum: 30 })
   const cursorFilter = input.cursor
     ? or(
@@ -165,11 +166,14 @@ export const listOwnedUnlistedPostReads = Effect.fn("OwnedPostRead.unlisted")(fu
       normalizedUsername: row.authorNormalizedUsername,
       name: row.authorName,
       image: row.authorImage,
-      searchIndexable: isSearchIndexingTrusted({
-        createdAt: row.authorCreatedAt,
-        emailVerified: row.authorEmailVerified,
-        role: row.authorRole,
-      }),
+      searchIndexable: isSearchIndexingTrusted(
+        {
+          createdAt: row.authorCreatedAt,
+          emailVerified: row.authorEmailVerified,
+          role: row.authorRole,
+        },
+        now,
+      ),
     },
     media: mediaRows.filter((media) => media.postId === row.id),
     tags: tagRows.filter((tag) => tag.postId === row.id),

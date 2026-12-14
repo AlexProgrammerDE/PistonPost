@@ -1,6 +1,8 @@
 import { Effect, Result, Schema } from "effect"
 import { Base64Url } from "effect/encoding"
 
+import { jsonText } from "@/lib/json-text"
+
 import { InvalidCursorError } from "./errors"
 import type { PublicPostCursor } from "./model"
 
@@ -16,9 +18,7 @@ const encodedCursorSchema = Schema.Struct({
 })
 
 export function encodePublicPostCursor(cursor: PublicPostCursor) {
-  return Base64Url.encode(
-    JSON.stringify({ publishedAt: cursor.publishedAt.getTime(), id: cursor.id }),
-  )
+  return Base64Url.encode(jsonText({ publishedAt: cursor.publishedAt.getTime(), id: cursor.id }))
 }
 
 export function decodePublicPostCursor(value: string) {

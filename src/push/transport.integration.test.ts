@@ -58,7 +58,7 @@ it("delivers encrypted VAPID requests and classifies real expired-provider respo
       status = statusCode
       await assert.rejects(sendNotification(target, payload, options), (cause: unknown) => {
         assert.ok(cause instanceof WebPushError)
-        const failure = classifyPushFailure(cause)
+        const failure = classifyPushFailure(cause, 0)
         assert.equal(failure._tag, "PushSubscriptionExpired")
         assert.ok("statusCode" in failure)
         assert.equal(failure.statusCode, statusCode)

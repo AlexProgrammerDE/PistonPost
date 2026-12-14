@@ -1,4 +1,4 @@
-import { Record } from "effect"
+import { Option, Record, Schema } from "effect"
 import * as Predicate from "effect/Predicate"
 import type { CaptureResult, PostHog, PostHogConfig, Properties } from "posthog-js/dist/module.slim"
 
@@ -7,11 +7,14 @@ import {
   type AnalyticsEventName,
   type AnalyticsEventProperties,
 } from "@/lib/integrations/analytics-events"
+import { jsonText } from "@/lib/json-text"
 
 const POSTHOG_KEY = import.meta.env.VITE_PUBLIC_POSTHOG_KEY?.trim()
 const POSTHOG_HOST =
   import.meta.env.VITE_PUBLIC_POSTHOG_HOST?.trim() || "https://t.pistonmaster.net"
 const POSTHOG_UI_HOST = "https://eu.posthog.com"
+
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
 export type AnalyticsConsent = "granted" | "denied" | "pending"
 
@@ -39,7 +42,10 @@ export function readAnalyticsConsent(): AnalyticsConsent {
   try {
     const raw = globalThis.localStorage.getItem(postHogConsentKey(POSTHOG_KEY))
     if (raw === null) return "pending"
-    const value = String(JSON.parse(raw)).toLowerCase()
+    const stored = decodeJson(raw)
+    // Malformed storage behaves like a first visit.
+    if (Option.isNone(stored)) return "pending"
+    const value = String(stored.value).toLowerCase()
     if (value === "1" || value === "true" || value === "yes") return "granted"
     if (value === "0" || value === "false" || value === "no") return "denied"
   } catch {
@@ -283,7 +289,7 @@ export async function setAnalyticsConsent(status: "granted" | "denied") {
     try {
       globalThis.localStorage.setItem(
         postHogConsentKey(POSTHOG_KEY),
-        JSON.stringify(status === "granted" ? 1 : 0),
+        jsonText(status === "granted" ? 1 : 0),
       )
     } catch {
       /* Without storage the banner asks again on the next visit. */

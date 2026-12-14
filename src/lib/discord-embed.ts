@@ -1,5 +1,7 @@
 import type { APIContainerComponent, ButtonStyle, ComponentType } from "discord-api-types/v10"
 
+import { jsonText } from "./json-text"
+
 // The package ships its enums as CommonJS, so a value import puts all of discord-api-types (about
 // 90 KB) in the client entry: createSeoHead runs in route heads on the client too. TypeScript still
 // rejects any number here that differs from the upstream enum member.
@@ -64,7 +66,7 @@ function publicUrl(value: string, maximum = 512) {
 }
 
 export function serializeDiscordEmbed(component: APIContainerComponent) {
-  return JSON.stringify({ component }).replaceAll("<", String.raw`\u003c`)
+  return jsonText({ component }).replaceAll("<", String.raw`\u003c`)
 }
 
 export function createDiscordEmbed(

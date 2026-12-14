@@ -1,3 +1,9 @@
+import { Option, Schema } from "effect"
+
+import { jsonText } from "@/lib/json-text"
+
+const decodeStoredMethods = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+
 export type TwoFactorMethod = "totp" | "otp"
 
 const TWO_FACTOR_METHODS: TwoFactorMethod[] = ["totp", "otp"]
@@ -39,10 +45,7 @@ export function storeTwoFactorMethods(methods?: unknown) {
   if (typeof sessionStorage === "undefined") return
 
   try {
-    sessionStorage.setItem(
-      TWO_FACTOR_METHODS_STORAGE_KEY,
-      JSON.stringify(parseTwoFactorMethods(methods)),
-    )
+    sessionStorage.setItem(TWO_FACTOR_METHODS_STORAGE_KEY, jsonText(parseTwoFactorMethods(methods)))
   } catch {
     // The challenge falls back to every method when storage is unavailable.
   }
@@ -56,7 +59,7 @@ export function readTwoFactorMethods(): TwoFactorMethod[] {
     const stored = sessionStorage.getItem(TWO_FACTOR_METHODS_STORAGE_KEY)
     if (!stored) return TWO_FACTOR_METHODS
 
-    const methods = parseTwoFactorMethods(JSON.parse(stored))
+    const methods = parseTwoFactorMethods(Option.getOrUndefined(decodeStoredMethods(stored)))
     return methods.length ? methods : TWO_FACTOR_METHODS
   } catch {
     return TWO_FACTOR_METHODS

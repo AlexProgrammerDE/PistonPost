@@ -20,6 +20,10 @@ import {
 } from "./transport"
 import { signUnsubscribeToken, UnsubscribeTokenError, verifyUnsubscribeToken } from "./unsubscribe"
 
+function renderEmailNow(content: Parameters<typeof renderEmail>[0]) {
+  return Effect.runPromise(renderEmail(content))
+}
+
 /** Returns whether the Cloudflare transport marks a provider error code as retryable. */
 async function providerErrorIsRetryable(code: string) {
   const transport = createCloudflareEmailTransport({
@@ -40,7 +44,7 @@ async function providerErrorIsRetryable(code: string) {
 
 describe("transactional email", () => {
   it("renders branded HTML and a plain-text fallback", async () => {
-    const rendered = await renderEmail(
+    const rendered = await renderEmailNow(
       authenticationMessage({
         template: "password-reset",
         email: "recipient@example.com",
@@ -60,7 +64,7 @@ describe("transactional email", () => {
   it("captures local messages without external delivery", async () => {
     const captured: Parameters<ReturnType<typeof createCaptureEmailTransport>["send"]>[0][] = []
     const transport = createCaptureEmailTransport(captured)
-    const rendered = await renderEmail(
+    const rendered = await renderEmailNow(
       authenticationMessage({
         template: "email-otp",
         purpose: "email-verification",
@@ -86,7 +90,7 @@ describe("transactional email", () => {
   it("renders account approval and security mail with the Better Auth UI templates", async () => {
     const securityUrl = "https://post.pistonmaster.net/settings/security"
     const [accountDeletion, newDevice] = await Promise.all([
-      renderEmail(
+      renderEmailNow(
         authenticationMessage({
           template: "account-deletion",
           email: "delete@example.com",
@@ -94,7 +98,7 @@ describe("transactional email", () => {
           expirationHours: 24,
         }),
       ),
-      renderEmail(
+      renderEmailNow(
         securityNotificationMessage({
           template: "new-device",
           email: "recipient@example.com",
@@ -179,7 +183,7 @@ describe("transactional email", () => {
       signUnsubscribeToken("user-one", "product-email", secret, Date.now() + 60_000),
     )
     const claims = await Effect.runPromise(verifyUnsubscribeToken(token, secret))
-    const rendered = await renderEmail(
+    const rendered = await renderEmailNow(
       productUpdateMessage({
         subject: "A small PistonPost update",
         preview: "New posting controls are ready.",
@@ -195,14 +199,14 @@ describe("transactional email", () => {
   })
 
   it("matches the support footer to why the email was sent", async () => {
-    const comment = await renderEmail({
+    const comment = await renderEmailNow({
       template: "comment-notification",
       subject: "Ann commented on Cats",
       preview: "A new comment was posted on Cats.",
       heading: "New comment on your post",
       message: "Ann left a comment on Cats.",
     })
-    const emailChange = await renderEmail(
+    const emailChange = await renderEmailNow(
       securityNotificationMessage({
         template: "email-changed",
         audience: "previous-email",
@@ -218,7 +222,7 @@ describe("transactional email", () => {
   })
 
   it("supports dark mode in notification email", async () => {
-    const rendered = await renderEmail({
+    const rendered = await renderEmailNow({
       template: "reply-notification",
       subject: "Ann replied to your comment",
       preview: "A new reply was posted on Cats.",
@@ -292,7 +296,7 @@ describe("transactional email", () => {
     const transport = createCloudflareEmailTransport({
       send: () => Promise.reject(providerError),
     })
-    const rendered = await renderEmail(
+    const rendered = await renderEmailNow(
       authenticationMessage({
         template: "email-otp",
         purpose: "email-verification",
@@ -352,7 +356,7 @@ describe("transactional email", () => {
   })
 
   it("puts subjects built from titles and names on one line", async () => {
-    const rendered = await renderEmail({
+    const rendered = await renderEmailNow({
       template: "comment-notification",
       subject: "Ann\r\nBcc: someone@example.com commented on Cats\n\u2028and dogs\t",
       preview: "A new comment was posted.",
@@ -366,14 +370,14 @@ describe("transactional email", () => {
   it("words the email change notice for the previous and the new address", async () => {
     const secureAccountUrl = "https://post.pistonmaster.net/settings/security"
     const [previous, current] = await Promise.all([
-      renderEmail(
+      renderEmailNow(
         securityNotificationMessage({
           template: "email-changed",
           audience: "previous-email",
           secureAccountUrl,
         }),
       ),
-      renderEmail(
+      renderEmailNow(
         securityNotificationMessage({
           template: "email-changed",
           audience: "new-email",

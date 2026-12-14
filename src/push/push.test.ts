@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test"
 
-import { Result } from "effect"
+import { Effect, Result } from "effect"
 import { WebPushError } from "web-push"
 
 import { commentPushJob, decodePushDeliveryJob, replyPushJob } from "@/push/jobs"
@@ -58,8 +58,15 @@ describe("push delivery contracts", () => {
   })
 
   it("hashes endpoint capabilities without preserving the endpoint", async () => {
-    const first = await hashPushEndpoint("https://fcm.googleapis.com/fcm/send/first")
-    const second = await hashPushEndpoint("https://fcm.googleapis.com/fcm/send/second")
+    const [first, second] = await Effect.runPromise(
+      Effect.all(
+        [
+          hashPushEndpoint("https://fcm.googleapis.com/fcm/send/first"),
+          hashPushEndpoint("https://fcm.googleapis.com/fcm/send/second"),
+        ],
+        { concurrency: "unbounded" },
+      ),
+    )
 
     expect(first).toHaveLength(64)
     expect(first).not.toBe(second)
@@ -67,18 +74,25 @@ describe("push delivery contracts", () => {
   })
 
   it("separates expired, rate-limited, terminal, and retryable provider failures", () => {
-    expect(classifyPushFailure(providerFailure(410))._tag).toBe("PushSubscriptionExpired")
-    expect(classifyPushFailure(providerFailure(429, { "retry-after": "120" }))).toMatchObject({
+    expect(classifyPushFailure(providerFailure(410), 0)._tag).toBe("PushSubscriptionExpired")
+    expect(classifyPushFailure(providerFailure(429, { "retry-after": "120" }), 0)).toMatchObject({
       _tag: "PushRateLimited",
       retryAfterSeconds: 120,
     })
-    expect(classifyPushFailure(providerFailure(403))).toMatchObject({
+    expect(classifyPushFailure(providerFailure(403), 0)).toMatchObject({
       _tag: "PushDeliveryError",
       retryable: false,
     })
-    expect(classifyPushFailure(providerFailure(503))).toMatchObject({
+    expect(classifyPushFailure(providerFailure(503), 0)).toMatchObject({
       _tag: "PushDeliveryError",
       retryable: true,
     })
+    const now = Date.UTC(2026, 0, 1)
+    expect(
+      classifyPushFailure(
+        providerFailure(429, { "retry-after": "Thu, 01 Jan 2026 00:02:00 GMT" }),
+        now,
+      ),
+    ).toMatchObject({ _tag: "PushRateLimited", retryAfterSeconds: 120 })
   })
 })

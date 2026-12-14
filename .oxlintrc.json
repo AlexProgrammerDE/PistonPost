@@ -750,6 +750,7 @@
         "src/components/SharedContentIntake.tsx",
         "src/domain/errors.ts",
         "src/domain/media-state.ts",
+        "src/email/render-email.tsx",
         "src/email/transport.ts",
         "src/email/unsubscribe.ts",
         "src/lib/admin-action-atoms.ts",
@@ -881,13 +882,8 @@
       "rules": { "effecttsgo/new-promise": "off" }
     },
     {
-      // Browser UI, hooks, upload workers and the service worker use DOM timers outside any Effect program.
-      "files": [
-        "src/components/**/*.tsx",
-        "src/hooks/**",
-        "src/lib/clock-store.ts",
-        "src/routes/admin.$section.tsx"
-      ],
+      // Browser UI and hooks use DOM timers outside any Effect program.
+      "files": ["src/components/**/*.tsx", "src/hooks/**", "src/routes/admin.$section.tsx"],
       "rules": {
         "effecttsgo/global-timers": "off"
       }

@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react"
 
 import { discordEmbedScript, type DiscordEmbedOptions } from "./discord-embed"
+import { jsonText } from "./json-text"
 import { mediaImageUrl, parseManagedAvatarMediaId } from "./media-image"
 
 export const SITE_NAME = "PistonPost"
@@ -221,7 +222,7 @@ export function createSeoHead(options: SeoOptions) {
         ? [
             {
               type: "application/ld+json",
-              children: JSON.stringify(options.jsonLd)
+              children: jsonText(options.jsonLd)
                 .replaceAll("<", String.raw`\u003c`)
                 .replaceAll("\u2028", String.raw`\u2028`)
                 .replaceAll("\u2029", String.raw`\u2029`),

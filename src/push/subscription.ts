@@ -1,4 +1,5 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { Hex } from "effect/encoding"
 
 const base64UrlSchema = Schema.Trim.check(Schema.isMinLength(16))
   .check(Schema.isMaxLength(512))
@@ -45,7 +46,10 @@ export const pushSubscriptionInputSchema = Schema.Struct({
 
 export type PushSubscriptionInput = (typeof pushSubscriptionInputSchema)["Type"]
 
-export async function hashPushEndpoint(endpoint: string) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint))
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
+/** The SHA-256 hex digest of an endpoint, so the endpoint itself is never stored. */
+export function hashPushEndpoint(endpoint: string) {
+  // SHA-256 over plain bytes cannot fail, so a rejection is a defect.
+  return Effect.promise(() =>
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint)),
+  ).pipe(Effect.map((digest) => Hex.encode(new Uint8Array(digest))))
 }

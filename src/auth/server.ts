@@ -27,7 +27,7 @@ import * as schema from "@/db/schema"
 import { isValidUsername, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/domain/validation"
 import type { EmailContent } from "@/email/email"
 import { authenticationMessage } from "@/email/messages"
-import { bindingOperation, OperationError } from "@/server/operation"
+import { OperationError } from "@/server/operation"
 
 import { createAuthRedirectUrl } from "./auth-redirect"
 import { findUsernameOwner, syncProfileUsername } from "./profile"
@@ -291,9 +291,7 @@ export function createAuth(runtime: AuthRuntime) {
                 const requestedUsername = user["username"]
                 const owner =
                   typeof requestedUsername === "string"
-                    ? yield* bindingOperation("auth.username-owner", () =>
-                        findUsernameOwner(runtime.database, requestedUsername),
-                      )
+                    ? yield* findUsernameOwner(runtime.database, requestedUsername)
                     : undefined
                 if (owner !== undefined) return yield* rejectTakenUsername()
                 return undefined
@@ -316,9 +314,7 @@ export function createAuth(runtime: AuthRuntime) {
                     context?.path === "/admin/update-user"
                       ? Reflect.get(new Object(context.body), "userId")
                       : context?.context.session?.user.id
-                  const owner = yield* bindingOperation("auth.username-owner", () =>
-                    findUsernameOwner(runtime.database, requestedUsername),
-                  )
+                  const owner = yield* findUsernameOwner(runtime.database, requestedUsername)
                   if (owner !== undefined && owner !== targetUserId) {
                     return yield* rejectTakenUsername()
                   }
@@ -342,14 +338,12 @@ export function createAuth(runtime: AuthRuntime) {
             const updatedUsername = user["username"]
             if (typeof updatedUsername !== "string") return Promise.resolve()
             return run(
-              bindingOperation("auth.sync-profile-username", () =>
-                syncProfileUsername(runtime.database, {
-                  id: user.id,
-                  username: updatedUsername,
-                  displayUsername:
-                    typeof user["displayUsername"] === "string" ? user["displayUsername"] : null,
-                }),
-              ),
+              syncProfileUsername(runtime.database, {
+                id: user.id,
+                username: updatedUsername,
+                displayUsername:
+                  typeof user["displayUsername"] === "string" ? user["displayUsername"] : null,
+              }),
             )
           },
         },

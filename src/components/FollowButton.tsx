@@ -38,13 +38,14 @@ export function FollowButton({
   })
   const mutation = useMutation({
     mutationFn: (following: boolean) => setFollow({ data: { ...target, following } }),
-    onSuccess: async (nextState, following) => {
+    onSuccess: (nextState, following) => {
       captureAnalyticsEvent(following ? "follow_created" : "follow_removed", {
         target_type: target.kind,
       })
-      if (!viewerId) return
+      if (!viewerId) return undefined
       queryClient.setQueryData(followKeys.state(viewerId, target), nextState)
-      await queryClient.invalidateQueries({
+      // Returning the promise keeps the mutation pending until the following feed refetches.
+      return queryClient.invalidateQueries({
         queryKey: [...postFeedKeys.following, viewerId],
       })
     },

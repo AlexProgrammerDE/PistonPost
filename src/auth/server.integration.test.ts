@@ -38,7 +38,7 @@ function setup(
     turnstileSecret: options.production ? "1x0000000000000000000000000000000AA" : "unused",
     production: options.production ?? false,
     isManagedUserAvatar,
-    initializeProfile: (user) => Effect.promise(() => initializeUserProfile(database, user)),
+    initializeProfile: (user) => initializeUserProfile(database, user).pipe(Effect.orDie),
     beforeDeleteUser: (userId) =>
       Effect.sync(() => {
         deletionsStarted.push(userId)

@@ -1,19 +1,20 @@
+import { DateTime } from "effect"
+
 import type { PublicAtomFeedRecord } from "@/db/atom-feed-read-model"
 
 import { postMarkdownToPlainText } from "./markdown"
 import { SITE_DESCRIPTION, SITE_NAME, truncateDescription } from "./seo"
 import { escapeXml } from "./xml"
 
-const EMPTY_FEED_UPDATED_AT = new Date(0)
-
 function absoluteXmlUrl(origin: string, path: string) {
   return escapeXml(new URL(path, `${origin}/`).toString())
 }
 
+/** The newest update time as an ISO string. An empty feed uses the Unix epoch. */
 function feedUpdatedAt(records: readonly PublicAtomFeedRecord[]) {
-  let latest = EMPTY_FEED_UPDATED_AT
-  for (const record of records) if (record.updatedAt > latest) latest = record.updatedAt
-  return latest
+  let latest = 0
+  for (const record of records) latest = Math.max(latest, record.updatedAt.getTime())
+  return DateTime.formatIso(DateTime.makeUnsafe(latest))
 }
 
 function feedSummary(record: PublicAtomFeedRecord) {
@@ -54,7 +55,7 @@ export function buildAtomFeedXml(origin: string, records: readonly PublicAtomFee
   <subtitle type="text">${escapeXml(SITE_DESCRIPTION)}</subtitle>
   <link rel="self" type="application/atom+xml" href="${feedUrl}" />
   <link rel="alternate" type="text/html" href="${siteUrl}" />
-  <updated>${feedUpdatedAt(records).toISOString()}</updated>${entries ? `\n${entries}` : ""}
+  <updated>${feedUpdatedAt(records)}</updated>${entries ? `\n${entries}` : ""}
 </feed>
 `
 }

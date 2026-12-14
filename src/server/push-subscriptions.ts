@@ -55,9 +55,7 @@ const saveSubscription = Effect.fn("saveSubscription")(function* (
   if (input.expirationTime !== null && input.expirationTime <= (yield* Clock.currentTimeMillis)) {
     return yield* invalidInputFailure("This push subscription has already expired.")
   }
-  const endpointHash = yield* bindingOperation("saveSubscription.endpointHash", () =>
-    hashPushEndpoint(input.endpoint),
-  )
+  const endpointHash = yield* hashPushEndpoint(input.endpoint)
   const existing = yield* bindingOperation("saveSubscription.existing", () =>
     database
       .select({ id: schema.pushSubscriptions.id, userId: schema.pushSubscriptions.userId })
@@ -139,9 +137,7 @@ export const removePushSubscription = createServerFn({ method: "POST" })
       Effect.gen(function* () {
         const { database, session } = context
         yield* limitPushChanges(context.env.USER_RATE_LIMITER, session.user.id)
-        const endpointHash = yield* bindingOperation("removePushSubscription.endpointHash", () =>
-          hashPushEndpoint(data.endpoint),
-        )
+        const endpointHash = yield* hashPushEndpoint(data.endpoint)
         return yield* Effect.gen(function* () {
           yield* bindingOperation("removePushSubscription.operation", () =>
             database

@@ -2,9 +2,13 @@ import { describe, expect, test } from "bun:test"
 
 import { Effect } from "effect"
 
-import { allowRequest, requestCredential, routeClass } from "./request-rate-limit"
+import { requestAllowed, requestCredential, routeClass } from "./request-rate-limit"
 
 const origin = "https://post.pistonmaster.net"
+
+function allowRequest(...args: Parameters<typeof requestAllowed>) {
+  return Effect.runPromise(requestAllowed(...args))
+}
 const secret = "test-only-auth-secret-at-least-32-characters"
 
 /** Signs a session token the way Better Auth signs its session cookie. */

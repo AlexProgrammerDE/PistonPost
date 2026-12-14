@@ -1,8 +1,11 @@
 import { and, eq, inArray, ne } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
+import { DateTime, Effect } from "effect"
 
 import * as schema from "@/db/schema"
 import { isValidUsername, MAX_USERNAME_LENGTH } from "@/domain/validation"
+import { randomUuid } from "@/lib/server-uuid"
+import { bindingOperation, OperationError } from "@/server/operation"
 
 type ProfileDatabase = BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema>
 
@@ -33,31 +36,35 @@ function usernameFromEmail(email: string) {
 }
 
 function withRandomSuffix(base: string) {
-  const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, SUFFIX_LENGTH)
-  return `${base.slice(0, MAX_USERNAME_LENGTH - SUFFIX_LENGTH - 1)}-${suffix}`
+  return Effect.map(randomUuid, (uuid) => {
+    const suffix = uuid.replaceAll("-", "").slice(0, SUFFIX_LENGTH)
+    return `${base.slice(0, MAX_USERNAME_LENGTH - SUFFIX_LENGTH - 1)}-${suffix}`
+  })
 }
 
 /** Find a profile other than `exceptUserId` that already owns this username. */
-export async function findUsernameOwner(
+export const findUsernameOwner = Effect.fn("Profile.findUsernameOwner")(function* (
   database: ProfileDatabase,
   username: string,
   exceptUserId?: string,
 ) {
   const normalizedUsername = normalizeUsername(username)
-  const row = await database
-    .select({ userId: schema.profiles.userId })
-    .from(schema.profiles)
-    .where(
-      exceptUserId === undefined
-        ? eq(schema.profiles.normalizedUsername, normalizedUsername)
-        : and(
-            eq(schema.profiles.normalizedUsername, normalizedUsername),
-            ne(schema.profiles.userId, exceptUserId),
-          ),
-    )
-    .get()
+  const row = yield* bindingOperation("auth.username-owner", () =>
+    database
+      .select({ userId: schema.profiles.userId })
+      .from(schema.profiles)
+      .where(
+        exceptUserId === undefined
+          ? eq(schema.profiles.normalizedUsername, normalizedUsername)
+          : and(
+              eq(schema.profiles.normalizedUsername, normalizedUsername),
+              ne(schema.profiles.userId, exceptUserId),
+            ),
+      )
+      .get(),
+  )
   return row?.userId
-}
+})
 
 function preferredUsername(user: NewProfileUser) {
   for (const candidate of [user.displayUsername, user.username]) {
@@ -66,53 +73,70 @@ function preferredUsername(user: NewProfileUser) {
   return usernameFromEmail(user.email)
 }
 
+const INITIALIZE = "auth.initialize-profile"
+
 /**
  * Create the profile and settings rows for a new account.
  *
  * Only an existing profile for the same user is ignored. A username that
  * another profile owns gets a random suffix, so every account has a profile.
  */
-export async function initializeUserProfile(database: ProfileDatabase, user: NewProfileUser) {
-  const existing = await database
-    .select({ userId: schema.profiles.userId })
-    .from(schema.profiles)
-    .where(eq(schema.profiles.userId, user.id))
-    .get()
+export const initializeUserProfile = Effect.fn("Profile.initialize")(function* (
+  database: ProfileDatabase,
+  user: NewProfileUser,
+) {
+  const existing = yield* bindingOperation(INITIALIZE, () =>
+    database
+      .select({ userId: schema.profiles.userId })
+      .from(schema.profiles)
+      .where(eq(schema.profiles.userId, user.id))
+      .get(),
+  )
 
   if (!existing) {
     const base = preferredUsername(user)
-    const candidates = [
-      base,
-      ...Array.from({ length: SUFFIX_CANDIDATES }, () => withRandomSuffix(base)),
-    ]
-    const taken = await database
-      .select({ normalizedUsername: schema.profiles.normalizedUsername })
-      .from(schema.profiles)
-      .where(
-        inArray(
-          schema.profiles.normalizedUsername,
-          candidates.map((candidate) => normalizeUsername(candidate)),
-        ),
-      )
-      .all()
+    const suffixed = yield* Effect.replicateEffect(withRandomSuffix(base), SUFFIX_CANDIDATES)
+    const candidates = [base, ...suffixed]
+    const taken = yield* bindingOperation(INITIALIZE, () =>
+      database
+        .select({ normalizedUsername: schema.profiles.normalizedUsername })
+        .from(schema.profiles)
+        .where(
+          inArray(
+            schema.profiles.normalizedUsername,
+            candidates.map((candidate) => normalizeUsername(candidate)),
+          ),
+        )
+        .all(),
+    )
     const takenNames = new Set(taken.map(({ normalizedUsername }) => normalizedUsername))
     const username = candidates.find((candidate) => !takenNames.has(normalizeUsername(candidate)))
-    if (username === undefined) throw new Error("No free username was found for the new profile.")
+    if (username === undefined) {
+      return yield* OperationError.make({
+        operation: INITIALIZE,
+        cause: "No free username was found for the new profile.",
+      })
+    }
 
-    await database
-      .insert(schema.profiles)
-      .values({ userId: user.id, username, normalizedUsername: normalizeUsername(username) })
-      .onConflictDoNothing({ target: schema.profiles.userId })
+    yield* bindingOperation(INITIALIZE, () =>
+      database
+        .insert(schema.profiles)
+        .values({ userId: user.id, username, normalizedUsername: normalizeUsername(username) })
+        .onConflictDoNothing({ target: schema.profiles.userId }),
+    )
   }
 
-  await database
-    .insert(schema.userSettings)
-    .values({ userId: user.id })
-    .onConflictDoNothing({ target: schema.userSettings.userId })
-}
+  yield* bindingOperation(INITIALIZE, () =>
+    database
+      .insert(schema.userSettings)
+      .values({ userId: user.id })
+      .onConflictDoNothing({ target: schema.userSettings.userId }),
+  )
+  return undefined
+})
 
 /** Keep the profile username in step with a Better Auth username change. */
-export async function syncProfileUsername(
+export const syncProfileUsername = Effect.fn("Profile.syncUsername")(function* (
   database: ProfileDatabase,
   user: {
     readonly id: string
@@ -126,15 +150,18 @@ export async function syncProfileUsername(
       ? user.displayUsername
       : user.username
   const normalizedUsername = normalizeUsername(user.username)
+  const updatedAt = yield* DateTime.nowAsDate
 
-  await database
-    .update(schema.profiles)
-    .set({ username: displayUsername, normalizedUsername, updatedAt: new Date() })
-    .where(
-      and(
-        eq(schema.profiles.userId, user.id),
-        // Skip the write when nothing changed. Every user update runs this hook.
-        ne(schema.profiles.username, displayUsername),
+  yield* bindingOperation("auth.sync-profile-username", () =>
+    database
+      .update(schema.profiles)
+      .set({ username: displayUsername, normalizedUsername, updatedAt })
+      .where(
+        and(
+          eq(schema.profiles.userId, user.id),
+          // Skip the write when nothing changed. Every user update runs this hook.
+          ne(schema.profiles.username, displayUsername),
+        ),
       ),
-    )
-}
+  )
+})

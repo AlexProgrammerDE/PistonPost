@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema, Number as EffectNumber } from "effect"
+import { Clock, Context, Effect, Layer, Schema, Number as EffectNumber } from "effect"
 import * as webPush from "web-push"
 
 import { isTrustedPushEndpoint } from "./subscription"
@@ -51,31 +51,40 @@ export class PushTransport extends Context.Service<PushTransport, PushTransportS
   "pistonpost/push/transport/PushTransport",
 ) {}
 
-function retryAfterSeconds(headers: webPush.Headers) {
+function retryAfterSeconds(headers: webPush.Headers, now: number) {
   const raw = headers["retry-after"]
   if (!raw) return 60
   const seconds = Number(raw)
   if (Number.isInteger(seconds) && seconds > 0) return Math.min(seconds, 15 * 60)
   const date = Date.parse(raw)
   if (Number.isNaN(date)) return 60
-  return EffectNumber.clamp(Math.ceil((date - Date.now()) / 1000), { minimum: 1, maximum: 15 * 60 })
+  return EffectNumber.clamp(Math.ceil((date - now) / 1000), { minimum: 1, maximum: 15 * 60 })
 }
 
-export function classifyPushFailure(cause: unknown): PushTransportError {
+/** Sorts a send failure. `now` is the epoch time in milliseconds, for a Retry-After date. */
+export function classifyPushFailure(cause: unknown, now: number): PushTransportError {
   if (cause instanceof webPush.WebPushError) {
     if (cause.statusCode === 404 || cause.statusCode === 410) {
       return PushSubscriptionExpired.make({ statusCode: cause.statusCode })
     }
     if (cause.statusCode === 429) {
-      return PushRateLimited.make({ retryAfterSeconds: retryAfterSeconds(cause.headers) })
+      return PushRateLimited.make({ retryAfterSeconds: retryAfterSeconds(cause.headers, now) })
     }
     return PushDeliveryError.make({
       code: `provider-${cause.statusCode}`,
       retryable: cause.statusCode >= 500,
     })
   }
-  return PushDeliveryError.make({ code: "transport", retryable: true })
+  return transportFailure()
 }
+
+/** The provider rejected a send. It is classified before it leaves the transport. */
+class PushSendFailure extends Schema.TaggedError<
+  PushSendFailure,
+  { readonly brand: unique symbol }
+>()("PushSendFailure", { cause: Schema.Unknown }) {}
+
+const transportFailure = () => PushDeliveryError.make({ code: "transport", retryable: true })
 
 /** A failed private key read counts as a retryable transport failure. */
 export function createWebPushTransport<E>(config: {
@@ -91,8 +100,8 @@ export function createWebPushTransport<E>(config: {
       return Effect.gen(function* () {
         const json = yield* Schema.encodeEffect(Schema.fromJsonString(pushPayloadSchema))(
           payload,
-        ).pipe(Effect.mapError(classifyPushFailure))
-        const privateKey = yield* config.privateKey.pipe(Effect.mapError(classifyPushFailure))
+        ).pipe(Effect.mapError(transportFailure))
+        const privateKey = yield* config.privateKey.pipe(Effect.mapError(transportFailure))
         yield* Effect.tryPromise({
           try: () =>
             webPush.sendNotification(target, json, {
@@ -106,8 +115,15 @@ export function createWebPushTransport<E>(config: {
                 privateKey,
               },
             }),
-          catch: classifyPushFailure,
-        })
+          catch: (cause) => PushSendFailure.make({ cause }),
+        }).pipe(
+          // Classify when the failure arrives, so a Retry-After date counts from then.
+          Effect.catchTag("PushSendFailure", ({ cause }) =>
+            Effect.flatMap(Clock.currentTimeMillis, (now) =>
+              Effect.fail(classifyPushFailure(cause, now)),
+            ),
+          ),
+        )
       })
     },
   }

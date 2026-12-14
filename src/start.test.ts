@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test"
 
+import { Effect } from "effect"
+
 import { malformedServerFunctionPayload } from "./start"
+
+function checkPayload(request: Request) {
+  return Effect.runPromise(malformedServerFunctionPayload(request))
+}
 
 const endpoint = "http://localhost:3000/_serverFn/example"
 
 describe("server function payload check", () => {
   test("rejects a GET payload that is not JSON with the public invalid input error", async () => {
-    const response = await malformedServerFunctionPayload(
-      new Request(`${endpoint}?payload=garbage`),
-    )
+    const response = await checkPayload(new Request(`${endpoint}?payload=garbage`))
 
     if (!response) throw new Error("Expected the malformed payload to be rejected.")
     expect(response.status).toBe(400)
@@ -22,7 +26,7 @@ describe("server function payload check", () => {
   })
 
   test("rejects a JSON POST body that does not parse", async () => {
-    const response = await malformedServerFunctionPayload(
+    const response = await checkPayload(
       new Request(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -41,11 +45,9 @@ describe("server function payload check", () => {
       body: JSON.stringify({ t: 10 }),
     })
 
-    expect(
-      await malformedServerFunctionPayload(new Request(`${endpoint}?payload=${payload}`)),
-    ).toBeNull()
-    expect(await malformedServerFunctionPayload(new Request(endpoint))).toBeNull()
-    expect(await malformedServerFunctionPayload(post)).toBeNull()
+    expect(await checkPayload(new Request(`${endpoint}?payload=${payload}`))).toBeNull()
+    expect(await checkPayload(new Request(endpoint))).toBeNull()
+    expect(await checkPayload(post)).toBeNull()
     expect(await post.text()).toBe('{"t":10}')
   })
 })

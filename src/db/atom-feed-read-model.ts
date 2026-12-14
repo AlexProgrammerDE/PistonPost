@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 
 import { searchIndexingTrustCondition } from "@/lib/search-indexing"
 import { bindingOperation } from "@/server/operation"
@@ -30,6 +30,7 @@ export type PublicAtomFeedRecord = {
 export const listPublicAtomFeedRecords = Effect.fn("AtomFeed.records")(function* (
   database: ReadDatabase,
 ) {
+  const now = yield* DateTime.nowAsDate
   const rows = yield* bindingOperation("atom-feed.records", () =>
     database
       .select({
@@ -50,7 +51,7 @@ export const listPublicAtomFeedRecords = Effect.fn("AtomFeed.records")(function*
         and(
           eq(posts.status, "published"),
           eq(posts.visibility, "public"),
-          searchIndexingTrustCondition(),
+          searchIndexingTrustCondition(now),
           notBannedAccount(posts.authorId),
         ),
       )

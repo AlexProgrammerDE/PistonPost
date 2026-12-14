@@ -1,9 +1,11 @@
 "use client"
 
-import { useSyncExternalStore } from "react"
+import { useAtomValue } from "@effect/atom-react"
+import { DateTime as EffectDateTime } from "effect"
+import { AsyncResult } from "effect/reactivity"
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { clockStore } from "@/lib/clock-store"
+import { nowAtom } from "@/lib/clock-atom"
 import {
   formatAbsoluteDate,
   formatAbsoluteDateTime,
@@ -22,15 +24,12 @@ export function DateTime({
   readonly presentation?: DateTimePresentation
   readonly className?: string
 }) {
-  const now = useSyncExternalStore(
-    clockStore.subscribe,
-    clockStore.getSnapshot,
-    clockStore.getServerSnapshot,
-  )
+  const clock = useAtomValue(nowAtom)
+  const now = AsyncResult.isSuccess(clock) ? clock.value : null
   const exact = formatAbsoluteDateTime(value, now === null ? "UTC" : undefined)
   const label =
     presentation === "relative" && now !== null
-      ? formatRelativeDateTime(value, new Date(now))
+      ? formatRelativeDateTime(value, EffectDateTime.toDateUtc(EffectDateTime.makeUnsafe(now)))
       : formatAbsoluteDate(value, now === null ? "UTC" : undefined)
 
   return (

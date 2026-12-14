@@ -359,6 +359,7 @@ export const getPublicProfileRead = Effect.fn("getPublicProfileRead")(function* 
   database: ReadDatabase,
   username: string,
 ) {
+  const now = yield* DateTime.nowAsDate
   const profile = yield* bindingOperation("getPublicProfileRead.profile", () =>
     database
       .select({
@@ -449,11 +450,14 @@ export const getPublicProfileRead = Effect.fn("getPublicProfileRead")(function* 
     recentPosts: recentPosts.filter(
       (post): post is typeof post & { publishedAt: Date } => post.publishedAt !== null,
     ),
-    searchIndexable: isSearchIndexingTrusted({
-      createdAt: profile.accountCreatedAt,
-      emailVerified: profile.emailVerified,
-      role: profile.role,
-    }),
+    searchIndexable: isSearchIndexingTrusted(
+      {
+        createdAt: profile.accountCreatedAt,
+        emailVerified: profile.emailVerified,
+        role: profile.role,
+      },
+      now,
+    ),
   }
 })
 
@@ -461,6 +465,7 @@ export const getPublicTagRead = Effect.fn("getPublicTagRead")(function* (
   database: ReadDatabase,
   normalizedName: string,
 ) {
+  const now = yield* DateTime.nowAsDate
   const tag = yield* bindingOperation("getPublicTagRead.tag", () =>
     database
       .select({ id: tags.id, displayName: tags.displayName, normalizedName: tags.normalizedName })
@@ -500,7 +505,7 @@ export const getPublicTagRead = Effect.fn("getPublicTagRead")(function* (
               eq(posts.status, "published"),
               eq(posts.visibility, "public"),
               notBannedAccount(posts.authorId),
-              searchIndexingTrustCondition(),
+              searchIndexingTrustCondition(now),
             ),
           )
           .limit(1)
@@ -513,9 +518,9 @@ export const getPublicTagRead = Effect.fn("getPublicTagRead")(function* (
   return publicPost ? { ...tag, searchIndexable: trustedPost !== undefined } : null
 })
 
-function sitemapProfileCondition() {
+function sitemapProfileCondition(now: Date) {
   return and(
-    searchIndexingTrustCondition(),
+    searchIndexingTrustCondition(now),
     notBannedAccount(profiles.userId),
     sql`exists (
       select 1 from ${posts} sitemap_posts
@@ -528,11 +533,11 @@ function sitemapProfileCondition() {
   )
 }
 
-function sitemapTagCondition() {
+function sitemapTagCondition(now: Date) {
   return and(
     eq(posts.status, "published"),
     eq(posts.visibility, "public"),
-    searchIndexingTrustCondition(),
+    searchIndexingTrustCondition(now),
     notBannedAccount(posts.authorId),
     // Legacy tags made only of dots resolve to another path, such as /tag/ or /.
     sql`trim(${tags.normalizedName}, '.') <> ''`,
@@ -542,6 +547,7 @@ function sitemapTagCondition() {
 export const getPublicSitemapCounts = Effect.fn("getPublicSitemapCounts")(function* (
   database: ReadDatabase,
 ) {
+  const now = yield* DateTime.nowAsDate
   const [postCount, profileCount, tagCount] = yield* Effect.all(
     [
       bindingOperation("getPublicSitemapCounts.posts", () =>
@@ -553,7 +559,7 @@ export const getPublicSitemapCounts = Effect.fn("getPublicSitemapCounts")(functi
             and(
               eq(posts.status, "published"),
               eq(posts.visibility, "public"),
-              searchIndexingTrustCondition(),
+              searchIndexingTrustCondition(now),
               notBannedAccount(posts.authorId),
             ),
           )
@@ -564,7 +570,7 @@ export const getPublicSitemapCounts = Effect.fn("getPublicSitemapCounts")(functi
           .select({ value: count() })
           .from(profiles)
           .innerJoin(user, eq(user.id, profiles.userId))
-          .where(sitemapProfileCondition())
+          .where(sitemapProfileCondition(now))
           .get(),
       ),
       bindingOperation("getPublicSitemapCounts.tags", () =>
@@ -574,7 +580,7 @@ export const getPublicSitemapCounts = Effect.fn("getPublicSitemapCounts")(functi
           .innerJoin(postTags, eq(postTags.tagId, tags.id))
           .innerJoin(posts, eq(posts.id, postTags.postId))
           .innerJoin(user, eq(user.id, posts.authorId))
-          .where(sitemapTagCondition())
+          .where(sitemapTagCondition(now))
           .get(),
       ),
     ],
@@ -599,6 +605,7 @@ export const listPublicPostSitemapRecords = Effect.fn("listPublicPostSitemapReco
   offset: number,
   limit: number,
 ) {
+  const now = yield* DateTime.nowAsDate
   const sitemapPosts = database
     .select({
       id: posts.id,
@@ -613,7 +620,7 @@ export const listPublicPostSitemapRecords = Effect.fn("listPublicPostSitemapReco
       and(
         eq(posts.status, "published"),
         eq(posts.visibility, "public"),
-        searchIndexingTrustCondition(),
+        searchIndexingTrustCondition(now),
         notBannedAccount(posts.authorId),
       ),
     )
@@ -674,6 +681,7 @@ export const listPublicPostSitemapRecords = Effect.fn("listPublicPostSitemapReco
 
 export const listPublicProfileSitemapRecords = Effect.fn("listPublicProfileSitemapRecords")(
   function* (database: ReadDatabase, offset: number, limit: number) {
+    const now = yield* DateTime.nowAsDate
     // A profile page lists the author's posts, so it changes when one of them changes.
     const lastModified = sql<number>`max(
     ${profiles.updatedAt},
@@ -689,7 +697,7 @@ export const listPublicProfileSitemapRecords = Effect.fn("listPublicProfileSitem
         .select({ username: profiles.normalizedUsername, updatedAt: lastModified })
         .from(profiles)
         .innerJoin(user, eq(user.id, profiles.userId))
-        .where(sitemapProfileCondition())
+        .where(sitemapProfileCondition(now))
         .orderBy(asc(user.createdAt), asc(profiles.userId))
         .limit(limit)
         .offset(offset),
@@ -706,6 +714,7 @@ export const listPublicTagSitemapRecords = Effect.fn("listPublicTagSitemapRecord
   offset: number,
   limit: number,
 ) {
+  const now = yield* DateTime.nowAsDate
   const lastModified = sql<number>`max(${posts.updatedAt})`
   const rows = yield* bindingOperation("listPublicTagSitemapRecords.rows", () =>
     database
@@ -714,7 +723,7 @@ export const listPublicTagSitemapRecords = Effect.fn("listPublicTagSitemapRecord
       .innerJoin(postTags, eq(postTags.tagId, tags.id))
       .innerJoin(posts, eq(posts.id, postTags.postId))
       .innerJoin(user, eq(user.id, posts.authorId))
-      .where(sitemapTagCondition())
+      .where(sitemapTagCondition(now))
       .groupBy(tags.id, tags.normalizedName, tags.createdAt)
       .orderBy(asc(tags.createdAt), asc(tags.id))
       .limit(limit)
@@ -735,6 +744,7 @@ const hydratePublicPosts = Effect.fn("hydratePublicPosts")(function* (
   database: ReadDatabase,
   postRows: readonly BasePostRow[],
 ) {
+  const now = yield* DateTime.nowAsDate
   const postIds = postRows.map((post) => post.id)
   if (postIds.length === 0) return []
 
@@ -809,11 +819,14 @@ const hydratePublicPosts = Effect.fn("hydratePublicPosts")(function* (
       normalizedUsername: post.authorNormalizedUsername,
       name: post.authorName,
       image: post.authorImage,
-      searchIndexable: isSearchIndexingTrusted({
-        createdAt: post.authorCreatedAt,
-        emailVerified: post.authorEmailVerified,
-        role: post.authorRole,
-      }),
+      searchIndexable: isSearchIndexingTrusted(
+        {
+          createdAt: post.authorCreatedAt,
+          emailVerified: post.authorEmailVerified,
+          role: post.authorRole,
+        },
+        now,
+      ),
     },
     media: mediaRows.filter((media) => media.postId === post.id),
     tags: tagRows.filter((tag) => tag.postId === post.id),

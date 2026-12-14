@@ -146,8 +146,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
           ),
         )
       }),
-    initializeProfile: (user) =>
-      bindingOperation("auth.initialize-profile", () => initializeUserProfile(database, user)),
+    initializeProfile: (user) => initializeUserProfile(database, user),
     beforeDeleteUser,
   })
 })

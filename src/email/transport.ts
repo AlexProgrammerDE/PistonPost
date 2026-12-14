@@ -1,7 +1,9 @@
 import { Context, Effect, Layer, Schema } from "effect"
 
 import type { EmailContent, RenderedEmail } from "./email"
-import { renderEmail } from "./render-email"
+import { renderEmail, type EmailRenderError } from "./render-email"
+
+export { EmailRenderError } from "./render-email"
 
 export type EmailAddress = Readonly<{ email: string; name: string }>
 
@@ -22,13 +24,6 @@ export class EmailDeliveryError extends Schema.TaggedError<
   retryable: Schema.Boolean,
 }) {}
 
-export class EmailRenderError extends Schema.TaggedError<
-  EmailRenderError,
-  { readonly brand: unique symbol }
->()("EmailRenderError", {
-  message: Schema.String,
-}) {}
-
 export type EmailTransportService = {
   readonly send: (message: OutboundEmail) => Effect.Effect<void, EmailDeliveryError>
 }
@@ -45,14 +40,7 @@ export class EmailRenderer extends Context.Service<EmailRenderer, EmailRendererS
   "pistonpost/email/transport/EmailRenderer",
 ) {
   static readonly layer = Layer.succeed(EmailRenderer, {
-    render: (content) =>
-      Effect.tryPromise({
-        try: () => renderEmail(content),
-        catch: (cause) =>
-          EmailRenderError.make({
-            message: cause instanceof Error ? cause.message : "Email rendering failed.",
-          }),
-      }),
+    render: renderEmail,
   })
 }
 
@@ -108,8 +96,8 @@ export function createCloudflareEmailTransport(
   return {
     send: (message) =>
       Effect.tryPromise({
-        try: async () => {
-          await binding.send({
+        try: () =>
+          binding.send({
             to: message.to,
             from: message.from,
             replyTo: message.replyTo,
@@ -117,8 +105,7 @@ export function createCloudflareEmailTransport(
             html: message.html,
             text: message.text,
             headers: message.headers,
-          })
-        },
+          }),
         catch: (cause) => {
           const code = providerErrorCode(cause)
           return EmailDeliveryError.make({

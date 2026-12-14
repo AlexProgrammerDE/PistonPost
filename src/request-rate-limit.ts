@@ -173,7 +173,7 @@ function isSessionRead(request: Request, pathname: string) {
  *   address do not share it. Forged, unsigned, or unverifiable credentials stay anonymous.
  * - Anonymous traffic and public media use a per-address budget for each route class.
  */
-const requestAllowed = Effect.fn("RateLimit.requestAllowed")(function* (
+export const requestAllowed = Effect.fn("RateLimit.requestAllowed")(function* (
   request: Request,
   env: RateLimitBindings,
 ) {
@@ -197,8 +197,3 @@ const requestAllowed = Effect.fn("RateLimit.requestAllowed")(function* (
   }
   return yield* allows(env.ANON_RATE_LIMITER, `${address}:${route}`)
 })
-
-/** Promise adapter for the Worker fetch handler, which runs before TanStack takes the request. */
-export function allowRequest(request: Request, env: RateLimitBindings) {
-  return Effect.runPromise(requestAllowed(request, env))
-}

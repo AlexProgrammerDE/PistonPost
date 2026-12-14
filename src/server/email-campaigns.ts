@@ -81,9 +81,7 @@ export const previewEmailCampaign = createServerFn({ method: "POST" })
   .validator(serverFunctionValidator(campaignInput))
   .handler(({ context, data }) =>
     runRequestEffect(
-      bindingOperation("previewEmailCampaign.operation", () =>
-        renderEmail(campaignContent(data, context.runtime.config.PUBLIC_APP_URL.toString())),
-      ),
+      renderEmail(campaignContent(data, context.runtime.config.PUBLIC_APP_URL.toString())),
     ),
   )
 

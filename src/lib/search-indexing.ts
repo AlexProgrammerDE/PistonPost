@@ -1,4 +1,5 @@
 import { and, eq, lte, or } from "drizzle-orm"
+import { DateTime } from "effect"
 
 import { user } from "@/db/schema"
 
@@ -12,13 +13,16 @@ type SearchIndexingAccount = {
   readonly role: string | null
 }
 
-export function isSearchIndexingTrusted(account: SearchIndexingAccount, now = new Date()) {
+export function isSearchIndexingTrusted(account: SearchIndexingAccount, now: Date) {
   if (account.role === "admin") return true
   if (!account.emailVerified) return false
   return account.createdAt.getTime() <= now.getTime() - SEARCH_INDEXING_PROBATION_MS
 }
 
-export function searchIndexingTrustCondition(now = new Date()) {
-  const cutoff = new Date(now.getTime() - SEARCH_INDEXING_PROBATION_MS)
+export function searchIndexingTrustCondition(now: Date) {
+  const cutoff = DateTime.makeUnsafe(now).pipe(
+    DateTime.subtract({ days: SEARCH_INDEXING_PROBATION_DAYS }),
+    DateTime.toDateUtc,
+  )
   return or(eq(user.role, "admin"), and(eq(user.emailVerified, true), lte(user.createdAt, cutoff)))
 }
