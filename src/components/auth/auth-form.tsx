@@ -91,8 +91,9 @@ export function clearAuthFormFieldServerError(form: AnyFormApi, fieldName: strin
 }
 
 /**
- * Shows a rejected password against the form's password field. The action still fails, so the submit
- * fails, and other errors keep the form's server error.
+ * Shows a rejected password against the form's password field and settles the action. Other errors
+ * still fail it, so the form shows them as its server error. A failure here would replace the field
+ * error with that form error.
  */
 export function showInvalidPasswordOnField(
   form: AnyFormApi,
@@ -101,12 +102,14 @@ export function showInvalidPasswordOnField(
 ) {
   return <A, R>(action: Effect.Effect<A, AuthCallError, R>) =>
     action.pipe(
-      Effect.tapError(({ cause }) =>
-        Effect.sync(() => {
-          if (getAuthErrorCode(cause) !== "INVALID_PASSWORD") return
-          const message = getAuthErrorMessage(cause, localization) ?? localization.errors.generic
-          form.setErrorMap({ onServer: { fields: { [fieldName]: { message } } } })
-        }),
+      Effect.asVoid,
+      Effect.catchIf(
+        ({ cause }) => getAuthErrorCode(cause) === "INVALID_PASSWORD",
+        ({ cause }) =>
+          Effect.sync(() => {
+            const message = getAuthErrorMessage(cause, localization) ?? localization.errors.generic
+            form.setErrorMap({ onServer: { fields: { [fieldName]: { message } } } })
+          }),
       ),
     )
 }
