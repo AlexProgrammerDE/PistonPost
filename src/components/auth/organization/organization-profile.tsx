@@ -22,7 +22,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -59,7 +59,7 @@ export function OrganizationProfile({
     onSuccess: () => toast.success(organizationLocalization.organizationUpdatedSuccess),
   })
 
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(additionalFields),

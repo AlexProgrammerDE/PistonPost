@@ -18,7 +18,7 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authActionAtom, authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { emailOtpPlugin } from "@/lib/auth/email-otp-plugin"
 import { cn } from "@/lib/utils"
 
@@ -110,7 +110,7 @@ export function ChangeEmailOtp({ className }: ChangeEmailOtpProps) {
 
   const isPending = isSending || isRequesting || isChanging
   const runAuthAction = useAtomSet(authActionAtom)
-  const runAuthActionPromise = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthActionPromise = useAtomSet(authPromiseActionAtom, { mode: "promise" })
 
   const submitCode = (completedCode: string) => {
     if (isPending || state.step === "email") return Effect.void

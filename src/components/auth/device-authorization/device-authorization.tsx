@@ -30,7 +30,12 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@/components/ui/input-otp"
 import { Separator } from "@/components/ui/separator"
 import { Spinner } from "@/components/ui/spinner"
-import { type AuthCallError, authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import {
+  authActionAtom,
+  authCall,
+  type AuthCallError,
+  authPromiseActionAtom,
+} from "@/lib/auth/auth-action-atom"
 import { deviceAuthorizationPlugin } from "@/lib/auth/device-authorization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -289,7 +294,7 @@ function DeviceCodeForm({
   const firstGroup = slots.slice(0, groupBreak)
   const secondGroup = slots.slice(groupBreak)
   const errorId = "device-code-error"
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const startAuthAction = useAtomSet(authActionAtom)
   const form = useAuthForm({
     defaultValues: { userCode: initialUserCode },

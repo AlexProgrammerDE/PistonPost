@@ -31,7 +31,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { useSignInContinuation } from "@/lib/auth/use-sign-in-continuation"
 import { cn } from "@/lib/utils"
 
@@ -90,7 +90,7 @@ export function SignIn({ className, socialLayout, socialPosition = "bottom" }: S
   const passkeyAutoFill = isPasskeyAutoFillEnabled(plugins)
 
   const [isPasswordVisible, setIsPasswordVisible] = useState(false)
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: { email: "", password: "", rememberMe: false },
     onSubmit: ({ value }) => {

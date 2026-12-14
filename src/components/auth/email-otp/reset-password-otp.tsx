@@ -25,7 +25,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authActionAtom, authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { emailOtpPlugin } from "@/lib/auth/email-otp-plugin"
 import { cn } from "@/lib/utils"
 
@@ -113,7 +113,7 @@ export function ResetPasswordOtp({ className }: ResetPasswordOtpProps) {
     })
 
   const runAuthAction = useAtomSet(authActionAtom)
-  const runAuthActionPromise = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthActionPromise = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       code: "",

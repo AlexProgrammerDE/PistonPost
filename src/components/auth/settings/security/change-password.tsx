@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 import { isAuthFormFieldInvalid, useAuthForm } from "../../auth-form"
@@ -205,7 +205,7 @@ function ChangePasswordForm({
 
   const [isCompromised, setIsCompromised] = useState(false)
 
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       confirmPassword: "",

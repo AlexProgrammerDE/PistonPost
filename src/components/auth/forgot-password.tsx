@@ -8,7 +8,7 @@ import { useId } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 import { isAuthFormFieldInvalid, useAuthForm } from "./auth-form"
@@ -47,7 +47,7 @@ export function ForgotPassword({ className }: ForgotPasswordProps) {
     },
   })
 
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: { email: "" },
     onSubmit: ({ value }) =>

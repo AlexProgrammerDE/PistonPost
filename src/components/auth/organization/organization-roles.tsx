@@ -65,7 +65,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -565,7 +565,7 @@ function RoleDialog({
     () => fieldsWithModelValues(roleFields, role ?? {}),
     [role, roleFields],
   )
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(configuredRoleFields),

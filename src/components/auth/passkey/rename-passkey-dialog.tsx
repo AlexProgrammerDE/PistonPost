@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { passkeyPlugin } from "@/lib/auth/passkey-plugin"
 
 import { useAuthForm } from "../auth-form"
@@ -38,7 +38,7 @@ export function RenamePasskeyDialog({
   const updatePasskey = useUpdatePasskey(authClient, {
     onSuccess: () => onOpenChange(false),
   })
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: { name: passkey.name ?? "" },
     onSubmit: ({ value }) => {

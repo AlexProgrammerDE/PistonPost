@@ -61,7 +61,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 
 import { getAuthAdditionalFieldValidators, isAuthFormFieldInvalid, useAuthForm } from "../auth-form"
@@ -260,7 +260,7 @@ function TeamDialog({
     () => fieldsWithModelValues(teamFields, team ?? {}),
     [team, teamFields],
   )
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(configuredTeamFields),

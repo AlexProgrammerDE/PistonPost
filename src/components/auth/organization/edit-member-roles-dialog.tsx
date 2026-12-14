@@ -32,7 +32,7 @@ import {
   FieldTitle,
 } from "@/components/ui/field"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 
 import { useAuthForm } from "../auth-form"
@@ -83,7 +83,7 @@ export function EditMemberRolesDialog({
       onOpenChange(false)
     },
   })
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       roles: selectedMemberRoles(member.role, allowMultipleRoles, protectedRole),

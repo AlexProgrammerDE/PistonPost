@@ -29,7 +29,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authActionAtom, authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { twoFactorPlugin } from "@/lib/auth/two-factor-plugin"
 import { useTwoFactorPasswordRequirement } from "@/lib/auth/use-two-factor-password"
 
@@ -65,7 +65,7 @@ export function EnableTwoFactorDialog({ open, onOpenChange }: EnableTwoFactorDia
 
   const twoFactorClient = authClient as TwoFactorAuthClient
   const runAuthAction = useAtomSet(authActionAtom)
-  const runAuthActionPromise = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthActionPromise = useAtomSet(authPromiseActionAtom, { mode: "promise" })
 
   const [step, setStep] = useState<EnrollmentStep>("password")
   const [method, setMethod] = useState<TwoFactorMethod>(enrollmentMethods[0] ?? "totp")

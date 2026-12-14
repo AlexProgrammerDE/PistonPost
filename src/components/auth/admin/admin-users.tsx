@@ -115,7 +115,12 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { adminPlugin } from "@/lib/auth/admin-plugin"
-import { authActionAtom, authCall, type AuthCallError } from "@/lib/auth/auth-action-atom"
+import {
+  authActionAtom,
+  authCall,
+  type AuthCallError,
+  authPromiseActionAtom,
+} from "@/lib/auth/auth-action-atom"
 
 import { getAuthAdditionalFieldValidators, useAuthForm } from "../auth-form"
 import { useServerTableState } from "../server-table-state"
@@ -649,7 +654,7 @@ function CreateUserDialog({
     user: ["set-role"],
   })
   const additionalFields = auth.additionalFields ?? []
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(additionalFields),
@@ -980,7 +985,7 @@ function UserInspector({
       ),
     [auth.additionalFields, user],
   )
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const profileForm = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(configuredUserFields),

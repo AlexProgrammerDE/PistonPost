@@ -12,7 +12,7 @@ import { useCallback, useMemo } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
 import { passkeyPlugin } from "@/lib/auth/passkey-plugin"
 import { cn } from "@/lib/utils"
 
@@ -33,7 +33,7 @@ export function PasskeyButton({ view }: PasskeyButtonProps) {
   const { localization: passkeyLocalization } = useAuthPlugin(passkeyPlugin)
   const queryClient = useQueryClient()
 
-  const runAuthAction = useAtomSet(authActionAtom, { mode: "promise" })
+  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const handleSuccess = useCallback(
     () =>
       runAuthAction(
