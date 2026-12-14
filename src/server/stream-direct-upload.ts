@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Base64 } from "effect/encoding"
+import { HttpClient, HttpClientRequest } from "effect/http"
 
 import { MAX_VIDEO_DURATION_SECONDS } from "@/lib/uploads/video-upload-policy"
 
@@ -30,7 +31,6 @@ type StreamDirectUploadInput = {
   readonly expiresAt: Date
   readonly scheduledDeletion: Date
   readonly thumbnailTimestampPct: number
-  readonly fetch?: (input: URL | RequestInfo, init?: RequestInit) => Promise<Response>
 }
 
 /** Matches the Stream binding error for a video that no longer exists. */
@@ -75,38 +75,46 @@ function validUploadUrl(value: string | null) {
 export const createStreamDirectUpload = Effect.fn("createStreamDirectUpload")(function* (
   input: StreamDirectUploadInput,
 ) {
-  const requestFetch = input.fetch ?? globalThis.fetch
   const endpoint = new URL(
     `/client/v4/accounts/${encodeURIComponent(input.accountId)}/stream`,
     STREAM_API_ORIGIN,
   )
   endpoint.searchParams.set("direct_user", "true")
 
-  const response = yield* Effect.tryPromise({
-    try: (signal) =>
-      requestFetch(endpoint, {
-        method: "POST",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(STREAM_API_TIMEOUT_MS)]),
-        headers: {
-          Authorization: `Bearer ${input.apiToken}`,
-          "Tus-Resumable": "1.0.0",
-          "Upload-Length": input.byteSize.toString(),
-          "Upload-Creator": input.creator,
-          "Upload-Metadata": streamUploadMetadata(input),
-        },
-      }),
-    catch: (cause) => StreamDirectUploadError.make({ operation: "create", status: null, cause }),
-  })
+  // The deadline interrupts the request, which aborts it.
+  const response = yield* HttpClient.HttpClient.pipe(
+    Effect.flatMap((client) =>
+      client.execute(
+        HttpClientRequest.post(endpoint).pipe(
+          HttpClientRequest.setHeaders({
+            Authorization: `Bearer ${input.apiToken}`,
+            "Tus-Resumable": "1.0.0",
+            "Upload-Length": input.byteSize.toString(),
+            "Upload-Creator": input.creator,
+            "Upload-Metadata": streamUploadMetadata(input),
+          }),
+        ),
+      ),
+    ),
+    Effect.timeoutOrElse({
+      duration: STREAM_API_TIMEOUT_MS,
+      orElse: () =>
+        Effect.fail(StreamDirectUploadError.make({ operation: "create", status: null })),
+    }),
+    Effect.catchTag("HttpClientError", (cause) =>
+      Effect.fail(StreamDirectUploadError.make({ operation: "create", status: null, cause })),
+    ),
+  )
 
-  if (!response.ok) {
+  if (response.status < 200 || response.status >= 300) {
     return yield* StreamDirectUploadError.make({
       operation: "create",
       status: response.status,
     })
   }
 
-  const uploadUrl = validUploadUrl(response.headers.get("location"))
-  const streamUid = response.headers.get("stream-media-id")?.trim()
+  const uploadUrl = validUploadUrl(response.headers["location"] ?? null)
+  const streamUid = response.headers["stream-media-id"]?.trim()
   if (!uploadUrl || !streamUid) {
     return yield* StreamDirectUploadError.make({
       operation: "validate-response",

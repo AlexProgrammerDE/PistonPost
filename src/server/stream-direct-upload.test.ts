@@ -3,12 +3,23 @@ import { describe, expect, mock, test } from "bun:test"
 import { Effect, Exit } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { fetchLayer } from "@/tests/fetch-layer"
 
 import {
   createStreamDirectUpload,
   isStreamNotFoundError,
   streamUploadMetadata,
 } from "./stream-direct-upload"
+
+type TestFetch = Parameters<typeof fetchLayer>[0]
+
+/** Runs `createStreamDirectUpload` with its HTTP requests sent to a test fetch function. */
+function create({
+  fetch,
+  ...input
+}: Parameters<typeof createStreamDirectUpload>[0] & { readonly fetch: TestFetch }) {
+  return createStreamDirectUpload(input).pipe(Effect.provide(fetchLayer(fetch)))
+}
 
 const input = {
   accountId: "0123456789abcdef0123456789abcdef",
@@ -37,7 +48,7 @@ describe("Stream direct uploads", () => {
           ),
       )
 
-      const result = yield* createStreamDirectUpload({ ...input, fetch: request })
+      const result = yield* create({ ...input, fetch: request })
 
       expect(result).toEqual({
         uploadUrl: "https://upload.videodelivery.net/upload-id",
@@ -63,13 +74,13 @@ describe("Stream direct uploads", () => {
   effectTest("rejects provider errors and untrusted upload locations", () =>
     Effect.gen(function* () {
       const providerFailure = yield* Effect.exit(
-        createStreamDirectUpload({
+        create({
           ...input,
           fetch: () => Promise.resolve(new Response(null, { status: 429 })),
         }),
       )
       const untrustedLocation = yield* Effect.exit(
-        createStreamDirectUpload({
+        create({
           ...input,
           fetch: () =>
             Promise.resolve(

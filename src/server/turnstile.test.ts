@@ -5,8 +5,19 @@ import { TestClock } from "effect/testing"
 
 import { TURNSTILE_ACTIONS } from "@/lib/turnstile"
 import { effectTest } from "@/tests/effect-test"
+import { fetchLayer } from "@/tests/fetch-layer"
 
 import { allowedTurnstileHostnames, verifyTurnstile } from "./turnstile"
+
+type TestFetch = Parameters<typeof fetchLayer>[0]
+
+/** Runs `verifyTurnstile` with its HTTP requests sent to a test fetch function. */
+function verify({
+  fetch,
+  ...input
+}: Parameters<typeof verifyTurnstile>[0] & { readonly fetch: TestFetch }) {
+  return verifyTurnstile(input).pipe(Effect.provide(fetchLayer(fetch)))
+}
 
 const requestBodySchema = Schema.Struct({
   secret: Schema.String,
@@ -47,7 +58,7 @@ describe("Turnstile verification", () => {
         () => Promise.resolve(siteverifyResponse()),
       )
 
-      const result = yield* verifyTurnstile({ ...input, fetch: request })
+      const result = yield* verify({ ...input, fetch: request })
 
       expect(result).toEqual({
         action: TURNSTILE_ACTIONS.createPost,
@@ -83,9 +94,7 @@ describe("Turnstile verification", () => {
       const exits = yield* Effect.forEach(
         attempts,
         (response) =>
-          Effect.exit(
-            verifyTurnstile({ ...input, fetch: () => Promise.resolve(response.clone()) }),
-          ),
+          Effect.exit(verify({ ...input, fetch: () => Promise.resolve(response.clone()) })),
         { concurrency: "unbounded" },
       )
       for (const exit of exits) {
@@ -115,14 +124,14 @@ describe("Turnstile verification", () => {
         fetch: () => Promise.resolve(testResponse.clone()),
       }
 
-      const result = yield* verifyTurnstile(localInput)
+      const result = yield* verify(localInput)
       expect(result).toEqual({
         action: TURNSTILE_ACTIONS.createPost,
         hostname: "example.com",
       })
 
       const productionSecretExit = yield* Effect.exit(
-        verifyTurnstile({ ...localInput, secret: input.secret }),
+        verify({ ...localInput, secret: input.secret }),
       )
       expect(Exit.isFailure(productionSecretExit)).toBeTrue()
     }),
@@ -138,7 +147,7 @@ describe("Turnstile verification", () => {
 
       const exits = yield* Effect.forEach(
         attempts,
-        (request) => Effect.exit(verifyTurnstile({ ...input, fetch: request })),
+        (request) => Effect.exit(verify({ ...input, fetch: request })),
         { concurrency: "unbounded" },
       )
       for (const exit of exits) {
@@ -155,7 +164,7 @@ effectTest("cancels a pending response body when its caller is interrupted", () 
     const bodyRead = yield* Deferred.make<undefined>()
     let aborted = false
     const result = yield* Effect.forkChild(
-      verifyTurnstile({
+      verify({
         ...input,
         fetch: (_url, init) => {
           const stream = new ReadableStream<Uint8Array>(
@@ -194,7 +203,7 @@ effectTest(
       let aborted = false
       const started = yield* Deferred.make<undefined>()
       const fiber = yield* Effect.forkChild(
-        verifyTurnstile({
+        verify({
           ...input,
           fetch: (_url, init) =>
             new Promise<Response>((_resolve, reject) => {

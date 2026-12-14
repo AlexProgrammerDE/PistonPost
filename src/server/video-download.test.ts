@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { Effect, Result } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { fetchLayer } from "@/tests/fetch-layer"
 
 import {
   readyVideoDownloadUrl,
@@ -121,8 +122,7 @@ function sign({
     streamUid: "video-one",
     details: () => Promise.resolve({ requireSignedURLs }),
     credentials: Effect.succeed({ accountId, apiToken: "api-token" }),
-    fetch,
-  }).pipe(Effect.result)
+  }).pipe(Effect.result, Effect.provide(fetchLayer(fetch)))
 }
 
 describe("signed video downloads", () => {

@@ -130,8 +130,6 @@ const deliverExternalImage = Effect.fn("Route.deliverExternalImage")(function* (
   const source = yield* fetchExternalImage(input.success.source).pipe(
     // Check each redirect target before following it.
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- this server route handler is the program's entry point
-    Effect.provide(FetchHttpClient.layer),
   )
   if (!source || source.status < 200 || source.status >= 300) {
     return new Response("Not found", { status: 404 })

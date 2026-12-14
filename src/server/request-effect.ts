@@ -1,5 +1,6 @@
 import { getRequest } from "@tanstack/react-start/server"
 import { Effect } from "effect"
+import { FetchHttpClient, type HttpClient } from "effect/http"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
 import { Database, withDatabase } from "@/db/database-service"
@@ -17,19 +18,26 @@ type DatabaseRequestContext = {
   readonly database?: D1DatabaseClient
 }
 
+/** The services every request program can use. */
+type RequestServices = Database | HttpClient.HttpClient
+
 /**
- * Runs a request program with the session an earlier middleware opened, or with a new session.
- * Failures are mapped to the public server function errors.
+ * Runs a request program with the session an earlier middleware opened, or with a new session,
+ * and with the fetch-based HTTP client. Failures are mapped to the public server function errors.
  */
-export function runWithRequestDatabase<A, E>(
-  program: Effect.Effect<A, E, Database>,
+export function runWithRequestServices<A, E>(
+  program: Effect.Effect<A, E, RequestServices>,
   context: DatabaseRequestContext,
   signal: AbortSignal,
 ) {
   return runServerEffect(
-    context.database
+    (context.database
       ? Effect.provideService(program, Database, { client: context.database })
-      : program.pipe(withDatabase(context.env.DB)),
+      : program.pipe(withDatabase(context.env.DB))
+    ).pipe(
+      // oxlint-disable-next-line effecttsgo/strict-effect-provide -- each request program is an entry point
+      Effect.provide(FetchHttpClient.layer),
+    ),
     { signal },
   )
 }
@@ -40,10 +48,10 @@ export function runWithRequestDatabase<A, E>(
  * server function errors.
  */
 export function effectHandler<Arguments extends { readonly context: DatabaseRequestContext }, A, E>(
-  program: (arguments_: Arguments) => Effect.Effect<A, E, Database>,
+  program: (arguments_: Arguments) => Effect.Effect<A, E, RequestServices>,
 ) {
   return (arguments_: Arguments) =>
-    runWithRequestDatabase(program(arguments_), arguments_.context, getRequest().signal)
+    runWithRequestServices(program(arguments_), arguments_.context, getRequest().signal)
 }
 
 /**
@@ -53,7 +61,7 @@ export function effectHandler<Arguments extends { readonly context: DatabaseRequ
 export function routeHandler<
   Arguments extends { readonly request: Request; readonly context: DatabaseRequestContext },
   E,
->(program: (arguments_: Arguments) => Effect.Effect<Response, E, Database>) {
+>(program: (arguments_: Arguments) => Effect.Effect<Response, E, RequestServices>) {
   return (arguments_: Arguments) =>
-    runWithRequestDatabase(program(arguments_), arguments_.context, arguments_.request.signal)
+    runWithRequestServices(program(arguments_), arguments_.context, arguments_.request.signal)
 }

@@ -10,7 +10,7 @@ import { d1Binding } from "@/db/test-d1-binding"
 import { NotFoundError } from "@/domain/errors"
 import { effectTest } from "@/tests/effect-test"
 
-import { routeHandler, runWithRequestDatabase } from "./request-effect"
+import { routeHandler, runWithRequestServices } from "./request-effect"
 import { ServerFunctionFailure, waitUntilEffect } from "./server-function-failure"
 
 type RequestContext = ReturnType<typeof requestContext>
@@ -93,7 +93,7 @@ describe("server route handlers", () => {
 
 describe("request database", () => {
   test("opens a session on the request's database binding", async () => {
-    const result = await runWithRequestDatabase(
+    const result = await runWithRequestServices(
       query("request.answer", (database) =>
         database.get<{ answer: number }>(sql`select 42 as answer`),
       ),
@@ -106,7 +106,7 @@ describe("request database", () => {
   test("reuses the session that a middleware opened", async () => {
     const context = requestContext()
     const database = createD1Database(context.env.DB)
-    const client = await runWithRequestDatabase(
+    const client = await runWithRequestServices(
       databaseClient,
       { ...context, database },
       new AbortController().signal,
@@ -115,7 +115,7 @@ describe("request database", () => {
   })
 
   test("maps a typed failure to its public error", async () => {
-    const failure = await runWithRequestDatabase(
+    const failure = await runWithRequestServices(
       Effect.fail(NotFoundError.make({ entity: "post", id: "post-1" })),
       requestContext(),
       new AbortController().signal,
@@ -128,7 +128,7 @@ describe("request database", () => {
   })
 
   test("hides a database failure behind an internal error", async () => {
-    const failure = await runWithRequestDatabase(
+    const failure = await runWithRequestServices(
       query("request.broken", () => {
         throw new Error("D1_ERROR")
       }),

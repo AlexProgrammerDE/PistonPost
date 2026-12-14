@@ -3,8 +3,19 @@ import { describe, expect, mock } from "bun:test"
 import { Effect, Exit } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { fetchLayer } from "@/tests/fetch-layer"
 
 import { resolveTumblrEmbedHref } from "./tumblr-embed"
+
+type TestFetch = Parameters<typeof fetchLayer>[0]
+
+/** Runs `resolveTumblrEmbedHref` with its HTTP requests sent to a test fetch function. */
+function resolve({
+  fetch,
+  ...input
+}: Parameters<typeof resolveTumblrEmbedHref>[0] & { readonly fetch: TestFetch }) {
+  return resolveTumblrEmbedHref(input).pipe(Effect.provide(fetchLayer(fetch)))
+}
 
 const sourceUrl =
   "https://staff.tumblr.com/post/699744158019190784/this-is-not-a-drill-our-new-user-guidelines"
@@ -32,7 +43,7 @@ describe("Tumblr embed resolver", () => {
         ),
       )
 
-      const href = yield* resolveTumblrEmbedHref({ url: sourceUrl, fetch: request })
+      const href = yield* resolve({ url: sourceUrl, fetch: request })
       expect(href).toBe(embedHref)
       expect(request).toHaveBeenCalledTimes(1)
       const [input, init] = request.mock.calls[0] ?? []
@@ -57,9 +68,7 @@ describe("Tumblr embed resolver", () => {
       const exits = yield* Effect.forEach(
         responses,
         (response) =>
-          Effect.exit(
-            resolveTumblrEmbedHref({ url: sourceUrl, fetch: () => Promise.resolve(response) }),
-          ),
+          Effect.exit(resolve({ url: sourceUrl, fetch: () => Promise.resolve(response) })),
         { concurrency: "unbounded" },
       )
       for (const exit of exits) expect(Exit.isFailure(exit)).toBeTrue()
@@ -70,17 +79,15 @@ describe("Tumblr embed resolver", () => {
     Effect.gen(function* () {
       const exits = yield* Effect.all(
         [
+          Effect.exit(resolve({ url: "https://example.com/post/1", fetch: globalThis.fetch })),
           Effect.exit(
-            resolveTumblrEmbedHref({ url: "https://example.com/post/1", fetch: globalThis.fetch }),
-          ),
-          Effect.exit(
-            resolveTumblrEmbedHref({
+            resolve({
               url: sourceUrl,
               fetch: () => Promise.reject(new Error("nope")),
             }),
           ),
           Effect.exit(
-            resolveTumblrEmbedHref({
+            resolve({
               url: sourceUrl,
               fetch: () => Promise.resolve(new Response("unavailable", { status: 503 })),
             }),

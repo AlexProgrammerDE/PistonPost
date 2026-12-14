@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect"
+import { HttpBody, HttpClient, HttpClientRequest } from "effect/http"
 
 import { randomUuid } from "@/lib/server-uuid"
 import type { TurnstileAction } from "@/lib/turnstile"
@@ -42,7 +43,6 @@ type TurnstileVerificationInput = {
   readonly publicAppUrl: string
   readonly secret: string | SecretsStoreSecret
   readonly idempotencyKey?: string
-  readonly fetch?: (input: URL | RequestInfo, init?: RequestInit) => Promise<Response>
 }
 
 function verificationError(reason: TurnstileVerificationReason) {
@@ -77,7 +77,6 @@ export const verifyTurnstile = Effect.fn("verifyTurnstile")(function* (
     try: () => allowedTurnstileHostnames(input.publicAppUrl),
     catch: () => verificationError("configuration"),
   })
-  const requestFetch = input.fetch ?? globalThis.fetch
   const idempotencyKey = input.idempotencyKey ?? (yield* randomUuid)
   const requestBody = yield* Schema.encodeEffect(turnstileRequestSchema)({
     secret,
@@ -85,33 +84,19 @@ export const verifyTurnstile = Effect.fn("verifyTurnstile")(function* (
     idempotency_key: idempotencyKey,
   }).pipe(Effect.mapError(() => verificationError("provider")))
   const body = yield* Effect.gen(function* () {
-    // The request signal also cancels the response body, so it lives until the body is read.
-    const signal = yield* Effect.abortSignal
-    const response = yield* Effect.tryPromise({
-      try: () =>
-        requestFetch(TURNSTILE_SITEVERIFY_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: requestBody,
-          signal,
-        }),
-      catch: () => verificationError("provider"),
-    })
-    if (!response.ok) {
-      const responseBody = response.body
-      if (responseBody) {
-        yield* Effect.tryPromise({
-          try: () => responseBody.cancel(),
-          catch: () => verificationError("provider"),
-        }).pipe(Effect.ignore)
-      }
+    // Closing the request scope aborts the request and cancels an unread response body.
+    const client = yield* HttpClient.HttpClient.pipe(Effect.map(HttpClient.withScope))
+    const response = yield* client.execute(
+      HttpClientRequest.post(TURNSTILE_SITEVERIFY_URL).pipe(
+        HttpClientRequest.setBody(HttpBody.raw(requestBody, { contentType: "application/json" })),
+      ),
+    )
+    if (response.status < 200 || response.status >= 300) {
       return yield* verificationError("provider")
     }
-    return yield* Effect.tryPromise({
-      try: () => response.json(),
-      catch: () => verificationError("provider"),
-    })
+    return yield* response.json
   }).pipe(
+    Effect.catchTag("HttpClientError", () => Effect.fail(verificationError("provider"))),
     Effect.scoped,
     Effect.timeoutOrElse({
       duration: "10 seconds",

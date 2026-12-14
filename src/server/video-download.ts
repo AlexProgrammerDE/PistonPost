@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
 import { Effect, Schema } from "effect"
+import { HttpBody, HttpClient, HttpClientRequest } from "effect/http"
 
 import { databaseOperation } from "@/db/database-service"
 import * as schema from "@/db/schema"
@@ -151,7 +152,6 @@ type SignVideoDownloadInput = {
     { readonly accountId: string | null; readonly apiToken: string | null },
     OperationError
   >
-  readonly fetch?: (input: URL | RequestInfo, init?: RequestInit) => Promise<Response>
 }
 
 /**
@@ -162,39 +162,48 @@ const createDownloadToken = Effect.fn("createVideoDownloadToken")(function* (inp
   readonly accountId: string
   readonly apiToken: string
   readonly streamUid: string
-  readonly fetch: (input: URL | RequestInfo, init?: RequestInit) => Promise<Response>
 }) {
   const endpoint = new URL(
     `/client/v4/accounts/${encodeURIComponent(input.accountId)}/stream/${encodeURIComponent(input.streamUid)}/token`,
     STREAM_API_ORIGIN,
   )
-  // Call fetch unbound. Workers reject a fetch call whose receiver is another object.
-  const requestFetch = input.fetch
-  const response = yield* Effect.tryPromise({
-    try: (signal) =>
-      requestFetch(endpoint, {
-        method: "POST",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(STREAM_TOKEN_TIMEOUT_MS)]),
-        headers: {
-          Authorization: `Bearer ${input.apiToken}`,
-          "Content-Type": "application/json",
-        },
-        body: DOWNLOADABLE_TOKEN_REQUEST,
-      }),
-    catch: (cause) => VideoDownloadSigningError.make({ operation: "token", status: null, cause }),
-  })
-  if (!response.ok) {
-    return yield* VideoDownloadSigningError.make({ operation: "token", status: response.status })
-  }
-  const body = yield* Effect.tryPromise({
-    try: () => response.json(),
-    catch: () => VideoDownloadSigningError.make({ operation: "validate", status: response.status }),
-  })
+  // The deadline covers the request and its body. Closing the scope aborts both.
+  const { status, body } = yield* Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient.pipe(Effect.map(HttpClient.withScope))
+    const response = yield* client
+      .execute(
+        HttpClientRequest.post(endpoint).pipe(
+          HttpClientRequest.bearerToken(input.apiToken),
+          HttpClientRequest.setBody(
+            HttpBody.raw(DOWNLOADABLE_TOKEN_REQUEST, { contentType: "application/json" }),
+          ),
+        ),
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          VideoDownloadSigningError.make({ operation: "token", status: null, cause }),
+        ),
+      )
+    if (response.status < 200 || response.status >= 300) {
+      return yield* VideoDownloadSigningError.make({ operation: "token", status: response.status })
+    }
+    const json = yield* response.json.pipe(
+      Effect.mapError(() =>
+        VideoDownloadSigningError.make({ operation: "validate", status: response.status }),
+      ),
+    )
+    return { status: response.status, body: json }
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: STREAM_TOKEN_TIMEOUT_MS,
+      orElse: () =>
+        Effect.fail(VideoDownloadSigningError.make({ operation: "token", status: null })),
+    }),
+    Effect.scoped,
+  )
   // Drop the parse issue, because it can quote the response body and its token.
   const decoded = yield* Schema.decodeUnknownEffect(streamTokenResponse)(body).pipe(
-    Effect.mapError(() =>
-      VideoDownloadSigningError.make({ operation: "validate", status: response.status }),
-    ),
+    Effect.mapError(() => VideoDownloadSigningError.make({ operation: "validate", status })),
   )
   return decoded.result.token
 })
@@ -226,7 +235,6 @@ export const signVideoDownloadUrl = Effect.fn("signVideoDownloadUrl")(function* 
     accountId,
     apiToken,
     streamUid: input.streamUid,
-    fetch: input.fetch ?? globalThis.fetch,
   })
   const signed = signStreamDeliveryUrl(input.downloadUrl, input.streamUid, token)
   if (!signed) {

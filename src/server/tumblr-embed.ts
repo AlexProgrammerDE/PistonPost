@@ -1,9 +1,11 @@
 import { Effect, Schema } from "effect"
+import { HttpClient, HttpClientRequest } from "effect/http"
 
 import { parseMarkdownEmbed } from "@/lib/markdown-embeds"
 
 const TUMBLR_OEMBED_ENDPOINT = "https://www.tumblr.com/oembed/1.0"
 const MAX_OEMBED_RESPONSE_LENGTH = 32_768
+const OEMBED_TIMEOUT_MS = 5000
 const tumblrOEmbedSchema = Schema.Struct({ html: Schema.String })
 
 export class TumblrEmbedError extends Schema.TaggedError<
@@ -16,7 +18,6 @@ export class TumblrEmbedError extends Schema.TaggedError<
 
 type TumblrEmbedInput = {
   readonly url: string
-  readonly fetch?: (input: URL | RequestInfo, init?: RequestInit) => Promise<Response>
 }
 
 function validatedEmbedHref(html: string, postId: string) {
@@ -58,36 +59,38 @@ export const resolveTumblrEmbedHref = Effect.fn("resolveTumblrEmbedHref")(functi
 
   const endpoint = new URL(TUMBLR_OEMBED_ENDPOINT)
   endpoint.searchParams.set("url", embed.url)
-  const response = yield* Effect.tryPromise({
-    try: () =>
-      (input.fetch ?? globalThis.fetch)(endpoint, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(5000),
-      }),
-    catch: () => TumblrEmbedError.make({ operation: "request", status: null }),
-  })
-  if (!response.ok) {
-    return yield* TumblrEmbedError.make({ operation: "request", status: response.status })
-  }
-
-  const responseText = yield* Effect.tryPromise({
-    try: () => response.text(),
-    catch: () => TumblrEmbedError.make({ operation: "response", status: response.status }),
-  })
+  // One deadline covers the request and the body. Closing the scope aborts both.
+  const { status, responseText } = yield* Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient.pipe(Effect.map(HttpClient.withScope))
+    const response = yield* client
+      .execute(HttpClientRequest.get(endpoint).pipe(HttpClientRequest.acceptJson))
+      .pipe(Effect.mapError(() => TumblrEmbedError.make({ operation: "request", status: null })))
+    if (response.status < 200 || response.status >= 300) {
+      return yield* TumblrEmbedError.make({ operation: "request", status: response.status })
+    }
+    const text = yield* response.text.pipe(
+      Effect.mapError(() =>
+        TumblrEmbedError.make({ operation: "response", status: response.status }),
+      ),
+    )
+    return { status: response.status, responseText: text }
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: OEMBED_TIMEOUT_MS,
+      orElse: () => Effect.fail(TumblrEmbedError.make({ operation: "request", status: null })),
+    }),
+    Effect.scoped,
+  )
   if (responseText.length > MAX_OEMBED_RESPONSE_LENGTH) {
-    return yield* TumblrEmbedError.make({ operation: "response", status: response.status })
+    return yield* TumblrEmbedError.make({ operation: "response", status })
   }
 
   const body = yield* Schema.decodeEffect(Schema.fromJsonString(tumblrOEmbedSchema))(
     responseText,
-  ).pipe(
-    Effect.mapError(() =>
-      TumblrEmbedError.make({ operation: "response", status: response.status }),
-    ),
-  )
+  ).pipe(Effect.mapError(() => TumblrEmbedError.make({ operation: "response", status })))
   const href = validatedEmbedHref(body.html, embed.postId)
   if (!href) {
-    return yield* TumblrEmbedError.make({ operation: "validate", status: response.status })
+    return yield* TumblrEmbedError.make({ operation: "validate", status })
   }
   return href
 })
