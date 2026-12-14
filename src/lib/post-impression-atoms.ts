@@ -16,7 +16,12 @@ const OBSERVER_THRESHOLDS = [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5]
 type ImpressionEvent =
   | { readonly type: "entries"; readonly entries: readonly IntersectionObserverEntry[] }
   | { readonly type: "visibility" }
-  | { readonly type: "exposure"; readonly target: Element; readonly postId: string }
+  | {
+      readonly type: "exposure"
+      readonly target: Element
+      readonly postId: string
+      readonly timerId: number
+    }
   | { readonly type: "batch" }
 
 const submitPostViews = Effect.fn("PostImpression.submitViews")(function* (
@@ -54,7 +59,12 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
     }) {
       const queue = yield* Queue.unbounded<ImpressionEvent>()
       const pendingPostIds = new Set<string>()
-      const exposureTimers = new Map<Element, Fiber.Fiber<void>>()
+      // A timer can fire after a later event cancels it, so each exposure carries its timer id.
+      const exposureTimers = new Map<
+        Element,
+        { readonly id: number; readonly fiber: Fiber.Fiber<void> }
+      >()
+      let nextTimerId = 0
       let batchTimer: Fiber.Fiber<void> | undefined
 
       const wasRecentlyViewed = (postId: string) =>
@@ -77,12 +87,12 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
           const timer = exposureTimers.get(target)
           if (timer === undefined) return
           exposureTimers.delete(target)
-          yield* Fiber.interrupt(timer)
+          yield* Fiber.interrupt(timer.fiber)
         })
 
       const cancelAllExposures = () =>
         Effect.gen(function* () {
-          const timers = Array.from(exposureTimers.values())
+          const timers = Array.from(exposureTimers.values(), (timer) => timer.fiber)
           exposureTimers.clear()
           yield* Effect.forEach(timers, Fiber.interrupt, {
             concurrency: "unbounded",
@@ -146,18 +156,22 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
           }
           if (exposureTimers.has(target)) continue
 
-          const timer = yield* startTimer(
-            { type: "exposure", target, postId },
+          nextTimerId += 1
+          const timerId = nextTimerId
+          const fiber = yield* startTimer(
+            { type: "exposure", target, postId, timerId },
             EXPOSURE_DURATION_MS,
           )
-          exposureTimers.set(target, timer)
+          exposureTimers.set(target, { id: timerId, fiber })
         }
       })
 
       const handleExposure = Effect.fn("PostImpression.exposure")(function* (
         target: Element,
         postId: string,
+        timerId: number,
       ) {
+        if (exposureTimers.get(target)?.id !== timerId) return
         exposureTimers.delete(target)
         if (document.visibilityState !== "visible" || (yield* wasRecentlyViewed(postId))) return
         const now = yield* Clock.currentTimeMillis
@@ -180,7 +194,7 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
             return
           }
           case "exposure": {
-            yield* handleExposure(event.target, event.postId)
+            yield* handleExposure(event.target, event.postId, event.timerId)
             return
           }
           case "batch": {

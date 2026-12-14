@@ -36,14 +36,9 @@ export const malformedServerFunctionPayload = Effect.fn("Start.malformedPayload"
 })
 
 const serverFunctionPayloadMiddleware = createMiddleware().server(
-  ({ request, handlerType, next }) => {
+  async ({ request, handlerType, next }) => {
     if (handlerType !== "serverFn") return next()
-    return runServerEffect(
-      Effect.gen(function* () {
-        const response = yield* malformedServerFunctionPayload(request)
-        return response ?? (yield* Effect.promise(() => Promise.resolve(next())))
-      }),
-    )
+    return (await runServerEffect(malformedServerFunctionPayload(request))) ?? next()
   },
 )
 

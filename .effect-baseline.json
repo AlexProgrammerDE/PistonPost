@@ -1,1 +1,17 @@
-{}
+{
+  "src/lib/auth/use-resend-cooldown.ts#global-timers": 1,
+  "src/lib/discord-embed-payload.testing.ts#schema-sync": 1,
+  "src/lib/integrations/posthog-client.ts#async-function": 3,
+  "src/lib/pwa/push-sw.ts#runtime-execution": 1,
+  "src/lib/route-effect.ts#runtime-execution": 1,
+  "src/lib/social-card-fonts.ts#runtime-execution": 1,
+  "src/lib/uploads/image-preparation.worker.ts#runtime-execution": 1,
+  "src/server.ts#runtime-execution": 1,
+  "src/server/account-deletion-workflow.ts#runtime-execution": 2,
+  "src/server/auth.ts#runtime-execution": 1,
+  "src/server/email-queue.ts#runtime-execution": 1,
+  "src/server/error-log.ts#global-console": 1,
+  "src/server/maintenance.ts#runtime-execution": 1,
+  "src/server/server-function-failure.ts#runtime-execution": 1,
+  "src/start.ts#async-function": 1
+}

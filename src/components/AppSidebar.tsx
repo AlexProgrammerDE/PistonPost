@@ -71,7 +71,7 @@ export function AppSidebar() {
   const { pathname } = useLocation()
   const { isMobile, setOpenMobile, state } = useSidebar()
   // oxlint-disable-next-line react/hook-use-state -- The value is initialized once and remains stable for the mount.
-  const [currentYear] = useState(() => DateTime.toDateUtc(DateTime.nowUnsafe()).getUTCFullYear())
+  const [currentYear] = useState(() => DateTime.getPartUtc(DateTime.nowUnsafe(), "year"))
   const [installOpen, setInstallOpen] = useState(false)
   const postActive = pathname === "/posts/new"
   const collapsed = state === "collapsed" && !isMobile

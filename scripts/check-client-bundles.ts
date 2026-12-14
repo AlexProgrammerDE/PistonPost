@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url"
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
-import { Effect, Schema, Stream } from "effect"
+import { Console, Effect, Schema, Stream } from "effect"
 
 const clientDirectory = fileURLToPath(
   new URL("../.cloudflare/output/v1/workers/default/assets/assets", import.meta.url),
@@ -19,17 +19,23 @@ class CheckClientBundlesError extends Schema.TaggedError<
 
 const failure = (message: string) => CheckClientBundlesError.make({ message })
 
-const toError = (cause: unknown) => (cause instanceof Error ? cause : new Error(String(cause)))
+const readFailure = (message: string) => (cause: unknown) =>
+  failure(cause instanceof Error ? `${message}: ${cause.message}` : message)
+
+const read = <A>(message: string, operation: () => Promise<A>) =>
+  Effect.tryPromise({ try: operation, catch: readFailure(message) })
 
 const checkClientBundles = Effect.gen(function* () {
-  const serviceWorkerExists = yield* Effect.promise(() => serviceWorker.exists())
+  const serviceWorkerExists = yield* read("Could not read the service worker", () =>
+    serviceWorker.exists(),
+  )
   if (!serviceWorkerExists || serviceWorker.size === 0) {
     return yield* failure("The Cloudflare deployment is missing its service worker.")
   }
 
   const paths = yield* Stream.fromAsyncIterable(
     new Bun.Glob("**/*.js").scan({ cwd: clientDirectory, absolute: true }),
-    toError,
+    readFailure("Could not list client bundles"),
   ).pipe(Stream.runCollect)
   const files = paths.map((path) => ({ path, bytes: Bun.file(path).size }))
 
@@ -38,9 +44,9 @@ const checkClientBundles = Effect.gen(function* () {
   }
 
   const localSecrets = Bun.file(new URL("../.dev.vars", import.meta.url))
-  const localSecretsExists = yield* Effect.promise(() => localSecrets.exists())
+  const localSecretsExists = yield* read("Could not read .dev.vars", () => localSecrets.exists())
   const secretValues = localSecretsExists
-    ? (yield* Effect.promise(() => localSecrets.text()))
+    ? (yield* read("Could not read .dev.vars", () => localSecrets.text()))
         .split(/\r?\n/u)
         .map((line) => line.slice(line.indexOf("=") + 1).trim())
         .filter((value) => value.length >= 8)
@@ -52,7 +58,7 @@ const checkClientBundles = Effect.gen(function* () {
     files,
     (file) =>
       Effect.gen(function* () {
-        const source = yield* Effect.promise(() => Bun.file(file.path).text())
+        const source = yield* read(`Could not read ${file.path}`, () => Bun.file(file.path).text())
         const marker = forbiddenMarkers.find((candidate) => source.includes(candidate))
         if (marker) {
           return yield* failure(`Server-only marker ${marker} leaked into ${file.path}.`)
@@ -65,8 +71,8 @@ const checkClientBundles = Effect.gen(function* () {
     { concurrency: "unbounded", discard: true },
   )
 
-  process.stdout.write(
-    `Client bundle boundary passed: ${files.length.toString()} chunks, ${totalBytes.toString()} bytes.\n`,
+  yield* Console.log(
+    `Client bundle boundary passed: ${files.length.toString()} chunks, ${totalBytes.toString()} bytes.`,
   )
   return undefined
 })
