@@ -94,6 +94,7 @@ const CAPTCHA_ENDPOINTS = [
   "/forget-password/email-otp",
 ]
 const SEND_EMAIL_CODE_PATH = "/email-otp/send-verification-otp"
+const ADMIN_UPDATE_USER_PATH = "/admin/update-user"
 
 /**
  * Sign-in paths that create a session from something other than the password.
@@ -117,6 +118,47 @@ function rejectTakenUsername() {
     }),
   )
 }
+
+function rejectInvalidDisplayUsername() {
+  return Effect.fail(
+    APIError.fromStatus("BAD_REQUEST", {
+      code: "INVALID_DISPLAY_USERNAME",
+      message: "Display username is invalid",
+    }),
+  )
+}
+
+/**
+ * The username plugin checks a username on `/admin/update-user` against the admin's own user id, so
+ * it rejects the target user's unchanged username as taken. Drop an unchanged username before the
+ * plugin sees it. A changed username still goes through the plugin's checks and the owner check in
+ * the user update hook. The plugin skips its display username check without a username, so run it
+ * here.
+ */
+const dropUnchangedAdminUsername = Effect.fn("Auth.dropUnchangedAdminUsername")(function* (
+  body: unknown,
+  findUserById: (userId: string) => Promise<object | null>,
+) {
+  if (!Predicate.isObject(body)) return undefined
+  const userId = body["userId"]
+  const data = body["data"]
+  if (typeof userId !== "string" || !Predicate.isObject(data)) return undefined
+  const requestedUsername = data["username"]
+  if (typeof requestedUsername !== "string") return undefined
+
+  const target = yield* Effect.promise(() => findUserById(userId))
+  // The plugin stores usernames lowercased.
+  if (!target || Reflect.get(target, "username") !== requestedUsername.toLowerCase()) {
+    return undefined
+  }
+
+  Reflect.deleteProperty(data, "username")
+  const displayUsername = data["displayUsername"]
+  if (typeof displayUsername === "string" && !isValidUsername(displayUsername)) {
+    return yield* rejectInvalidDisplayUsername()
+  }
+  return undefined
+})
 
 /**
  * Reuse the two-factor plugin's sign-in challenge for email-code sign-in, so a
@@ -260,10 +302,16 @@ export function createAuth(runtime: AuthRuntime) {
       before: createAuthMiddleware((context) =>
         run(
           Effect.gen(function* () {
+            const body: unknown = context.body
+            if (context.path === ADMIN_UPDATE_USER_PATH) {
+              yield* dropUnchangedAdminUsername(body, (userId) =>
+                context.context.internalAdapter.findUserById(userId),
+              )
+              return
+            }
             // The Better Auth UI change-email card asks for a "change-email" code
             // for the current address, but Better Auth checks the current address
             // against an "email-verification" code. Translate that one request.
-            const body: unknown = context.body
             if (
               context.path !== SEND_EMAIL_CODE_PATH ||
               !Predicate.isObject(body) ||

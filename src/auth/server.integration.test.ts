@@ -899,6 +899,66 @@ describe("request-scoped Better Auth", () => {
     ).toEqual(["other", "taken"])
   })
 
+  it("lets an admin save a user who keeps their own username", async () => {
+    const context = setup()
+    const { auth, database } = context
+    const adminCookie = await signUpAndSignIn(context, {
+      email: "editor@example.com",
+      username: "editor",
+    })
+    await signUpAndSignIn(context, { email: "member@example.com", username: "Member" })
+    await signUpAndSignIn(context, { email: "neighbor@example.com", username: "neighbor" })
+    database
+      .update(schema.user)
+      .set({ role: "admin" })
+      .where(eq(schema.user.email, "editor@example.com"))
+      .run()
+    const member = () =>
+      database
+        .select({
+          id: schema.user.id,
+          name: schema.user.name,
+          username: schema.user.username,
+          displayUsername: schema.user.displayUsername,
+        })
+        .from(schema.user)
+        .where(eq(schema.user.email, "member@example.com"))
+        .get()
+    const memberId = member()?.id
+    if (!memberId) throw new Error("The member was not created.")
+
+    const saved = await auth.handler(
+      authRequest(
+        "/admin/update-user",
+        {
+          userId: memberId,
+          data: { name: "Renamed Member", username: "Member", displayUsername: "Member" },
+        },
+        adminCookie,
+      ),
+    )
+
+    expect(saved.status).toBe(200)
+    expect(member()).toMatchObject({
+      name: "Renamed Member",
+      username: "member",
+      displayUsername: "Member",
+    })
+
+    const taken = await auth.handler(
+      authRequest(
+        "/admin/update-user",
+        { userId: memberId, data: { username: "neighbor", displayUsername: "neighbor" } },
+        adminCookie,
+      ),
+    )
+
+    const takenBody: unknown = await taken.json()
+    expect(taken.status).toBe(400)
+    expect(takenBody).toMatchObject({ code: "USERNAME_IS_ALREADY_TAKEN" })
+    expect(member()).toMatchObject({ username: "member", displayUsername: "Member" })
+  })
+
   it("rejects a sign-up whose username another profile owns", async () => {
     const context = setup()
     const { auth, database } = context
