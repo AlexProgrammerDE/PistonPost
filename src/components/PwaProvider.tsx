@@ -1,13 +1,16 @@
 import { useSession } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
 import { useEffect, useState, type PropsWithChildren } from "react"
 
 import { authClient } from "@/auth/client"
 import { FileLaunchHandler } from "@/components/FileLaunchHandler"
 import { PwaContext, type InstallPrompt, type InstallState } from "@/lib/pwa/app-installation"
 import { knownLocalAccount } from "@/lib/pwa/local-account"
-import { reconcileDraftAccount } from "@/lib/pwa/local-draft"
-import { reconcileLocalAccount } from "@/lib/pwa/local-store"
-import { registerAppWorker } from "@/lib/pwa/registration"
+import {
+  clearSeenBadgeAtom,
+  reconcileLocalAccountAtom,
+  registerAppWorkerAtom,
+} from "@/lib/pwa/pwa-atoms"
 
 function isInstallPrompt(event: Event): event is InstallPrompt {
   return "prompt" in event && typeof event.prompt === "function"
@@ -17,6 +20,9 @@ export function PwaProvider({ children }: PropsWithChildren) {
   const session = useSession(authClient)
   const localAccount = knownLocalAccount(session)
   const [installation, setInstallation] = useState<InstallState>({ installed: false, prompt: null })
+  const registerWorker = useAtomSet(registerAppWorkerAtom)
+  const clearSeenBadge = useAtomSet(clearSeenBadgeAtom)
+  const reconcileAccount = useAtomSet(reconcileLocalAccountAtom)
 
   useEffect(() => {
     const display = globalThis.matchMedia("(display-mode: standalone)")
@@ -48,12 +54,9 @@ export function PwaProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (!globalThis.isSecureContext || !("serviceWorker" in navigator)) return undefined
     const seen = () => {
-      if (document.visibilityState !== "visible") return
-      if ("clearAppBadge" in navigator) void navigator.clearAppBadge().catch(() => undefined)
+      clearSeenBadge()
     }
-    void registerAppWorker()
-      .then(seen)
-      .catch(() => undefined)
+    registerWorker()
     seen()
     document.addEventListener("visibilitychange", seen)
     navigator.serviceWorker.addEventListener("controllerchange", seen)
@@ -61,19 +64,12 @@ export function PwaProvider({ children }: PropsWithChildren) {
       document.removeEventListener("visibilitychange", seen)
       navigator.serviceWorker.removeEventListener("controllerchange", seen)
     }
-  }, [])
+  }, [clearSeenBadge, registerWorker])
 
   useEffect(() => {
     if (localAccount === undefined) return
-    try {
-      reconcileDraftAccount(localAccount)
-    } catch {
-      /* Composing still works without local storage. */
-    }
-    void reconcileLocalAccount(localAccount).catch(() => undefined)
-    if (!localAccount && "clearAppBadge" in navigator)
-      void navigator.clearAppBadge().catch(() => undefined)
-  }, [localAccount])
+    reconcileAccount(localAccount)
+  }, [localAccount, reconcileAccount])
 
   return (
     <PwaContext value={installation}>

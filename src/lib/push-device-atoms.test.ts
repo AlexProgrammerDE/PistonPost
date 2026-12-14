@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 
+import { Effect } from "effect"
 import { AtomRegistry } from "effect/reactivity"
 import { toast } from "sonner"
 
@@ -14,6 +15,11 @@ const key = { userId: "user-1", vapidPublicKey: "server-key" }
 const subscription = {} as PushSubscription
 const originalDocument = globalThis.document
 const originalNotification = globalThis.Notification
+
+/** Resolves on a later microtask, as reading the browser subscription does. */
+function owned(value: PushSubscription | null) {
+  return Effect.promise(() => Promise.resolve(value))
+}
 
 let requestPermission: () => Promise<NotificationPermission>
 
@@ -38,7 +44,7 @@ function mountDevice() {
 describe("push device atoms", () => {
   beforeEach(() => {
     supportsPushNotifications.mockReturnValue(true)
-    getOwnedPushSubscription.mockResolvedValue(null)
+    getOwnedPushSubscription.mockReturnValue(owned(null))
     toastInfo.mockReturnValue("")
     requestPermission = () => Promise.resolve("default")
     globalThis.document = Object.assign(new EventTarget(), {
@@ -67,7 +73,7 @@ describe("push device atoms", () => {
     await settle()
     expect(registry.get(pushDeviceStateAtom(key))).toBe("disabled")
 
-    getOwnedPushSubscription.mockResolvedValue(subscription)
+    getOwnedPushSubscription.mockReturnValue(owned(subscription))
     showPage()
     await settle()
 
@@ -81,7 +87,7 @@ describe("push device atoms", () => {
     requestPermission = () => permission.promise
 
     registry.set(enablePushAtom(key), undefined)
-    getOwnedPushSubscription.mockResolvedValue(subscription)
+    getOwnedPushSubscription.mockReturnValue(owned(subscription))
     showPage()
     await settle()
 

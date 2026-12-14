@@ -1,9 +1,9 @@
-import { Result, Schema } from "effect"
+import { Effect, Result, Schema } from "effect"
 import { Base64Url } from "effect/encoding"
 
 import { readPushOwner, writePushOwner } from "@/lib/pwa/local-store"
 import { getActiveAppWorker } from "@/lib/pwa/registration"
-import { pushSubscriptionInputSchema, type PushSubscriptionInput } from "@/push/subscription"
+import { pushSubscriptionInputSchema } from "@/push/subscription"
 
 export function supportsPushNotifications() {
   return (
@@ -19,11 +19,22 @@ export function decodeVapidPublicKey(value: string) {
   return Uint8Array.from(Result.getOrThrow(Base64Url.decode(value)))
 }
 
-export async function getExistingPushSubscription() {
-  if (!supportsPushNotifications() || Notification.permission !== "granted") return null
-  const registration = await getActiveAppWorker()
-  return registration.pushManager.getSubscription()
+/** A browser push request failed. */
+export class PushDeviceError extends Schema.TaggedError<
+  PushDeviceError,
+  { readonly brand: unique symbol }
+>()("PushDeviceError", { cause: Schema.Unknown }) {}
+
+function attempt<A>(run: () => Promise<A>) {
+  return Effect.tryPromise({ try: run, catch: (cause) => PushDeviceError.make({ cause }) })
 }
+
+/** Returns this browser's push subscription when notifications are allowed, or null. */
+export const getExistingPushSubscription = Effect.gen(function* () {
+  if (!supportsPushNotifications() || Notification.permission !== "granted") return null
+  const registration = yield* getActiveAppWorker
+  return yield* attempt(() => registration.pushManager.getSubscription())
+})
 
 /** Tells whether a subscription was created with the server key the app uses now. */
 export function pushSubscriptionUsesKey(
@@ -47,53 +58,56 @@ export function pushOwnership(owner: string | null, userId: string): PushOwnersh
   return owner === userId ? "owned" : "other-account"
 }
 
-async function readPushOwnerOrUnknown() {
-  try {
-    return await readPushOwner()
-  } catch {
-    // Without local storage the owner is unknown. Treat it like a subscription from before owners
-    // were recorded instead of turning push off on every load.
-    return null
-  }
-}
+// Without local storage the owner is unknown. Treat it like a subscription from before owners were
+// recorded instead of turning push off on every load.
+const readPushOwnerOrUnknown = readPushOwner.pipe(Effect.orElseSucceed(() => null))
 
-export async function recordPushOwner(userId: string | null) {
-  await writePushOwner(userId).catch(() => undefined)
-}
+/** Records the account that turned on push in this browser. Local storage failures are ignored. */
+export const recordPushOwner = Effect.fn("Push.recordOwner")(function* (userId: string | null) {
+  yield* writePushOwner(userId).pipe(Effect.ignore)
+})
 
 /**
  * Returns this browser's push subscription when the signed-in account may use it. Push belongs to
  * the account that turned it on, so a subscription from another account is removed instead of
  * moving that browser's notifications to whoever signs in next.
  */
-export async function getOwnedPushSubscription(userId: string) {
-  const subscription = await getExistingPushSubscription()
+export const getOwnedPushSubscription = Effect.fn("Push.getOwnedSubscription")(function* (
+  userId: string,
+) {
+  const subscription = yield* getExistingPushSubscription
   if (!subscription) return null
-  const ownership = pushOwnership(await readPushOwnerOrUnknown(), userId)
+  const owner = yield* readPushOwnerOrUnknown
+  const ownership = pushOwnership(owner, userId)
   if (ownership === "other-account") {
-    await subscription.unsubscribe()
-    await recordPushOwner(null)
+    yield* attempt(() => subscription.unsubscribe())
+    yield* recordPushOwner(null)
     return null
   }
-  if (ownership === "unclaimed") await recordPushOwner(userId)
+  if (ownership === "unclaimed") yield* recordPushOwner(userId)
   return subscription
-}
+})
 
-export async function createPushSubscription(vapidPublicKey: string) {
-  const registration = await getActiveAppWorker()
-  return registration.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: decodeVapidPublicKey(vapidPublicKey),
-  })
-}
+export const createPushSubscription = Effect.fn("Push.createSubscription")(function* (
+  vapidPublicKey: string,
+) {
+  const registration = yield* getActiveAppWorker
+  return yield* attempt(() =>
+    registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: decodeVapidPublicKey(vapidPublicKey),
+    }),
+  )
+})
 
-export function serializePushSubscription(
-  subscription: PushSubscription,
-): Promise<PushSubscriptionInput> {
+export function serializePushSubscription(subscription: PushSubscription) {
   const value = subscription.toJSON()
-  return Schema.decodeUnknownPromise(pushSubscriptionInputSchema, { errors: "all" })({
-    endpoint: value.endpoint,
-    expirationTime: value.expirationTime ?? null,
-    keys: value.keys,
-  })
+  return Schema.decodeUnknownEffect(pushSubscriptionInputSchema)(
+    {
+      endpoint: value.endpoint,
+      expirationTime: value.expirationTime ?? null,
+      keys: value.keys,
+    },
+    { errors: "all" },
+  )
 }

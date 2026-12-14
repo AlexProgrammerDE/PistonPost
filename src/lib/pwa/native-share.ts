@@ -5,14 +5,24 @@ export function canShareNatively() {
   return typeof navigator !== "undefined" && typeof navigator.share === "function"
 }
 
-export async function shareNatively(data: ShareData) {
-  try {
-    await navigator.share(data)
-    return "shared" as const
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return "cancelled" as const
-    throw error
-  }
+/** The share sheet failed. `cause` holds the browser error. */
+export class NativeShareError extends Schema.TaggedError<
+  NativeShareError,
+  { readonly brand: unique symbol }
+>()("NativeShareError", { cause: Schema.Unknown }) {}
+
+/** Opens the share sheet. Closing it without sharing is not a failure. */
+export function shareNatively(data: ShareData) {
+  return Effect.tryPromise({
+    try: () => navigator.share(data),
+    catch: (cause) => NativeShareError.make({ cause }),
+  }).pipe(
+    Effect.as<"shared" | "cancelled">("shared"),
+    Effect.catchIf(
+      ({ cause }) => cause instanceof DOMException && cause.name === "AbortError",
+      () => Effect.succeed<"shared" | "cancelled">("cancelled"),
+    ),
+  )
 }
 
 class SharedImageError extends Schema.TaggedError<

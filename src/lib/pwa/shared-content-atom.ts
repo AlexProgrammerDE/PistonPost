@@ -10,8 +10,8 @@ import { readSharedContent } from "@/lib/pwa/local-store"
  */
 export const sharedContentAtom = Atom.family(
   ({ shareId, userId }: { readonly shareId: string; readonly userId: string }) =>
-    Atom.make(
+    Atom.make(() =>
       // A store that cannot be read has no share to offer.
-      Effect.promise(() => readSharedContent(shareId, userId).catch(() => null)),
+      readSharedContent(shareId, userId).pipe(Effect.orElseSucceed(() => null)),
     ).pipe(Atom.withServerValueInitial),
 )

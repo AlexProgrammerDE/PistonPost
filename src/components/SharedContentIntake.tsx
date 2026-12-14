@@ -41,7 +41,9 @@ const sharedContentActionAtom = Atom.family((shareId: string) =>
       Effect.fn("SharedContentIntake.settle")(
         function* (action: SharedContentAction) {
           if (action.kind === "accept") yield* attempt(() => action.onImport(action.content))
-          yield* attempt(() => removeSharedContent(shareId))
+          yield* removeSharedContent(shareId).pipe(
+            Effect.mapError((cause) => SharedContentActionError.make({ cause })),
+          )
           return true
         },
         (effect, action) =>

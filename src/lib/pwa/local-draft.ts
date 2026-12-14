@@ -1,4 +1,5 @@
-import { Option, Schema } from "effect"
+import { Clock, Effect, Option, Schema } from "effect"
+import { KeyValueStore } from "effect/persistence"
 
 const DRAFT_KEY = "pistonpost.composer-draft.v1"
 const ACCOUNT_KEY = "pistonpost.local-account"
@@ -15,57 +16,67 @@ export const draftValuesSchema = Schema.Struct({
 })
 export type DraftValues = (typeof draftValuesSchema)["Type"]
 
-const draftSchema = Schema.Struct({
-  userId: Schema.String,
-  updatedAt: Schema.Finite,
-  values: draftValuesSchema,
-})
-const decodeStoredDraft = Schema.decodeUnknownOption(Schema.fromJsonString(draftSchema), {
-  errors: "all",
-})
+const storedDraftSchema = Schema.fromJsonString(
+  Schema.Struct({
+    userId: Schema.String,
+    updatedAt: Schema.Finite,
+    values: draftValuesSchema,
+  }),
+)
+const decodeStoredDraft = Schema.decodeUnknownOption(storedDraftSchema, { errors: "all" })
+const encodeStoredDraft = Schema.encodeEffect(storedDraftSchema)
 
-export function reconcileDraftAccount(userId: string | null) {
-  if (userId) localStorage.setItem(ACCOUNT_KEY, userId)
-  else localStorage.removeItem(ACCOUNT_KEY)
-  const raw = localStorage.getItem(DRAFT_KEY)
-  if (!raw) return
-  // Remove invalid records along with records from other accounts.
+/** Reads the stored draft. Malformed or expired drafts read as none. */
+const readStoredDraft = Effect.fn("LocalDraft.read")(function* (userId: string | null) {
+  const store = yield* KeyValueStore.KeyValueStore
+  const raw = yield* store.get(DRAFT_KEY)
+  if (!raw) return { raw, draft: undefined }
+  const now = yield* Clock.currentTimeMillis
   const draft = Option.getOrUndefined(decodeStoredDraft(raw))
-  if (
-    draft?.userId === userId &&
-    draft.updatedAt <= Date.now() &&
-    Date.now() - draft.updatedAt < DRAFT_RETENTION_MS
-  )
-    return
-  localStorage.removeItem(DRAFT_KEY)
-}
-
-export function readLocalDraft(userId: string, now = Date.now()) {
-  const raw = localStorage.getItem(DRAFT_KEY)
-  if (!raw) return null
-  // Malformed or expired drafts must never prevent composing a post.
-  const draft = Option.getOrUndefined(decodeStoredDraft(raw))
-  if (
-    draft?.userId === userId &&
+  return draft?.userId === userId &&
     draft.updatedAt <= now &&
     now - draft.updatedAt < DRAFT_RETENTION_MS
-  )
-    return draft.values
-  return null
-}
+    ? { raw, draft }
+    : { raw, draft: undefined }
+})
 
-export function removeLocalDraft(userId: string) {
-  if (localStorage.getItem(ACCOUNT_KEY) === userId) localStorage.removeItem(DRAFT_KEY)
-}
+/** Records the account that uses this device and removes drafts that are not theirs. */
+export const reconcileDraftAccount = Effect.fn("LocalDraft.reconcileAccount")(function* (
+  userId: string | null,
+) {
+  const store = yield* KeyValueStore.KeyValueStore
+  if (userId) yield* store.set(ACCOUNT_KEY, userId)
+  else yield* store.remove(ACCOUNT_KEY)
+  const { raw, draft } = yield* readStoredDraft(userId)
+  // Remove invalid records along with records from other accounts.
+  if (raw && !draft) yield* store.remove(DRAFT_KEY)
+})
 
-export function saveLocalDraft(userId: string, input: unknown) {
+/** Reads this account's saved draft. Malformed or expired drafts never prevent composing a post. */
+export const readLocalDraft = Effect.fn("LocalDraft.readValues")(function* (userId: string) {
+  const { draft } = yield* readStoredDraft(userId)
+  return draft?.values ?? null
+})
+
+export const removeLocalDraft = Effect.fn("LocalDraft.remove")(function* (userId: string) {
+  const store = yield* KeyValueStore.KeyValueStore
+  if ((yield* store.get(ACCOUNT_KEY)) === userId) yield* store.remove(DRAFT_KEY)
+})
+
+/** Saves the post text and details, never media. Fails when `input` is not valid draft values. */
+export const saveLocalDraft = Effect.fn("LocalDraft.save")(function* (
+  userId: string,
+  input: unknown,
+) {
+  const store = yield* KeyValueStore.KeyValueStore
   // Prevent an unmount or another tab from restoring private data after sign-out.
-  if (localStorage.getItem(ACCOUNT_KEY) !== userId) return
-  // oxlint-disable-next-line effecttsgo/schema-sync -- React calls this synchronously and expects invalid input to throw.
-  const values = Schema.decodeUnknownSync(draftValuesSchema, { errors: "all" })(input)
+  if ((yield* store.get(ACCOUNT_KEY)) !== userId) return
+  const values = yield* Schema.decodeUnknownEffect(draftValuesSchema)(input, { errors: "all" })
   if (!values.title && !values.textContent && values.tags.length === 0) {
-    removeLocalDraft(userId)
+    yield* removeLocalDraft(userId)
     return
   }
-  localStorage.setItem(DRAFT_KEY, JSON.stringify({ userId, updatedAt: Date.now(), values }))
-}
+  const updatedAt = yield* Clock.currentTimeMillis
+  const stored = yield* encodeStoredDraft({ userId, updatedAt, values })
+  yield* store.set(DRAFT_KEY, stored)
+})

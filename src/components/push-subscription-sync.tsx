@@ -2,31 +2,20 @@
 
 import { useSession } from "@better-auth-ui/react"
 import { useAtomMount } from "@effect/atom-react"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { Atom } from "effect/reactivity"
 
 import { authClient } from "@/auth/client"
 import { appRuntime } from "@/lib/atom-runtime"
 import {
   getOwnedPushSubscription,
+  PushDeviceError,
   pushSubscriptionUsesKey,
   serializePushSubscription,
   supportsPushNotifications,
 } from "@/lib/push-notifications"
 import { replaceOutdatedSubscription } from "@/lib/push-subscription-replacement"
 import { upsertPushSubscription } from "@/server/push-subscriptions"
-
-class PushSubscriptionSyncError extends Schema.TaggedError<
-  PushSubscriptionSyncError,
-  { readonly brand: unique symbol }
->()("PushSubscriptionSyncError", { cause: Schema.Unknown }) {}
-
-function attempt<A>(run: () => Promise<A>) {
-  return Effect.tryPromise({
-    try: run,
-    catch: (cause) => PushSubscriptionSyncError.make({ cause }),
-  })
-}
 
 type PushSubscriptionSyncKey = {
   readonly sessionId: string | null
@@ -45,13 +34,16 @@ const pushSubscriptionSyncAtom = Atom.family(
       Effect.gen(function* () {
         if (!sessionId || !userId || !vapidPublicKey || !supportsPushNotifications()) return
         if (Notification.permission !== "granted") return
-        const owned = yield* attempt(() => getOwnedPushSubscription(userId))
+        const owned = yield* getOwnedPushSubscription(userId)
         if (!owned) return
         const subscription = pushSubscriptionUsesKey(owned, vapidPublicKey)
           ? owned
-          : yield* attempt(() => replaceOutdatedSubscription(owned, vapidPublicKey))
-        const data = yield* attempt(() => serializePushSubscription(subscription))
-        yield* attempt(() => upsertPushSubscription({ data }))
+          : yield* replaceOutdatedSubscription(owned, vapidPublicKey)
+        const data = yield* serializePushSubscription(subscription)
+        yield* Effect.tryPromise({
+          try: () => upsertPushSubscription({ data }),
+          catch: (cause) => PushDeviceError.make({ cause }),
+        })
       }).pipe(Effect.ignore),
     ),
 )

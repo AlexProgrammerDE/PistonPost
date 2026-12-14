@@ -56,11 +56,8 @@ export const copyShareLinksAtom = appRuntime.fn(
  */
 export const sharePostLinkAtom = appRuntime.fn(
   (url: string) =>
-    Effect.tryPromise({
-      try: () => shareNatively({ url }),
-      catch: (cause) => PostShareError.make({ cause }),
-    }).pipe(
-      Effect.catchTag("PostShareError", () =>
+    shareNatively({ url }).pipe(
+      Effect.catchTag("NativeShareError", () =>
         Effect.sync(() => {
           toast.error("The post could not be shared. Copy the link instead.")
         }),

@@ -54,7 +54,9 @@ const receiveLaunchedFilesAtom = appRuntime.fn(
         { files },
         { errors: "all" },
       ).pipe(Effect.mapError((cause) => FileLaunchError.make({ cause })))
-      const shareId = yield* attempt(() => stageSharedContent(content))
+      const shareId = yield* stageSharedContent(content).pipe(
+        Effect.mapError((cause) => FileLaunchError.make({ cause })),
+      )
       return yield* attempt(() => openComposer(shareId))
     },
     Effect.catchTag("FileLaunchError", () =>

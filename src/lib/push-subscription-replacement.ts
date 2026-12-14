@@ -1,13 +1,23 @@
-import { createPushSubscription } from "@/lib/push-notifications"
+import { Effect } from "effect"
+
+import { createPushSubscription, PushDeviceError } from "@/lib/push-notifications"
 import { removePushSubscription } from "@/server/push-subscriptions"
 
-export async function replaceOutdatedSubscription(
+/**
+ * Replaces a subscription made with an older server key, which can no longer receive push. It
+ * retires the old one on the server first, then subscribes again with the current key.
+ */
+export const replaceOutdatedSubscription = Effect.fn("Push.replaceOutdatedSubscription")(function* (
   subscription: PushSubscription,
   vapidPublicKey: string,
 ) {
-  // A subscription made with an older server key can no longer receive push. Retire it on the
-  // server first, then subscribe again with the current key.
-  await removePushSubscription({ data: { endpoint: subscription.endpoint } }).catch(() => undefined)
-  await subscription.unsubscribe()
-  return createPushSubscription(vapidPublicKey)
-}
+  yield* Effect.tryPromise({
+    try: () => removePushSubscription({ data: { endpoint: subscription.endpoint } }),
+    catch: (cause) => PushDeviceError.make({ cause }),
+  }).pipe(Effect.ignore)
+  yield* Effect.tryPromise({
+    try: () => subscription.unsubscribe(),
+    catch: (cause) => PushDeviceError.make({ cause }),
+  })
+  return yield* createPushSubscription(vapidPublicKey)
+})

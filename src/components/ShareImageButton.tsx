@@ -37,10 +37,9 @@ const shareImageAtom = Atom.family((src: string) =>
         if (state.status === "preparing") return
         if (state.status === "ready") {
           const file = state.file
-          yield* Effect.tryPromise({
-            try: () => shareNatively({ files: [file] }),
-            catch: (cause) => ShareImageError.make({ cause }),
-          })
+          yield* shareNatively({ files: [file] }).pipe(
+            Effect.mapError(({ cause }) => ShareImageError.make({ cause })),
+          )
           return
         }
         setState({ status: "preparing" })

@@ -97,7 +97,7 @@ export function sharedText(content: SharedContent) {
   return [content.text, content.url].filter(Boolean).join("\n\n")
 }
 
-export function isShareAvailable(share: PendingShare, userId: string | null, now = Date.now()) {
+export function isShareAvailable(share: PendingShare, userId: string | null, now: number) {
   return (
     share.createdAt <= now &&
     now - share.createdAt < SHARE_RETENTION_MS &&

@@ -1,67 +1,44 @@
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { AsyncResult } from "effect/reactivity"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 
-import {
-  readLocalDraft,
-  removeLocalDraft,
-  saveLocalDraft,
-  type DraftValues,
-} from "@/lib/pwa/local-draft"
+import { initialDraftAtom, removeDraftAtom, saveDraftAtom } from "@/lib/composer-draft-atoms"
+import type { DraftValues } from "@/lib/pwa/local-draft"
 
 type DraftForm = {
   state: { values: DraftValues }
   store: { subscribe: (callback: () => void) => { unsubscribe: () => void } }
 }
 
-type InitialDraft =
-  | { status: "loading" }
-  | { status: "ready"; draft: DraftValues | null }
-  | { status: "unavailable" }
-const pendingDraft: InitialDraft = { status: "loading" }
-const subscribe = () => () => undefined
-
-function initialDraftReader(userId: string | null) {
-  let snapshot: InitialDraft | undefined
-  return () => {
-    if (!snapshot) {
-      try {
-        snapshot = { status: "ready", draft: userId ? readLocalDraft(userId) : null }
-      } catch {
-        snapshot = { status: "unavailable" }
-      }
-    }
-    return snapshot
-  }
-}
-
 export function useComposerDraft(userId: string | null, form: DraftForm) {
-  // Read the browser's initial draft once after hydration. Autosaves must not become recovery prompts.
-  // oxlint-disable-next-line react/hook-use-state -- The value is initialized once and remains stable for the mount.
-  const [readInitialDraft] = useState(() => initialDraftReader(userId))
-  const initial = useSyncExternalStore(subscribe, readInitialDraft, () => pendingDraft)
+  // The browser's draft is read once after hydration. Autosaves must not become recovery prompts.
+  const initial = useAtomValue(initialDraftAtom(userId))
+  const loading = AsyncResult.isInitial(initial)
   const [resolved, setResolved] = useState(false)
-  const recovery = !resolved && initial.status === "ready" ? initial.draft : null
+  const recovery = !resolved && AsyncResult.isSuccess(initial) ? initial.value : null
   const [unavailable, setUnavailable] = useState(false)
   const posted = useRef(false)
-  const save = useEffectEvent(() => {
-    if (!userId || initial.status === "loading" || recovery || posted.current) return
-    try {
-      saveLocalDraft(userId, form.state.values)
-    } catch {
-      setUnavailable(true)
-    }
+  const saveDraft = useAtomSet(saveDraftAtom)
+  const removeDraft = useAtomSet(removeDraftAtom)
+  const markUnavailable = () => {
+    setUnavailable(true)
+  }
+  const readValues = useEffectEvent(() =>
+    loading || recovery || posted.current ? undefined : form.state.values,
+  )
+  const save = useEffectEvent((wait: boolean) => {
+    if (!userId) return
+    saveDraft({ userId, read: readValues, wait, onUnavailable: markUnavailable })
   })
 
   useEffect(() => {
     if (!userId) return undefined
     posted.current = false
-    let timer: ReturnType<typeof setTimeout> | undefined
     const subscription = form.store.subscribe(() => {
-      clearTimeout(timer)
-      timer = setTimeout(save, 500)
+      save(true)
     })
     const flush = () => {
-      clearTimeout(timer)
-      save()
+      save(false)
     }
     const hide = () => {
       if (document.visibilityState === "hidden") flush()
@@ -79,28 +56,23 @@ export function useComposerDraft(userId: string | null, form: DraftForm) {
   function resume() {
     setResolved(true)
     if (userId) {
-      try {
-        saveLocalDraft(userId, form.state.values)
-      } catch {
-        setUnavailable(true)
-      }
+      saveDraft({
+        userId,
+        read: () => form.state.values,
+        wait: false,
+        onUnavailable: markUnavailable,
+      })
     }
   }
 
   function clearAfterPosting() {
     posted.current = true
-    if (userId) {
-      try {
-        removeLocalDraft(userId)
-      } catch {
-        setUnavailable(true)
-      }
-    }
+    if (userId) removeDraft({ userId, onUnavailable: markUnavailable })
   }
 
   return {
     recovery,
-    unavailable: unavailable || initial.status === "unavailable",
+    unavailable: unavailable || AsyncResult.isFailure(initial),
     resume,
     clearAfterPosting,
   }

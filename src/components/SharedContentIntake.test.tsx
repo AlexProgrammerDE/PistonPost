@@ -5,6 +5,7 @@ import { AtomRegistry } from "effect/reactivity"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import * as localStore from "@/lib/pwa/local-store"
+import { LocalStoreError } from "@/lib/pwa/local-store"
 import type { PendingShare } from "@/lib/pwa/share-intake"
 import { sharedContentAtom } from "@/lib/pwa/shared-content-atom"
 
@@ -45,14 +46,16 @@ describe("SharedContentIntake", () => {
   })
 
   test("loads the share for the given user", async () => {
-    readSharedContent.mockResolvedValue(share)
+    readSharedContent.mockReturnValue(Effect.succeed(share))
 
     expect(await load("share-2")).toEqual(share)
     expect(readSharedContent).toHaveBeenCalledWith("share-2", "user-1")
   })
 
   test("treats a failed read as a missing share", async () => {
-    readSharedContent.mockRejectedValue(new Error("IndexedDB is unavailable"))
+    readSharedContent.mockReturnValue(
+      Effect.fail(LocalStoreError.make({ message: "IndexedDB is unavailable" })),
+    )
 
     expect(await load("share-3")).toBeNull()
   })

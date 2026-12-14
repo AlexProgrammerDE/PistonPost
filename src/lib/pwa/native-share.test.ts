@@ -39,13 +39,14 @@ afterAll(() => {
 describe("native sharing", () => {
   it("treats cancellation quietly and preserves other platform errors", async () => {
     const data = { url: "https://pistonpost.test/post/example" }
-    expect(await shareNatively(data)).toBe("shared")
+    expect(await Effect.runPromise(shareNatively(data))).toBe("shared")
     expect(share).toHaveBeenLastCalledWith(data)
     share.mockRejectedValueOnce(new DOMException("Cancelled", "AbortError"))
-    expect(await shareNatively(data)).toBe("cancelled")
+    expect(await Effect.runPromise(shareNatively(data))).toBe("cancelled")
     const denied = new DOMException("Not allowed", "NotAllowedError")
     share.mockRejectedValueOnce(denied)
-    expect(shareNatively(data)).rejects.toBe(denied)
+    const shareFailure = await shareNatively(data).pipe(Effect.flip, Effect.runPromise)
+    expect(shareFailure.cause).toBe(denied)
   })
 
   it("prepares only same-origin image media and leaves opening the share sheet to a later gesture", async () => {

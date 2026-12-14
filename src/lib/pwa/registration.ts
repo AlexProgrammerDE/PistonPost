@@ -1,41 +1,69 @@
-let registrationPromise: Promise<ServiceWorkerRegistration> | undefined
+import { Deferred, Effect, Exit, Schema } from "effect"
 
-function createAppWorkerRegistration() {
+/** The service worker could not be registered. */
+export class AppWorkerError extends Schema.TaggedError<
+  AppWorkerError,
+  { readonly brand: unique symbol }
+>()("AppWorkerError", { cause: Schema.Unknown }) {}
+
+const createAppWorkerRegistration = Effect.gen(function* () {
   // The virtual development client does not register a worker in TanStack's SSR document.
   if (import.meta.env.DEV) {
-    return navigator.serviceWorker.register(`${import.meta.env.BASE_URL}dev-sw.js?dev-sw`, {
-      type: "module",
-      scope: import.meta.env.BASE_URL,
+    return yield* Effect.tryPromise({
+      try: () =>
+        navigator.serviceWorker.register(`${import.meta.env.BASE_URL}dev-sw.js?dev-sw`, {
+          type: "module",
+          scope: import.meta.env.BASE_URL,
+        }),
+      catch: (cause) => AppWorkerError.make({ cause }),
     })
   }
-  return import("virtual:pwa-register").then(
-    ({ registerSW }) =>
-      // oxlint-disable-next-line effecttsgo/new-promise -- adapts the vite-plugin-pwa registration callbacks.
-      new Promise<ServiceWorkerRegistration>((resolve, reject) => {
-        registerSW({
-          immediate: true,
-          onRegisteredSW: (_, registration) => {
-            if (registration) resolve(registration)
-            else reject(new Error("Service worker registration is unavailable"))
-          },
-          onRegisterError: reject,
-          onNeedReload: () => {
-            // Only offline assets are cached. Updates need no reload that could interrupt a post.
-          },
-        })
-      }),
-  )
-}
-
-export function registerAppWorker() {
-  registrationPromise ??= createAppWorkerRegistration().catch((error: unknown) => {
-    registrationPromise = undefined
-    throw error
+  const { registerSW } = yield* Effect.tryPromise({
+    try: () => import("virtual:pwa-register"),
+    catch: (cause) => AppWorkerError.make({ cause }),
   })
-  return registrationPromise
-}
+  // Adapts the vite-plugin-pwa registration callbacks.
+  return yield* Effect.callback<ServiceWorkerRegistration, AppWorkerError>((resume) => {
+    void registerSW({
+      immediate: true,
+      onRegisteredSW: (_, registration) => {
+        resume(
+          registration
+            ? Effect.succeed(registration)
+            : Effect.fail(
+                AppWorkerError.make({ cause: "Service worker registration is unavailable" }),
+              ),
+        )
+      },
+      onRegisterError: (cause: unknown) => {
+        resume(Effect.fail(AppWorkerError.make({ cause })))
+      },
+      onNeedReload: () => {
+        // Only offline assets are cached. Updates need no reload that could interrupt a post.
+      },
+    })
+  })
+})
 
-export async function getActiveAppWorker() {
-  await registerAppWorker()
-  return navigator.serviceWorker.ready
-}
+let registration: Deferred.Deferred<ServiceWorkerRegistration, AppWorkerError> | undefined
+
+/**
+ * Registers the app's service worker once per page. Later calls share the first registration, and a
+ * failed or interrupted one is tried again on the next call.
+ */
+export const registerAppWorker = Effect.suspend(() => {
+  if (registration) return Deferred.await(registration)
+  const pending = Deferred.makeUnsafe<ServiceWorkerRegistration, AppWorkerError>()
+  registration = pending
+  return createAppWorkerRegistration.pipe(
+    Effect.onExit((exit) => {
+      if (Exit.isFailure(exit)) registration = undefined
+      return Deferred.done(pending, exit)
+    }),
+  )
+})
+
+/** Registers the service worker if needed, then waits until one controls this page's scope. */
+export const getActiveAppWorker = registerAppWorker.pipe(
+  Effect.andThen(Effect.promise(() => navigator.serviceWorker.ready)),
+)

@@ -1,4 +1,7 @@
+import { Effect } from "effect"
+import { FetchHttpClient } from "effect/http"
 import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 /// <reference lib="webworker" />
 
 import { stageSharedContent } from "./local-store"
@@ -13,117 +16,202 @@ const OFFLINE_CACHE = "pistonpost-offline-v3"
 const OFFLINE_PAGE = "/offline"
 const OFFLINE_ASSETS = [OFFLINE_PAGE, "/offline.css", "/offline.js"]
 
-/** Stores a fresh copy so the cached response never carries the redirected flag. */
-async function cacheOfflineAsset(cache: Cache, path: string) {
-  const response = await fetch(path, { cache: "no-cache" })
-  if (!response.ok) throw new Error(`Could not cache ${path}: ${response.status}`)
-  await cache.put(
-    path,
-    new Response(await response.blob(), { status: 200, headers: response.headers }),
-  )
+/** A service worker step failed. */
+class WorkerError extends Schema.TaggedError<WorkerError, { readonly brand: unique symbol }>()(
+  "WorkerError",
+  { message: Schema.String, cause: Schema.optional(Schema.Unknown) },
+) {}
+
+function attempt<A>(message: string, run: () => Promise<A>) {
+  return Effect.tryPromise({ try: run, catch: (cause) => WorkerError.make({ message, cause }) })
 }
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    (async () => {
-      const cache = await caches.open(OFFLINE_CACHE)
-      await Promise.all(OFFLINE_ASSETS.map((path) => cacheOfflineAsset(cache, path)))
-      // No application documents or versioned app assets are cached, so taking over is safe.
-      await self.skipWaiting()
-    })(),
+/**
+ * The service worker entry point. Each event that waits on work runs one program here, so the
+ * browser keeps the worker alive until it settles.
+ */
+function runWorkerEffect<A, E>(effect: Effect.Effect<A, E>) {
+  return Effect.runPromise(effect)
+}
+
+/** Fetches with the platform fetch, for requests that pass through the worker unchanged. */
+function fetchResponse(input: RequestInfo, init?: RequestInit) {
+  return Effect.gen(function* () {
+    const fetch = yield* FetchHttpClient.Fetch
+    return yield* attempt("The request failed.", () => fetch(input, init))
+  })
+}
+
+/** Stores a fresh copy so the cached response never carries the redirected flag. */
+const cacheOfflineAsset = Effect.fn("ServiceWorker.cacheOfflineAsset")(function* (
+  cache: Cache,
+  path: string,
+) {
+  const response = yield* fetchResponse(path, { cache: "no-cache" })
+  if (!response.ok) {
+    return yield* WorkerError.make({
+      message: `Could not cache ${path}: ${response.status.toString()}`,
+    })
+  }
+  const body = yield* attempt(`Could not cache ${path}`, () => response.blob())
+  return yield* attempt(`Could not cache ${path}`, () =>
+    cache.put(path, new Response(body, { status: 200, headers: response.headers })),
   )
+})
+
+const install = Effect.gen(function* () {
+  const cache = yield* attempt("The offline cache could not open.", () =>
+    caches.open(OFFLINE_CACHE),
+  )
+  yield* Effect.forEach(OFFLINE_ASSETS, (path) => cacheOfflineAsset(cache, path), {
+    concurrency: "unbounded",
+    discard: true,
+  })
+  // No application documents or versioned app assets are cached, so taking over is safe.
+  yield* attempt("The worker could not take over.", () => self.skipWaiting())
+})
+
+const activate = Effect.gen(function* () {
+  const keys = yield* attempt("The caches could not be listed.", () => caches.keys())
+  const oldKeys = keys.filter(
+    (key) => key.startsWith("pistonpost-offline-") && key !== OFFLINE_CACHE,
+  )
+  yield* Effect.forEach(
+    oldKeys,
+    (key) => attempt("An old cache could not be removed.", () => caches.delete(key)),
+    { concurrency: "unbounded", discard: true },
+  )
+  // Start navigation requests while the worker boots instead of after it.
+  if ("navigationPreload" in self.registration) {
+    yield* attempt("Navigation preload could not start.", () =>
+      self.registration.navigationPreload.enable(),
+    ).pipe(Effect.ignore)
+  }
+  yield* attempt("The worker could not claim its pages.", () => self.clients.claim())
+})
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(runWorkerEffect(install))
 })
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    (async () => {
-      const keys = await caches.keys()
-      await Promise.all(
-        keys
-          .filter((key) => key.startsWith("pistonpost-offline-") && key !== OFFLINE_CACHE)
-          .map((key) => caches.delete(key)),
-      )
-      // Start navigation requests while the worker boots instead of after it.
-      if ("navigationPreload" in self.registration) {
-        await self.registration.navigationPreload.enable().catch(() => undefined)
-      }
-      await self.clients.claim()
-    })(),
-  )
+  event.waitUntil(runWorkerEffect(activate))
 })
 
-async function receiveShare(request: Request) {
-  try {
-    if (!request.headers.get("content-type")?.startsWith("multipart/form-data") || !request.body) {
-      throw new Error("Unsupported share")
-    }
-    // Content-Length is not reliable. Bound the streamed body before parsing multipart data.
-    const reader: ReadableStreamDefaultReader<unknown> = request.body.getReader()
-    const chunks: Uint8Array<ArrayBuffer>[] = []
-    let bytes = 0
-    while (true) {
-      // Read incrementally to enforce the limit without buffering an unbounded body.
-      const { done, value } = await reader.read()
-      if (done) break
-      if (!(value instanceof Uint8Array))
-        throw new TypeError("The request stream returned a non-byte chunk.")
-      bytes += value.byteLength
-      if (bytes > MAX_SHARED_BYTES + 128 * 1024) {
-        void reader.cancel()
-        throw new Error("Share too large")
-      }
-      chunks.push(new Uint8Array(value))
-    }
-    const form = await new Response(new Blob(chunks), { headers: request.headers }).formData()
-    const title = form.get("title") ?? ""
-    const content = await Schema.decodeUnknownPromise(sharedContentSchema, { errors: "all" })({
+const unsupportedShare = () => WorkerError.make({ message: "Unsupported share" })
+
+/** Reads the body in chunks and stops once it passes the limit, so it is never buffered unbounded. */
+function readBoundedBody(body: ReadableStream<unknown>) {
+  return Stream.fromReadableStream({ evaluate: () => body, onError: unsupportedShare }).pipe(
+    Stream.runFoldEffect(
+      () => ({ bytes: 0, chunks: [] as Uint8Array<ArrayBuffer>[] }),
+      (read, chunk) => {
+        if (!(chunk instanceof Uint8Array)) {
+          return Effect.fail(
+            WorkerError.make({ message: "The request stream returned a non-byte chunk." }),
+          )
+        }
+        const bytes = read.bytes + chunk.byteLength
+        // Content-Length is not reliable. Bound the streamed body before parsing multipart data.
+        if (bytes > MAX_SHARED_BYTES + 128 * 1024) {
+          return Effect.fail(WorkerError.make({ message: "Share too large" }))
+        }
+        read.chunks.push(new Uint8Array(chunk))
+        return Effect.succeed({ bytes, chunks: read.chunks })
+      },
+    ),
+    Effect.map(({ chunks }) => chunks),
+  )
+}
+
+const receiveShare = Effect.fn("ServiceWorker.receiveShare")(function* (request: Request) {
+  const body: ReadableStream<unknown> | null = request.body
+  if (!request.headers.get("content-type")?.startsWith("multipart/form-data") || !body) {
+    return yield* unsupportedShare()
+  }
+  const chunks = yield* readBoundedBody(body)
+  const form = yield* attempt("Unsupported share", () =>
+    new Response(new Blob(chunks), { headers: request.headers }).formData(),
+  )
+  const title = form.get("title") ?? ""
+  const content = yield* Schema.decodeUnknownEffect(sharedContentSchema)(
+    {
       title: typeof title === "string" ? truncateSharedTitle(title) : title,
       text: form.get("text") ?? "",
       url: form.get("url") ?? "",
       files: form.getAll("files").filter((value) => value instanceof File && value.size > 0),
-    })
-    const id = await stageSharedContent(content)
-    return Response.redirect(new URL(`/posts/new?shareId=${id}`, self.location.origin), 303)
-  } catch {
-    return Response.redirect(
-      new URL("/posts/new?shareError=unavailable", self.location.origin),
-      303,
-    )
-  }
+    },
+    { errors: "all" },
+  )
+  const id = yield* stageSharedContent(content)
+  return Response.redirect(new URL(`/posts/new?shareId=${id}`, self.location.origin), 303)
+})
+
+function sharedContentResponse(request: Request) {
+  return receiveShare(request).pipe(
+    Effect.orElseSucceed(() =>
+      Response.redirect(new URL("/posts/new?shareError=unavailable", self.location.origin), 303),
+    ),
+  )
 }
+
+const offlineAssetResponse = Effect.fn("ServiceWorker.offlineAsset")(function* (
+  request: Request,
+  path: string,
+) {
+  const cache = yield* attempt("The offline cache could not open.", () =>
+    caches.open(OFFLINE_CACHE),
+  )
+  const cached = yield* attempt("The offline cache could not be read.", () => cache.match(path))
+  return cached ?? (yield* fetchResponse(request))
+})
+
+const navigationResponse = Effect.fn("ServiceWorker.navigation")(
+  function* (event: FetchEvent) {
+    const preloaded: unknown = yield* attempt(
+      "Navigation preload failed.",
+      () => event.preloadResponse,
+    )
+    return preloaded instanceof Response ? preloaded : yield* fetchResponse(event.request)
+  },
+  Effect.catchTag("WorkerError", () =>
+    attempt("The offline page could not be read.", () =>
+      caches.match(OFFLINE_PAGE, { cacheName: OFFLINE_CACHE }),
+    ).pipe(
+      Effect.map(
+        (fallback) =>
+          fallback ?? new Response("You are offline. Reconnect and try again.", { status: 503 }),
+      ),
+    ),
+  ),
+)
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url)
   if (url.origin !== self.location.origin) return
   if (url.pathname === "/share" && event.request.method === "POST") {
-    event.respondWith(receiveShare(event.request))
+    event.respondWith(runWorkerEffect(sharedContentResponse(event.request)))
     return
   }
   if (event.request.method !== "GET") return
   if (OFFLINE_ASSETS.includes(url.pathname)) {
-    event.respondWith(
-      caches
-        .open(OFFLINE_CACHE)
-        .then(async (cache) => (await cache.match(url.pathname)) ?? fetch(event.request)),
-    )
+    event.respondWith(runWorkerEffect(offlineAssetResponse(event.request, url.pathname)))
   } else if (event.request.mode === "navigate") {
-    event.respondWith(
-      (async () => {
-        const preloaded: unknown = await event.preloadResponse
-        return preloaded instanceof Response ? preloaded : fetch(event.request)
-      })().catch(async () => {
-        const fallback = await caches.match(OFFLINE_PAGE, { cacheName: OFFLINE_CACHE })
-        return (
-          fallback ?? new Response("You are offline. Reconnect and try again.", { status: 503 })
-        )
-      }),
-    )
+    event.respondWith(runWorkerEffect(navigationResponse(event)))
   }
 })
 
-async function clearBadge() {
-  if ("clearAppBadge" in self.navigator) await self.navigator.clearAppBadge().catch(() => undefined)
-}
+const clearBadge = Effect.suspend(() =>
+  "clearAppBadge" in self.navigator
+    ? attempt("The badge could not be cleared.", () => self.navigator.clearAppBadge()).pipe(
+        Effect.ignore,
+      )
+    : Effect.void,
+)
+
+const windowClients = attempt("The open pages could not be listed.", () =>
+  self.clients.matchAll({ type: "window", includeUncontrolled: true }),
+)
 
 self.addEventListener("push", (event) => {
   let data: unknown
@@ -134,19 +222,26 @@ self.addEventListener("push", (event) => {
   }
   const payload = safeNotificationPayload(data, self.location.origin)
   event.waitUntil(
-    (async () => {
-      await self.registration.showNotification(payload.title, {
-        body: payload.body,
-        icon: "/icon-192.png",
-        badge: "/notification-badge.svg",
-        tag: payload.tag,
-        data: { url: payload.url },
-      })
-      const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
-      if (clients.some((client) => client.visibilityState === "visible")) await clearBadge()
-      else if ("setAppBadge" in self.navigator)
-        await self.navigator.setAppBadge().catch(() => undefined)
-    })(),
+    runWorkerEffect(
+      Effect.gen(function* () {
+        yield* attempt("The notification could not be shown.", () =>
+          self.registration.showNotification(payload.title, {
+            body: payload.body,
+            icon: "/icon-192.png",
+            badge: "/notification-badge.svg",
+            tag: payload.tag,
+            data: { url: payload.url },
+          }),
+        )
+        const clients = yield* windowClients
+        if (clients.some((client) => client.visibilityState === "visible")) yield* clearBadge
+        else if ("setAppBadge" in self.navigator) {
+          yield* attempt("The badge could not be set.", () => self.navigator.setAppBadge()).pipe(
+            Effect.ignore,
+          )
+        }
+      }),
+    ),
   )
 })
 
@@ -155,12 +250,18 @@ self.addEventListener("push", (event) => {
 // the server only accepts subscription changes from an authenticated page.
 self.addEventListener("pushsubscriptionchange", (event) => {
   event.waitUntil(
-    (async () => {
-      const applicationServerKey = event.oldSubscription?.options.applicationServerKey
-      if (!applicationServerKey || event.newSubscription) return
-      if ((await self.registration.pushManager.getSubscription()) !== null) return
-      await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })
-    })().catch(() => undefined),
+    runWorkerEffect(
+      Effect.gen(function* () {
+        const applicationServerKey = event.oldSubscription?.options.applicationServerKey
+        if (!applicationServerKey || event.newSubscription) return
+        const pushManager = self.registration.pushManager
+        if ((yield* attempt("Push is unavailable.", () => pushManager.getSubscription())) !== null)
+          return
+        yield* attempt("Push could not resubscribe.", () =>
+          pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }),
+        )
+      }).pipe(Effect.ignore),
+    ),
   )
 })
 
@@ -169,13 +270,15 @@ self.addEventListener("notificationclick", (event) => {
   const payload = safeNotificationPayload(event.notification.data, self.location.origin)
   const target = new URL(payload.url, self.location.origin)
   event.waitUntil(
-    (async () => {
-      await clearBadge()
-      const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
-      const current = clients.find((client) => client.url === target.href)
-      // Do not navigate an unrelated tab away from an unfinished post.
-      if (current) await current.focus()
-      else await self.clients.openWindow(target.href)
-    })(),
+    runWorkerEffect(
+      Effect.gen(function* () {
+        yield* clearBadge
+        const clients = yield* windowClients
+        const current = clients.find((client) => client.url === target.href)
+        // Do not navigate an unrelated tab away from an unfinished post.
+        if (current) yield* attempt("The page could not be focused.", () => current.focus())
+        else yield* attempt("The page could not open.", () => self.clients.openWindow(target.href))
+      }),
+    ),
   )
 })
