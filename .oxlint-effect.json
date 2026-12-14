@@ -32,11 +32,6 @@
     "**/coverage/**",
     "**/target/**",
     "**/components/ui/**",
-    // Better Auth UI copies these components from its registry. Each file is upstream-owned and must not
-    // be edited here. Keep app-owned auth code in other folders so this pass checks it.
-    "src/components/auth/**",
-    // Better Auth generates this Drizzle schema.
-    "src/db/schema/auth.generated.ts",
     "**/fixtures/**",
     "**/*.min.js",
     "**/public/**",

@@ -926,6 +926,8 @@
     "**/drizzle/**",
     "src/lib/uploads/image-sanitizer-wasm/**",
     "src/components/auth/**",
+    // Better Auth UI does not provide this card. It is app-owned, so the standard pass checks it.
+    "!src/components/auth/two-factor-card.tsx",
     "src/components/ui/**",
     "src/lib/auth/**",
     "**/auth.generated.ts",
