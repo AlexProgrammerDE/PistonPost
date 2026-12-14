@@ -1,8 +1,11 @@
 "use client"
 
-import type { TwoFactorAuthClient } from "@better-auth-ui/core/plugins/two-factor"
+import {
+  disableTwoFactorOptions,
+  type TwoFactorAuthClient,
+} from "@better-auth-ui/core/plugins/two-factor"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
-import { useDisableTwoFactor } from "@better-auth-ui/react/plugins/two-factor"
+import { useMutation } from "@tanstack/react-query"
 import { ShieldAlert } from "lucide-react"
 import { toast } from "sonner"
 
@@ -16,13 +19,13 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { twoFactorPlugin } from "@/lib/auth/two-factor-plugin"
 import { useTwoFactorPasswordRequirement } from "@/lib/auth/use-two-factor-password"
 
-import { useAuthForm } from "../auth-form"
+import { isAuthFormFieldInvalid, showInvalidPasswordOnField, useAuthForm } from "../auth-form"
 
 export type DisableTwoFactorDialogProps = {
   open: boolean
@@ -41,24 +44,27 @@ export function DisableTwoFactorDialog({ open, onOpenChange }: DisableTwoFactorD
   const { isPending: isResolvingPasswordRequirement, requiresPassword } =
     useTwoFactorPasswordRequirement()
 
-  const { mutateAsync: disableTwoFactor, isPending: isDisabling } = useDisableTwoFactor(
-    authClient as TwoFactorAuthClient,
-    {
-      onSuccess: () => {
-        toast.success(twoFactorLocalization.twoFactorDisabled)
-        onOpenChange(false)
-      },
+  const disableOptions = disableTwoFactorOptions(authClient as TwoFactorAuthClient)
+  const { mutateAsync: disableTwoFactor, isPending: isDisabling } = useMutation({
+    ...disableOptions,
+    // The dialog shows the error: a wrong password on its field, anything else below the form.
+    meta: { ...disableOptions.meta, errorPresentation: "inline" },
+    onSuccess: () => {
+      toast.success(twoFactorLocalization.twoFactorDisabled)
+      onOpenChange(false)
     },
-  )
+  })
 
   const isPending = isDisabling || isResolvingPasswordRequirement
 
   const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: { password: "" },
-    onSubmit: ({ value }) =>
+    onSubmit: ({ value, formApi }) =>
       runAuthAction(
-        authCall(() => disableTwoFactor(requiresPassword ? { password: value.password } : {})),
+        authCall(() => disableTwoFactor(requiresPassword ? { password: value.password } : {})).pipe(
+          showInvalidPasswordOnField(formApi, "password", localization),
+        ),
       ),
   })
 
@@ -84,7 +90,7 @@ export function DisableTwoFactorDialog({ open, onOpenChange }: DisableTwoFactorD
             {requiresPassword && (
               <form.AppField name="password">
                 {(field) => (
-                  <Field>
+                  <Field data-invalid={isAuthFormFieldInvalid(field.state.meta)}>
                     <FieldLabel htmlFor="disable-two-factor-password">
                       {localization.auth.password}
                     </FieldLabel>
@@ -98,16 +104,19 @@ export function DisableTwoFactorDialog({ open, onOpenChange }: DisableTwoFactorD
                       required
                       placeholder={localization.auth.passwordPlaceholder}
                       disabled={isPending}
+                      aria-invalid={isAuthFormFieldInvalid(field.state.meta)}
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(event) => field.handleChange(event.target.value)}
                     />
 
-                    <FieldError />
+                    <field.AuthFormFieldError />
                   </Field>
                 )}
               </form.AppField>
             )}
+
+            <form.AuthFormServerError />
 
             <AlertDialogFooter>
               <AlertDialogCancel disabled={isPending}>

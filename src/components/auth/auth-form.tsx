@@ -4,7 +4,10 @@ import {
   type AdditionalField as AdditionalFieldConfig,
   type AdditionalFieldFormValue,
   DEFAULT_ADDITIONAL_FIELD_VALIDATION_DEBOUNCE_MS,
+  getAuthErrorCode,
+  getAuthErrorMessage,
   getFormFieldErrors,
+  type Localization,
   normalizeAuthFormServerError,
   validateAdditionalFieldRequired,
   validateAdditionalFieldValue,
@@ -18,7 +21,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { authActionAtom, authCall } from "@/lib/auth/auth-action-atom"
+import { authActionAtom, authCall, type AuthCallError } from "@/lib/auth/auth-action-atom"
 
 import { AdditionalField, type AdditionalFieldProps } from "./additional-field"
 
@@ -85,6 +88,27 @@ export function clearAuthFormFieldServerError(form: AnyFormApi, fieldName: strin
     errorMap: { ...current.errorMap, onServer: undefined },
     errorSourceMap: { ...current.errorSourceMap, onServer: undefined },
   }))
+}
+
+/**
+ * Shows a rejected password against the form's password field. The action still fails, so the submit
+ * fails, and other errors keep the form's server error.
+ */
+export function showInvalidPasswordOnField(
+  form: AnyFormApi,
+  fieldName: string,
+  localization: Localization,
+) {
+  return <A, R>(action: Effect.Effect<A, AuthCallError, R>) =>
+    action.pipe(
+      Effect.tapError(({ cause }) =>
+        Effect.sync(() => {
+          if (getAuthErrorCode(cause) !== "INVALID_PASSWORD") return
+          const message = getAuthErrorMessage(cause, localization) ?? localization.errors.generic
+          form.setErrorMap({ onServer: { fields: { [fieldName]: { message } } } })
+        }),
+      ),
+    )
 }
 
 /**
