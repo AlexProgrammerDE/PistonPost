@@ -1,6 +1,7 @@
 "use client"
 
-import { useAtomValue } from "@effect/atom-react"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { Cause, Effect } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { Root as HastRoot } from "hast"
 import {
@@ -45,6 +46,7 @@ import {
 } from "@/components/ui/item"
 import { Spinner } from "@/components/ui/spinner"
 import { UserGeneratedLink, UserGeneratedLinkProvider } from "@/components/UserGeneratedLink"
+import { appRuntime } from "@/lib/atom-runtime"
 import { externalImageProxyUrl, isProxyableExternalImageUrl } from "@/lib/markdown"
 import {
   parseRenderedPostContainerDirective,
@@ -93,8 +95,6 @@ function rehypeScopeFootnoteLabel(options: { readonly prefix: string }) {
   }
 }
 
-let xScriptPromise: Promise<void> | null = null
-
 type XWindow = typeof globalThis & {
   readonly twttr?: {
     readonly widgets?: {
@@ -132,35 +132,57 @@ function xWidgets() {
   return (globalThis as XWindow).twttr?.widgets
 }
 
-function loadXScript() {
-  if (xWidgets()) return Promise.resolve()
-  if (xScriptPromise) return xScriptPromise
-
-  // oxlint-disable-next-line effecttsgo/new-promise -- adapts the X script load and error events for its Promise-based callers.
-  xScriptPromise = new Promise<void>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>("script[data-pistonpost-x]")
-    const script = existing ?? document.createElement("script")
-    const handleLoad = () => {
-      resolve()
-    }
-    const handleError = () => {
-      script.remove()
-      reject(new Error("The X embed script could not be loaded."))
-    }
-    script.addEventListener("load", handleLoad, { once: true })
-    script.addEventListener("error", handleError, { once: true })
-    if (!existing) {
-      script.async = true
-      script.src = "https://platform.x.com/widgets.js"
-      script.dataset["pistonpostX"] = "true"
-      document.head.appendChild(script)
-    }
-  }).catch((error: unknown) => {
-    xScriptPromise = null
-    throw error
+/**
+ * Waits for the X embed script and adds it to the page once. Embeds that wait at the same time
+ * share one script element. A script that fails to load is removed, so the next embed tries again.
+ */
+const loadXScript = Effect.callback<undefined, Cause.UnknownError>((resume) => {
+  if (xWidgets()) {
+    resume(Effect.undefined)
+    return undefined
+  }
+  const existing = document.querySelector<HTMLScriptElement>("script[data-pistonpost-x]")
+  const script = existing ?? document.createElement("script")
+  const handleLoad = () => {
+    resume(Effect.undefined)
+  }
+  const handleError = () => {
+    script.remove()
+    resume(
+      Effect.fail(new Cause.UnknownError(undefined, "The X embed script could not be loaded.")),
+    )
+  }
+  script.addEventListener("load", handleLoad, { once: true })
+  script.addEventListener("error", handleError, { once: true })
+  if (!existing) {
+    script.async = true
+    script.src = "https://platform.x.com/widgets.js"
+    script.dataset["pistonpostX"] = "true"
+    document.head.appendChild(script)
+  }
+  return Effect.sync(() => {
+    script.removeEventListener("load", handleLoad)
+    script.removeEventListener("error", handleError)
   })
-  return xScriptPromise
-}
+})
+
+/**
+ * Renders the X post in the container once the script is ready. Embeds load side by side, and an
+ * unmounted embed stops waiting. `onFailure` runs when the script or the widget fails.
+ */
+const xEmbedAtom = appRuntime.fn(
+  ({ container, onFailure }: { readonly container: HTMLElement; readonly onFailure: () => void }) =>
+    loadXScript.pipe(
+      Effect.andThen(
+        Effect.try({
+          try: () => xWidgets()?.load(container),
+          catch: (cause) => new Cause.UnknownError(cause, "The X embed could not be rendered."),
+        }),
+      ),
+      Effect.catch(() => Effect.sync(onFailure)),
+    ),
+  { concurrent: true },
+)
 
 function ExternalEmbedLoading({ providerName }: { providerName: string }) {
   return (
@@ -185,6 +207,7 @@ function ExternalEmbedLoading({ providerName }: { providerName: string }) {
 function XEmbed({ embed }: { embed: Extract<MarkdownEmbed, { provider: "x" }> }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
+  const loadXEmbed = useAtomSet(xEmbedAtom)
 
   useEffect(() => {
     const container = containerRef.current
@@ -200,16 +223,17 @@ function XEmbed({ embed }: { embed: Extract<MarkdownEmbed, { provider: "x" }> })
     container.replaceChildren(blockquote)
 
     let active = true
-    void loadXScript()
-      .then(() => xWidgets()?.load(container))
-      .catch(() => {
+    loadXEmbed({
+      container,
+      onFailure: () => {
         if (active) setFailed(true)
-      })
+      },
+    })
     return () => {
       active = false
       container.replaceChildren()
     }
-  }, [embed.url])
+  }, [embed.url, loadXEmbed])
 
   return failed ? (
     <ExternalLinkCard href={embed.url} label="View this post on X" />

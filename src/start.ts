@@ -36,10 +36,17 @@ export const malformedServerFunctionPayload = Effect.fn("Start.malformedPayload"
 })
 
 const serverFunctionPayloadMiddleware = createMiddleware().server(
-  // oxlint-disable-next-line effecttsgo/async-function -- TanStack Start request middleware is not Effect-aware and takes an async server callback.
-  async ({ request, handlerType, next }) => {
+  ({ request, handlerType, next }) => {
     if (handlerType !== "serverFn") return next()
-    return (await runServerEffect(malformedServerFunctionPayload(request))) ?? next()
+    return runServerEffect(
+      malformedServerFunctionPayload(request).pipe(
+        Effect.filterOrElse(
+          (response): response is Response => response !== null,
+          // `next` may settle synchronously.
+          () => Effect.promise(() => Promise.resolve(next())),
+        ),
+      ),
+    )
   },
 )
 

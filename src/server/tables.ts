@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start"
 import { and, asc, count, desc, eq, gt, isNull, like, lt, or, sql, type SQL } from "drizzle-orm"
-import { Clock, Schema, SchemaGetter, Effect, SchemaIssue } from "effect"
+import { Clock, DateTime, Effect, Option, Schema, SchemaGetter, SchemaIssue } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
 import { query, withDatabase } from "@/db/database-service"
@@ -27,22 +27,21 @@ const adminPageSize = 20
 const adminCursor = Schema.Struct({
   createdAt: Schema.Unknown.pipe(
     Schema.decodeTo(Schema.Date, {
-      decode: SchemaGetter.transformEffect((value) =>
-        Effect.try({
-          try: () => {
-            if (value instanceof Date || typeof value === "string" || typeof value === "number") {
-              // oxlint-disable-next-line effecttsgo/global-date-in-effect -- Decode the supplied cursor timestamp without consulting the clock.
-              return new Date(value)
-            }
-            if (value === null || typeof value === "boolean") {
-              // oxlint-disable-next-line effecttsgo/global-date-in-effect -- Preserve coercion of historical cursor values.
-              return new Date(Number(value))
-            }
-            throw new Error("Invalid date")
-          },
-          catch: () => new SchemaIssue.InvalidValue({ message: "Invalid date" }),
-        }),
-      ),
+      decode: SchemaGetter.transformEffect((value) => {
+        // Older cursors may hold a number, null or a boolean, which coerce to epoch milliseconds.
+        const input =
+          value instanceof Date || typeof value === "string" || typeof value === "number"
+            ? Option.some(value)
+            : value === null || typeof value === "boolean"
+              ? Option.some(Number(value))
+              : Option.none()
+        return input.pipe(
+          Option.flatMap((timestamp) => DateTime.make(timestamp)),
+          Option.map(DateTime.toDateUtc),
+          Effect.fromOption,
+          Effect.mapError(() => new SchemaIssue.InvalidValue({ message: "Invalid date" })),
+        )
+      }),
       encode: SchemaGetter.passthrough(),
     }),
   ),
