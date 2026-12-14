@@ -1,4 +1,4 @@
-import { Option, Record, Schema } from "effect"
+import { Effect, Option, Record, Schema } from "effect"
 import * as Predicate from "effect/Predicate"
 import type { CaptureResult, PostHog, PostHogConfig, Properties } from "posthog-js/dist/module.slim"
 
@@ -224,7 +224,13 @@ export function isPostHogConfigured() {
   return Boolean(POSTHOG_KEY)
 }
 
-async function initializePostHog() {
+// oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a factory for the base class.
+class PostHogError extends Schema.TaggedError<PostHogError, { readonly brand: unique symbol }>()(
+  "PostHogError",
+  { cause: Schema.Unknown },
+) {}
+
+const initializePostHog = Effect.gen(function* () {
   if (typeof window === "undefined" || !POSTHOG_KEY) return null
 
   // oxlint-disable-next-line unicorn/no-document-cookie -- Cookie Store is unavailable in the supported Safari versions.
@@ -232,10 +238,14 @@ async function initializePostHog() {
 
   // Load the SDK only when analytics is configured, and keep it out of the entry bundle either way.
   const [{ posthog: client }, { AnalyticsExtensions, ErrorTrackingExtensions, ToolbarExtensions }] =
-    await Promise.all([
-      import("posthog-js/dist/module.slim"),
-      import("posthog-js/dist/extension-bundles"),
-    ])
+    yield* Effect.tryPromise({
+      try: () =>
+        Promise.all([
+          import("posthog-js/dist/module.slim"),
+          import("posthog-js/dist/extension-bundles"),
+        ]),
+      catch: (cause) => PostHogError.make({ cause }),
+    })
 
   return initializePostHogWithConsent(client, POSTHOG_KEY, {
     __extensionClasses: {
@@ -273,30 +283,48 @@ async function initializePostHog() {
     mask_all_text: true,
     before_send: (capture) => sanitizePostHogCapture(capture, globalThis.location),
   })
-}
+})
 
-// oxlint-disable-next-line unicorn/prefer-top-level-await -- Awaiting here would block every importer until PostHog loads.
-export const postHogReady = initializePostHog().catch(() => null)
+/** PostHog starts loading once, at import, and every caller shares the result. A failed load leaves it null. */
+const postHogReady =
+  // oxlint-disable-next-line eslint/no-restricted-properties -- Module-load entry point: the SDK starts loading at import, and every caller shares this one Promise.
+  Effect.runPromise(initializePostHog.pipe(Effect.catchCause(() => Effect.succeed(null))))
+
+const postHogClient = Effect.promise(() => postHogReady)
 
 /** Stores the visitor's banner choice and applies it to PostHog. */
-export async function setAnalyticsConsent(status: "granted" | "denied") {
+export const setAnalyticsConsent = Effect.fn("Analytics.setConsent")(function* (
+  status: "granted" | "denied",
+) {
   if (!POSTHOG_KEY || typeof window === "undefined") return
 
-  const client = await postHogReady
+  const client = yield* postHogClient
   if (client) applyAnalyticsConsent(client, POSTHOG_KEY, status)
   else {
     // A blocked SDK still remembers the choice, so the banner does not return on every page.
-    try {
-      globalThis.localStorage.setItem(
-        postHogConsentKey(POSTHOG_KEY),
-        jsonText(status === "granted" ? 1 : 0),
-      )
-    } catch {
-      /* Without storage the banner asks again on the next visit. */
-    }
+    // Without storage the banner asks again on the next visit.
+    yield* Effect.ignore(
+      Effect.try({
+        try: () => {
+          globalThis.localStorage.setItem(
+            postHogConsentKey(POSTHOG_KEY),
+            jsonText(status === "granted" ? 1 : 0),
+          )
+        },
+        catch: (cause) => PostHogError.make({ cause }),
+      }),
+    )
   }
   globalThis.dispatchEvent(new Event(CONSENT_CHANGE_EVENT))
-}
+})
+
+const captureWhenReady = Effect.fn("Analytics.capture")(function* <Name extends AnalyticsEventName>(
+  name: Name,
+  properties: AnalyticsEventProperties<Name>,
+) {
+  const client = yield* postHogClient
+  client?.capture(name, { ...properties })
+})
 
 /**
  * Captures a catalog event. PostHog drops it while the consent choice is pending, and it is a no-op
@@ -308,8 +336,6 @@ export function captureAnalyticsEvent<Name extends AnalyticsEventName>(
 ) {
   if (!POSTHOG_KEY || typeof window === "undefined") return
 
-  void (async () => {
-    const client = await postHogReady
-    client?.capture(name, { ...properties })
-  })()
+  // oxlint-disable-next-line eslint/no-restricted-properties -- Fire-and-forget entry point: Better Auth fetch hooks, React event handlers and TanStack Query callbacks call this synchronously.
+  Effect.runFork(captureWhenReady(name, properties))
 }

@@ -1,15 +1,18 @@
+import { useAtomSet } from "@effect/atom-react"
 import { Link } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { setAnalyticsConsentAtom } from "@/lib/analytics-consent-atoms"
 import {
   SHOW_COOKIE_PREFERENCES_EVENT,
   useAnalyticsConsent,
 } from "@/lib/integrations/cookie-preferences"
-import { isPostHogConfigured, setAnalyticsConsent } from "@/lib/integrations/posthog-client"
+import { isPostHogConfigured } from "@/lib/integrations/posthog-client"
 
 export function CookieConsentBanner() {
   const consent = useAnalyticsConsent()
+  const setAnalyticsConsent = useAtomSet(setAnalyticsConsentAtom)
   const [reopened, setReopened] = useState(false)
   const [answered, setAnswered] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
@@ -39,7 +42,7 @@ export function CookieConsentBanner() {
   const respond = (status: "granted" | "denied") => {
     setAnswered(true)
     setReopened(false)
-    void setAnalyticsConsent(status)
+    setAnalyticsConsent(status)
     returnFocusRef.current?.focus()
     returnFocusRef.current = null
   }
