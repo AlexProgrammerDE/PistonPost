@@ -17,7 +17,6 @@ import {
   useSession,
 } from "@better-auth-ui/react"
 import { useRequestPasswordResetOtp } from "@better-auth-ui/react/plugins/email-otp"
-import { useAtomSet } from "@effect/atom-react"
 import { Effect } from "effect"
 import { Eye, EyeOff } from "lucide-react"
 import { useState } from "react"
@@ -35,7 +34,7 @@ import {
 } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 import { isAuthFormFieldInvalid, useAuthForm } from "../../auth-form"
@@ -205,7 +204,7 @@ function ChangePasswordForm({
 
   const [isCompromised, setIsCompromised] = useState(false)
 
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: {
       confirmPassword: "",

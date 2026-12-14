@@ -8,7 +8,6 @@ import {
 import type { OrganizationAuthClient } from "@better-auth-ui/core/plugins/organization"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { useCreateOrganization } from "@better-auth-ui/react/plugins/organization"
-import { useAtomSet } from "@effect/atom-react"
 import { Effect } from "effect"
 import { Briefcase } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -25,7 +24,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 
 import { getAuthAdditionalFieldValidators, isAuthFormFieldInvalid, useAuthForm } from "../auth-form"
@@ -57,7 +56,7 @@ export function CreateOrganizationDialog({
 
   const { mutateAsync: createOrganization } = useCreateOrganization(authClient)
 
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(additionalFields),

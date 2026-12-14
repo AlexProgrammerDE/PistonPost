@@ -6,7 +6,6 @@ import {
   validateStringLength,
 } from "@better-auth-ui/core"
 import { useAuth, useAuthPlugin, useDeleteUser, useListAccounts } from "@better-auth-ui/react"
-import { useAtomSet } from "@effect/atom-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Eye, EyeOff, TriangleAlert } from "lucide-react"
 import { useState } from "react"
@@ -32,7 +31,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { deleteUserPlugin } from "@/lib/auth/delete-user-plugin"
 import { cn } from "@/lib/utils"
 
@@ -67,7 +66,7 @@ export function DeleteAccount({ className }: DeleteAccountProps) {
   })
   const needsReauthentication = isReauthenticationRequiredError(deleteUser.error)
 
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: { password: "" },
     onSubmit: ({ value }) =>

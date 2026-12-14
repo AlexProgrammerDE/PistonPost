@@ -20,7 +20,6 @@ import {
   useListRoles,
   useListTeams,
 } from "@better-auth-ui/react/plugins/organization"
-import { useAtomSet } from "@effect/atom-react"
 import { Effect } from "effect"
 import { ChevronDown, UserPlus } from "lucide-react"
 import { useEffect, useMemo, useRef } from "react"
@@ -52,7 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -127,7 +126,7 @@ export function InviteMemberDialog({ open, onOpenChange }: InviteMemberDialogPro
     (invitations.data?.filter((invitation) => invitation.status === "pending").length ?? 0) >=
       invitationLimit
 
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(invitationFields),

@@ -11,7 +11,6 @@ import {
   validateStringLength,
 } from "@better-auth-ui/core"
 import { AuthPrompts, useAuth, useFetchOptions, useSignUpEmail } from "@better-auth-ui/react"
-import { useAtomSet } from "@effect/atom-react"
 import { useIsMutating } from "@tanstack/react-query"
 import { Effect } from "effect"
 import { Eye, EyeOff } from "lucide-react"
@@ -33,7 +32,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 import { getAuthAdditionalFieldValidators, isAuthFormFieldInvalid, useAuthForm } from "./auth-form"
@@ -129,7 +128,7 @@ export function SignUp({
     () => additionalFields?.filter((field) => field.signUp) ?? [],
     [additionalFields],
   )
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(signUpFields),

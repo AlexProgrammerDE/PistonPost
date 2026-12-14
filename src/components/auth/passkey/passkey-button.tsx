@@ -4,7 +4,6 @@ import { type AuthView, authMutationKeys, authQueryKeys } from "@better-auth-ui/
 import type { PasskeyAuthClient } from "@better-auth-ui/core/plugins/passkey"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { usePasskeyAutoFill, useSignInPasskey } from "@better-auth-ui/react/plugins/passkey"
-import { useAtomSet } from "@effect/atom-react"
 import { useIsMutating, useQueryClient } from "@tanstack/react-query"
 import { Effect } from "effect"
 import { Fingerprint } from "lucide-react"
@@ -12,7 +11,7 @@ import { useCallback, useMemo } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { passkeyPlugin } from "@/lib/auth/passkey-plugin"
 import { cn } from "@/lib/utils"
 
@@ -33,7 +32,7 @@ export function PasskeyButton({ view }: PasskeyButtonProps) {
   const { localization: passkeyLocalization } = useAuthPlugin(passkeyPlugin)
   const queryClient = useQueryClient()
 
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const handleSuccess = useCallback(
     () =>
       runAuthAction(

@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { authActionAtom, authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authActionAtom, authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { emailOtpPlugin } from "@/lib/auth/email-otp-plugin"
 import { RESEND_COOLDOWN_SECONDS, useResendCooldown } from "@/lib/auth/use-resend-cooldown"
 import { cn } from "@/lib/utils"
@@ -89,7 +89,7 @@ export function VerifyEmailOtp({ className }: VerifyEmailOtpProps) {
   const isPending = isSending || isVerifying
 
   const runAuthAction = useAtomSet(authActionAtom)
-  const runAuthActionPromise = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthActionPromise = useAuthPromiseAction()
 
   const verifyCode = (completedCode: string) => {
     if (isPending || !email) return Effect.void

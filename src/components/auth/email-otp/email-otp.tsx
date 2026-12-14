@@ -21,7 +21,7 @@ import {
   FieldSeparator,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { authActionAtom, authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authActionAtom, authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { emailOtpPlugin } from "@/lib/auth/email-otp-plugin"
 import { useResendCooldown } from "@/lib/auth/use-resend-cooldown"
 import { useSignInContinuation } from "@/lib/auth/use-sign-in-continuation"
@@ -105,7 +105,7 @@ export function EmailOtp({ className, socialLayout, socialPosition = "bottom" }:
   const isPending = signInMutating + signUpMutating > 0 || isSending
 
   const runAuthAction = useAtomSet(authActionAtom)
-  const runAuthActionPromise = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthActionPromise = useAuthPromiseAction()
 
   const sendCode = () =>
     sendVerificationOtp({

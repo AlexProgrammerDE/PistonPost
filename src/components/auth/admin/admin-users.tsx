@@ -119,7 +119,7 @@ import {
   authActionAtom,
   authCall,
   type AuthCallError,
-  authPromiseActionAtom,
+  useAuthPromiseAction,
 } from "@/lib/auth/auth-action-atom"
 
 import { getAuthAdditionalFieldValidators, useAuthForm } from "../auth-form"
@@ -654,7 +654,7 @@ function CreateUserDialog({
     user: ["set-role"],
   })
   const additionalFields = auth.additionalFields ?? []
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(additionalFields),
@@ -985,7 +985,7 @@ function UserInspector({
       ),
     [auth.additionalFields, user],
   )
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const profileForm = useAuthForm({
     // Match the reset below. An untouched form goes back to its default values whenever they
     // change, so empty defaults would replace the loaded user's name and email.

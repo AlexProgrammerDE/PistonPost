@@ -7,7 +7,6 @@ import {
   validateStringLength,
 } from "@better-auth-ui/core"
 import { useAuth, useResetPassword } from "@better-auth-ui/react"
-import { useAtomSet } from "@effect/atom-react"
 import { Effect } from "effect"
 import { Eye, EyeOff } from "lucide-react"
 import { useEffect, useState } from "react"
@@ -21,7 +20,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 import { isAuthFormFieldInvalid, useAuthForm } from "./auth-form"
@@ -79,7 +78,7 @@ export function ResetPassword({ className }: ResetPasswordProps) {
     }
   }, [localization.auth.invalidResetPasswordToken, navigate, signInURL])
 
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: { confirmPassword: "", password: "" },
     onSubmit: ({ value }) =>

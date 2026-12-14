@@ -8,7 +8,6 @@ import {
 } from "@better-auth-ui/core"
 import type { UsernameAuthClient } from "@better-auth-ui/core/plugins/username"
 import { useAuth, useSession, useUpdateUser } from "@better-auth-ui/react"
-import { useAtomSet } from "@effect/atom-react"
 import { useEffect, useMemo } from "react"
 import { toast } from "sonner"
 
@@ -16,7 +15,7 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { cn } from "@/lib/utils"
 
 import {
@@ -48,7 +47,7 @@ export function UserProfile({ className }: UserProfileProps) {
     () => additionalFields?.filter((field) => field.profile !== false) ?? [],
     [additionalFields],
   )
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(profileFields),

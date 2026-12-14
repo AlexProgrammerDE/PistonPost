@@ -34,7 +34,7 @@ import {
   authActionAtom,
   authCall,
   type AuthCallError,
-  authPromiseActionAtom,
+  useAuthPromiseAction,
 } from "@/lib/auth/auth-action-atom"
 import { deviceAuthorizationPlugin } from "@/lib/auth/device-authorization-plugin"
 import { cn } from "@/lib/utils"
@@ -294,7 +294,7 @@ function DeviceCodeForm({
   const firstGroup = slots.slice(0, groupBreak)
   const secondGroup = slots.slice(groupBreak)
   const errorId = "device-code-error"
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const startAuthAction = useAtomSet(authActionAtom)
   const form = useAuthForm({
     defaultValues: { userCode: initialUserCode },

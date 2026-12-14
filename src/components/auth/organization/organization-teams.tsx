@@ -22,7 +22,6 @@ import {
   useRemoveTeamMember,
   useUpdateTeam,
 } from "@better-auth-ui/react/plugins/organization"
-import { useAtomSet } from "@effect/atom-react"
 import { Effect } from "effect"
 import { Pencil, Plus, Trash2, UserPlus, UserRoundMinus, Users } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
@@ -61,7 +60,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 
 import { getAuthAdditionalFieldValidators, isAuthFormFieldInvalid, useAuthForm } from "../auth-form"
@@ -260,7 +259,7 @@ function TeamDialog({
     () => fieldsWithModelValues(teamFields, team ?? {}),
     [team, teamFields],
   )
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(configuredTeamFields),

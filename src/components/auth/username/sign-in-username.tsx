@@ -17,7 +17,6 @@ import {
   useSignInEmail,
 } from "@better-auth-ui/react"
 import { useSignInUsername } from "@better-auth-ui/react/plugins/username"
-import { useAtomSet } from "@effect/atom-react"
 import { useIsMutating } from "@tanstack/react-query"
 import { Effect } from "effect"
 import { Eye, EyeOff } from "lucide-react"
@@ -40,7 +39,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { useSignInContinuation } from "@/lib/auth/use-sign-in-continuation"
 import { usernamePlugin } from "@/lib/auth/username-plugin"
 import { cn } from "@/lib/utils"
@@ -118,7 +117,7 @@ export function SignInUsername({
   const passkeyAutoFill = isPasskeyAutoFillEnabled(plugins)
 
   const [isPasswordVisible, setIsPasswordVisible] = useState(false)
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: { identifier: "", password: "", rememberMe: false },
     onSubmit: ({ value }) => {

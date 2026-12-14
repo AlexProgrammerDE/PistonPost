@@ -20,7 +20,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { authActionAtom, authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authActionAtom, authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import {
   clearTwoFactorMethods,
   readTwoFactorMethods,
@@ -79,7 +79,7 @@ export function TwoFactorChallenge({ className }: TwoFactorChallengeProps) {
   }, [])
 
   const runAuthAction = useAtomSet(authActionAtom)
-  const runAuthActionPromise = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthActionPromise = useAuthPromiseAction()
 
   // TanStack Query waits for this before the verify call settles.
   const onVerified = () =>

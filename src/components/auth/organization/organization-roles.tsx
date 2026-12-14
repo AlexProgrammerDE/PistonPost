@@ -17,7 +17,6 @@ import {
   useListRoles,
   useUpdateRole,
 } from "@better-auth-ui/react/plugins/organization"
-import { useAtomSet } from "@effect/atom-react"
 import { Effect, Result } from "effect"
 import { Filter, Pencil, Plus, Search, Trash2, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
@@ -65,7 +64,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -565,7 +564,7 @@ function RoleDialog({
     () => fieldsWithModelValues(roleFields, role ?? {}),
     [role, roleFields],
   )
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(configuredRoleFields),

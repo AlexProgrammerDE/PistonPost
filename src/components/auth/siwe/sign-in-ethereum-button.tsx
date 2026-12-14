@@ -21,7 +21,7 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { authActionAtom, authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authActionAtom, authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { siwePlugin } from "@/lib/auth/siwe-plugin"
 import { cn } from "@/lib/utils"
 
@@ -53,7 +53,7 @@ export function SignInEthereumButton({ view }: SignInEthereumButtonProps) {
       },
     })
 
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const startAuthAction = useAtomSet(authActionAtom)
   const form = useAuthForm({
     defaultValues: { email: "" },

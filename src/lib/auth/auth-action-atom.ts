@@ -1,5 +1,7 @@
+import { useAtomSet } from "@effect/atom-react"
 import { Effect, Schema } from "effect"
 import { Atom } from "effect/reactivity"
+import { useId } from "react"
 
 import { appRuntime } from "@/lib/atom-runtime"
 
@@ -35,11 +37,19 @@ const makeAuthActionAtom = () =>
 export const authActionAtom = makeAuthActionAtom()
 
 /**
- * Runs one auth UI action for a caller that waits with `mode: "promise"`. A failure rejects with the
- * original error, so TanStack Form and the auth error messages see the server's error unchanged.
+ * Runs auth UI actions for one caller that waits with `mode: "promise"`, keyed by a caller id. A
+ * failure rejects with the original error, so TanStack Form and the auth error messages see the
+ * server's error unchanged.
  *
- * A concurrent function atom settles only when every action it runs has settled. A form submit
- * started on `authActionAtom` waits for its `onSubmit` action, so that action must run here. On the
- * same atom, each would wait for the other and the form would stay submitting.
+ * A concurrent function atom settles only when every action it runs has settled, and a failure
+ * rejects every promise that waits for it. Each caller needs its own atom, so one form's failure or
+ * slow request never reaches another form. A form submit started on `authActionAtom` waits for its
+ * `onSubmit` action, so that action must run here. On the same atom, each would wait for the other
+ * and the form would stay submitting.
  */
-export const authPromiseActionAtom = makeAuthActionAtom()
+export const authPromiseActionAtom = Atom.family((_callerId: string) => makeAuthActionAtom())
+
+/** Runs auth actions on this component's own `authPromiseActionAtom` and resolves with each outcome. */
+export function useAuthPromiseAction() {
+  return useAtomSet(authPromiseActionAtom(useId()), { mode: "promise" })
+}

@@ -3,7 +3,6 @@
 import type { TwoFactorAuthClient } from "@better-auth-ui/core/plugins/two-factor"
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
 import { useDisableTwoFactor } from "@better-auth-ui/react/plugins/two-factor"
-import { useAtomSet } from "@effect/atom-react"
 import { ShieldAlert } from "lucide-react"
 import { toast } from "sonner"
 
@@ -19,7 +18,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { authCall, authPromiseActionAtom } from "@/lib/auth/auth-action-atom"
+import { authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { twoFactorPlugin } from "@/lib/auth/two-factor-plugin"
 import { useTwoFactorPasswordRequirement } from "@/lib/auth/use-two-factor-password"
 
@@ -54,7 +53,7 @@ export function DisableTwoFactorDialog({ open, onOpenChange }: DisableTwoFactorD
 
   const isPending = isDisabling || isResolvingPasswordRequirement
 
-  const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
+  const runAuthAction = useAuthPromiseAction()
   const form = useAuthForm({
     defaultValues: { password: "" },
     onSubmit: ({ value }) =>
