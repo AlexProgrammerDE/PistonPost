@@ -1,3 +1,5 @@
+import { useAtomSet } from "@effect/atom-react"
+import { Effect, Schema } from "effect"
 import { Download } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -14,7 +16,44 @@ import {
   CredenzaTitle,
 } from "@/components/ui/credenza"
 import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
-import { useAppInstallation } from "@/lib/pwa/app-installation"
+import { appRuntime } from "@/lib/atom-runtime"
+import { useAppInstallation, type InstallPrompt } from "@/lib/pwa/app-installation"
+
+class InstallPromptError extends Schema.TaggedError<
+  InstallPromptError,
+  { readonly brand: unique symbol }
+>()("InstallPromptError", { cause: Schema.Unknown }) {}
+
+/** Shows the browser's install prompt once. A prompt that fails points to the browser menu. */
+const installAppAtom = appRuntime.fn(
+  Effect.fn("InstallAppDialog.install")(function* ({
+    prompt,
+    setPending,
+    setUsedPrompt,
+  }: {
+    readonly prompt: InstallPrompt
+    readonly setPending: (pending: boolean) => void
+    readonly setUsedPrompt: (prompt: Event) => void
+  }) {
+    setPending(true)
+    yield* Effect.tryPromise({
+      try: () => prompt.prompt(),
+      catch: (cause) => InstallPromptError.make({ cause }),
+    }).pipe(
+      Effect.catchTag("InstallPromptError", () =>
+        Effect.sync(() => {
+          toast.error("Use your browser menu to install PistonPost.")
+        }),
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          setUsedPrompt(prompt)
+          setPending(false)
+        }),
+      ),
+    )
+  }),
+)
 
 export function InstallAppMenuItem({
   className,
@@ -54,21 +93,9 @@ export function InstallAppDialog({
   const { installed, prompt } = useAppInstallation()
   const [pending, setPending] = useState(false)
   const [usedPrompt, setUsedPrompt] = useState<Event | null>(null)
+  const install = useAtomSet(installAppAtom)
   const available = prompt !== null && prompt !== usedPrompt
   if (installed) return null
-
-  async function install() {
-    if (!prompt || pending) return
-    setPending(true)
-    try {
-      await prompt.prompt()
-    } catch {
-      toast.error("Use your browser menu to install PistonPost.")
-    } finally {
-      setUsedPrompt(prompt)
-      setPending(false)
-    }
-  }
 
   return (
     <Credenza open={open} onOpenChange={onOpenChange}>
@@ -100,7 +127,12 @@ export function InstallAppDialog({
         </CredenzaBody>
         <CredenzaFooter>
           {available && (
-            <Button disabled={pending} onClick={() => void install()}>
+            <Button
+              disabled={pending}
+              onClick={() => {
+                if (!pending) install({ prompt, setPending, setUsedPrompt })
+              }}
+            >
               Install PistonPost
             </Button>
           )}

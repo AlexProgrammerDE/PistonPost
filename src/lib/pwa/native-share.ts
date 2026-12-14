@@ -66,9 +66,3 @@ export function sharedImageFile(src: string) {
     return file
   }).pipe(Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }))
 }
-
-export function prepareSharedImage(src: string, signal: AbortSignal) {
-  return Effect.runPromise(sharedImageFile(src).pipe(Effect.provide(FetchHttpClient.layer)), {
-    signal,
-  })
-}

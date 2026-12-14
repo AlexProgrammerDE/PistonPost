@@ -1,4 +1,5 @@
 import { useSession } from "@better-auth-ui/react"
+import { useAtomSet } from "@effect/atom-react"
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query"
 import { createFileRoute, notFound, useHydrated } from "@tanstack/react-router"
 import { Schema, SchemaGetter, Effect, SchemaIssue, Option } from "effect"
@@ -14,10 +15,11 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import type { PublicPostRead } from "@/db/public-read-model"
 import { galleryLayouts } from "@/lib/gallery-layout"
 import { mediaPageClassName } from "@/lib/page-layout"
+import { trackPostDetailViewAtom } from "@/lib/post-detail-view-atom"
 import { postQueryOptions } from "@/lib/queries/posts"
 import { discussionQueryOptions } from "@/lib/queries/social"
 import { createSeoHead } from "@/lib/seo"
-import { getModeratedPost, trackPostViews } from "@/server/posts"
+import { getModeratedPost } from "@/server/posts"
 
 const postSearchSchema = Schema.Struct({
   image: Schema.optional(
@@ -113,25 +115,15 @@ function PublishedPostDetail() {
   const { image, layout } = Route.useSearch()
   const post = useSuspenseQuery(postQueryOptions(postId)).data
   const queryClient = useQueryClient()
+  const trackView = useAtomSet(trackPostDetailViewAtom)
   const trackedPostId = useRef<string | null>(null)
   const visiblePostId = post?.id
 
   useEffect(() => {
     if (!visiblePostId || trackedPostId.current === visiblePostId) return
     trackedPostId.current = visiblePostId
-    void (async () => {
-      const { views } = await trackPostViews({
-        data: { postIds: [visiblePostId], surface: "detail" },
-      })
-      const trackedView = views.find((view) => view.postId === visiblePostId)
-      if (!trackedView) return
-      queryClient.setQueryData(postQueryOptions(visiblePostId).queryKey, (current) =>
-        current && current.viewCount < trackedView.viewCount
-          ? { ...current, viewCount: trackedView.viewCount }
-          : current,
-      )
-    })().catch(() => undefined)
-  }, [queryClient, visiblePostId])
+    trackView({ postId: visiblePostId, queryClient })
+  }, [queryClient, trackView, visiblePostId])
 
   if (!post) return null
 

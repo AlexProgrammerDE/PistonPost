@@ -1,10 +1,10 @@
+import { useAtomSet } from "@effect/atom-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router"
 import { useSelector } from "@tanstack/react-store"
 import { Option, Schema } from "effect"
 import { FilePenLine, Globe2, Link2, Save, Trash2, TriangleAlert } from "lucide-react"
 import { useRef, useState } from "react"
-import { toast } from "sonner"
 
 import { ImagePostEditor } from "@/components/ImagePostEditor"
 import { FormPageSkeleton } from "@/components/LoadingStates"
@@ -29,11 +29,9 @@ import { useAppForm } from "@/lib/forms/app-form"
 import { mediaImageUrl } from "@/lib/media-image"
 import { ownedRouteFailure } from "@/lib/owned-route-failure"
 import { readingPageClassName } from "@/lib/page-layout"
-import { refreshAfterPostChange } from "@/lib/queries/posts"
-import { ServerFunctionClientError } from "@/lib/server-function-error"
-import { uploadPostEditImages, type EditablePostImage } from "@/lib/uploads/post-edit-images"
-import { UploadClientError } from "@/lib/uploads/upload-client"
-import { deletePost, getOwnedPostForEditing, updatePost } from "@/server/composer"
+import { removePostAtom, savePostAtom } from "@/lib/post-edit-atoms"
+import type { EditablePostImage } from "@/lib/uploads/post-edit-images"
+import { getOwnedPostForEditing } from "@/server/composer"
 
 const titleSchema = Schema.Trim.check(Schema.isMinLength(1, { message: "Add a title." })).check(
   Schema.isMaxLength(100, { message: "Use 100 characters or fewer." }),
@@ -93,6 +91,11 @@ function EditPost({ post }: { post: Awaited<ReturnType<typeof getOwnedPostForEdi
   } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const savePost = useAtomSet(savePostAtom, { mode: "promise" })
+  const removePost = useAtomSet(removePostAtom)
+  const allowNavigation = () => {
+    allowNavigationRef.current = true
+  }
   const form = useAppForm({
     defaultValues: {
       title: post.title,
@@ -108,75 +111,25 @@ function EditPost({ post }: { post: Awaited<ReturnType<typeof getOwnedPostForEdi
         file: null,
       })),
     },
-    onSubmit: async ({ value }) => {
-      setError(null)
-      if (preparingImages) {
-        setError("Wait for the images to finish cleaning.")
-        return
-      }
-      if (post.type === "images" && value.images.length === 0) {
-        setError("Keep at least one image before saving.")
-        return
-      }
-      try {
-        const images =
-          post.type === "images"
-            ? await uploadPostEditImages(post.id, value.images, {
-                onReady: (clientId, id) => {
-                  form.setFieldValue("images", (items) =>
-                    items.map((item) => (item.clientId === clientId ? { ...item, id } : item)),
-                  )
-                },
-                onProgress: (filename, progress) => {
-                  setUploadProgress({ filename, progress })
-                },
-              })
-            : undefined
-        await updatePost({
-          data: {
-            id: post.id,
-            version: post.version,
-            title: value.title,
-            textContent: post.type === "text" ? value.textContent : null,
-            tags: value.tags,
-            visibility: value.visibility,
-            images,
-          },
-        })
-        allowNavigationRef.current = true
-        await refreshAfterPostChange(queryClient, post.id)
-        toast.success("Post updated")
-        await navigate({ to: "/post/$postId", params: { postId: post.id } })
-      } catch (saveError) {
-        setError(
-          saveError instanceof ServerFunctionClientError || saveError instanceof UploadClientError
-            ? saveError.message
-            : "The post could not be updated. Reload the page and try again.",
-        )
-      } finally {
-        setUploadProgress(null)
-      }
-    },
+    onSubmit: ({ value }) =>
+      savePost({
+        post,
+        queryClient,
+        allowNavigation,
+        setError,
+        values: value,
+        preparingImages,
+        onImageReady: (clientId, id) => {
+          form.setFieldValue("images", (items) =>
+            items.map((item) => (item.clientId === clientId ? { ...item, id } : item)),
+          )
+        },
+        setUploadProgress,
+        openPost: () => navigate({ to: "/post/$postId", params: { postId: post.id } }),
+      }),
   })
 
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting)
-
-  async function removePost() {
-    setDeleting(true)
-    setError(null)
-    try {
-      await deletePost({ data: { id: post.id, version: post.version } })
-      allowNavigationRef.current = true
-      await refreshAfterPostChange(queryClient, post.id)
-      toast.success("Post deleted")
-      await navigate({ to: "/" })
-    } catch {
-      // The confirmation dialog covers the page alert, so report the failure where it is visible.
-      toast.error("The post could not be deleted. Try again.")
-      setError("The post could not be deleted. Try again.")
-      setDeleting(false)
-    }
-  }
 
   return (
     <main className={readingPageClassName}>
@@ -193,13 +146,14 @@ function EditPost({ post }: { post: Awaited<ReturnType<typeof getOwnedPostForEdi
         onSubmit={(event) => {
           event.preventDefault()
           const formElement = event.currentTarget
-          void (async () => {
-            await form.handleSubmit()
-            if (form.state.isValid) return
-            requestAnimationFrame(() => {
-              focusFirstInvalidField(formElement)
-            })
-          })()
+          void form.handleSubmit().then(() => {
+            if (!form.state.isValid) {
+              requestAnimationFrame(() => {
+                focusFirstInvalidField(formElement)
+              })
+            }
+            return undefined
+          })
         }}
       >
         <form.AppForm>
@@ -331,7 +285,16 @@ function EditPost({ post }: { post: Awaited<ReturnType<typeof getOwnedPostForEdi
                   <Button
                     variant="destructive"
                     disabled={deleting}
-                    onClick={() => void removePost()}
+                    onClick={() => {
+                      removePost({
+                        post,
+                        queryClient,
+                        allowNavigation,
+                        setError,
+                        setDeleting,
+                        openHome: () => navigate({ to: "/" }),
+                      })
+                    }}
                   >
                     {deleting ? (
                       <Spinner aria-hidden="true" data-icon="inline-start" />

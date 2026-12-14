@@ -1,13 +1,66 @@
-import { useAtomValue } from "@effect/atom-react"
-import { AsyncResult } from "effect/reactivity"
-import { useState } from "react"
+import { useAtomSet, useAtomValue } from "@effect/atom-react"
+import { Effect, Schema } from "effect"
+import { AsyncResult, Atom } from "effect/reactivity"
 import { toast } from "sonner"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { appRuntime } from "@/lib/atom-runtime"
 import { removeSharedContent } from "@/lib/pwa/local-store"
 import type { SharedContent } from "@/lib/pwa/share-intake"
 import { sharedContentAtom } from "@/lib/pwa/shared-content-atom"
+
+class SharedContentActionError extends Schema.TaggedError<
+  SharedContentActionError,
+  { readonly brand: unique symbol }
+>()("SharedContentActionError", { cause: Schema.Unknown }) {}
+
+function attempt(run: () => Promise<void>) {
+  return Effect.tryPromise({
+    try: run,
+    catch: (cause) => SharedContentActionError.make({ cause }),
+  })
+}
+
+type SharedContentAction =
+  | {
+      readonly kind: "accept"
+      readonly content: SharedContent
+      readonly onImport: (content: SharedContent) => Promise<void>
+    }
+  | { readonly kind: "discard" }
+
+/**
+ * Adds a share to the composer or discards it, then removes it from the device. The result is true
+ * once the share is handled. A failure shows a toast and leaves the share in place. The atom stays
+ * alive, so a started action finishes even when the page closes.
+ */
+const sharedContentActionAtom = Atom.family((shareId: string) =>
+  appRuntime
+    .fn(
+      Effect.fn("SharedContentIntake.settle")(
+        function* (action: SharedContentAction) {
+          if (action.kind === "accept") yield* attempt(() => action.onImport(action.content))
+          yield* attempt(() => removeSharedContent(shareId))
+          return true
+        },
+        (effect, action) =>
+          effect.pipe(
+            Effect.catchTag("SharedContentActionError", () =>
+              Effect.sync(() => {
+                toast.error(
+                  action.kind === "accept"
+                    ? "The shared content could not be added. Try again."
+                    : "The shared content could not be discarded. Try again.",
+                )
+                return false
+              }),
+            ),
+          ),
+      ),
+    )
+    .pipe(Atom.keepAlive),
+)
 
 export function SharedContentIntake({
   shareId,
@@ -19,35 +72,12 @@ export function SharedContentIntake({
   onImport: (content: SharedContent) => Promise<void>
 }) {
   const result = useAtomValue(sharedContentAtom({ shareId, userId }))
-  const [done, setDone] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const actionAtom = sharedContentActionAtom(shareId)
+  const action = useAtomValue(actionAtom)
+  const settle = useAtomSet(actionAtom)
+  const done = AsyncResult.isSuccess(action) && action.value
+  const busy = action.waiting
   const share = AsyncResult.isSuccess(result) ? result.value : null
-
-  async function accept() {
-    if (!share) return
-    setBusy(true)
-    try {
-      await onImport(share.content)
-      await removeSharedContent(shareId)
-      setDone(true)
-    } catch {
-      toast.error("The shared content could not be added. Try again.")
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function discard() {
-    setBusy(true)
-    try {
-      await removeSharedContent(shareId)
-      setDone(true)
-    } catch {
-      toast.error("The shared content could not be discarded. Try again.")
-    } finally {
-      setBusy(false)
-    }
-  }
 
   if (done) return null
   const loading = AsyncResult.isInitial(result)
@@ -82,14 +112,22 @@ export function SharedContentIntake({
               <p>Image posts use a title, so accompanying text and links will not be included.</p>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button type="button" disabled={busy} onClick={() => void accept()}>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  settle({ kind: "accept", content: share.content, onImport })
+                }}
+              >
                 Add to post
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => void discard()}
+                onClick={() => {
+                  settle({ kind: "discard" })
+                }}
               >
                 Discard share
               </Button>
