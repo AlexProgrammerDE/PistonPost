@@ -747,6 +747,8 @@
     {
       // Effect schema class factories must be called without new.
       "files": [
+        "scripts/load-test.ts",
+        "scripts/smoke-production.ts",
         "src/components/FileLaunchHandler.tsx",
         "src/components/ImagePostEditor.tsx",
         "src/components/InstallAppDialog.tsx",

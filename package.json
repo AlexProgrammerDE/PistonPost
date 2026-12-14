@@ -107,6 +107,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
     "@cloudflare/vite-plugin": "2.0.0-rc.0",
+    "@effect/platform-node": "4.0.2",
     "@effect/tsgo": "0.76.0",
     "@playwright/test": "1.64.0",
     "@posthog/rollup-plugin": "^1.6.2",

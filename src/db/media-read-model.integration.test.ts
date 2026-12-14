@@ -7,50 +7,46 @@ import { effectTest } from "@/tests/effect-test"
 import { createPost, createUser } from "./factories"
 import { imageDeliveryQuery, ownedMediaStatusQuery } from "./media-read-model"
 import { mediaAssets, postMedia, posts, user } from "./schema"
-import { createMigratedTestDatabase } from "./test-database"
+import { createMigratedTestDatabase, scopedTestDatabase } from "./test-database"
 
 describe("owned media status", () => {
   effectTest("reads a full gallery within D1 limits and excludes other or unrequested media", () =>
     Effect.gen(function* () {
-      const database = createMigratedTestDatabase()
-      try {
-        database
-          .insert(user)
-          .values([
-            createUser({ id: "owner" }),
-            createUser({ id: "other", email: "other@example.com" }),
-          ])
-          .run()
-        const mediaIds = Array.from({ length: 150 }, () => crypto.randomUUID())
-        const otherId = crypto.randomUUID()
-        const unrequestedId = crypto.randomUUID()
-        database
-          .insert(mediaAssets)
-          .values(
-            [...mediaIds, otherId, unrequestedId].map((id): typeof mediaAssets.$inferInsert => ({
-              id,
-              ownerId: id === otherId ? "other" : "owner",
-              kind: "image",
-              provider: "r2",
-              status: "ready",
-              originalFilename: "image.png",
-              mimeType: "image/png",
-              byteSize: 1,
-            })),
-          )
-          .run()
+      const { database } = yield* scopedTestDatabase((db) => ({ database: db }))
+      database
+        .insert(user)
+        .values([
+          createUser({ id: "owner" }),
+          createUser({ id: "other", email: "other@example.com" }),
+        ])
+        .run()
+      const mediaIds = Array.from({ length: 150 }, () => crypto.randomUUID())
+      const otherId = crypto.randomUUID()
+      const unrequestedId = crypto.randomUUID()
+      database
+        .insert(mediaAssets)
+        .values(
+          [...mediaIds, otherId, unrequestedId].map((id): typeof mediaAssets.$inferInsert => ({
+            id,
+            ownerId: id === otherId ? "other" : "owner",
+            kind: "image",
+            provider: "r2",
+            status: "ready",
+            originalFilename: "image.png",
+            mimeType: "image/png",
+            byteSize: 1,
+          })),
+        )
+        .run()
 
-        const query = yield* ownedMediaStatusQuery(database, "owner", mediaIds)
-        expect(query.toSQL().params).toHaveLength(2)
-        const rows = yield* Effect.promise(() => query.execute())
-        expect(new Set(rows.map(({ id }) => id))).toEqual(new Set(mediaIds))
-        expect(rows.every(({ status }) => status === "ready")).toBe(true)
-        const otherQuery = yield* ownedMediaStatusQuery(database, "owner", [otherId])
-        const otherRows = yield* Effect.promise(() => otherQuery.execute())
-        expect(otherRows).toEqual([])
-      } finally {
-        database.$client.close()
-      }
+      const query = yield* ownedMediaStatusQuery(database, "owner", mediaIds)
+      expect(query.toSQL().params).toHaveLength(2)
+      const rows = yield* Effect.promise(() => query.execute())
+      expect(new Set(rows.map(({ id }) => id))).toEqual(new Set(mediaIds))
+      expect(rows.every(({ status }) => status === "ready")).toBe(true)
+      const otherQuery = yield* ownedMediaStatusQuery(database, "owner", [otherId])
+      const otherRows = yield* Effect.promise(() => otherQuery.execute())
+      expect(otherRows).toEqual([])
     }),
   )
 })

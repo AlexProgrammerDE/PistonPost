@@ -1,60 +1,82 @@
-import process from "node:process"
-
-import { Effect } from "effect"
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
+import { Config, Console, Effect, Schema } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 
-function required(name: string) {
-  const value = process.env[name]
-  if (!value) throw new Error(`${name} is required.`)
-  return value
-}
+class SmokeCheckError extends Schema.TaggedError<
+  SmokeCheckError,
+  { readonly brand: unique symbol }
+>()("SmokeCheckError", { message: Schema.String }) {}
 
-const baseUrl = new URL(required("PRODUCTION_BASE_URL"))
+const smokeFailure = (message: string) => SmokeCheckError.make({ message })
 
-/** Reads the status and headers of a path without following redirects, then releases the body. */
-function check(path: string) {
-  return Effect.runPromise(
-    HttpClient.HttpClient.pipe(
-      Effect.map(HttpClient.withScope),
-      Effect.flatMap((client) => client.get(new URL(path, baseUrl))),
+const resultJson = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      origin: Schema.String,
+      results: Schema.Array(Schema.Struct({ path: Schema.String, status: Schema.Int })),
+    }),
+    { space: 2 },
+  ),
+)
+
+const smokeProduction = Effect.gen(function* () {
+  const baseUrl = yield* Config.URL("PRODUCTION_BASE_URL")
+  const sampledPost = yield* Config.String("PRODUCTION_SMOKE_POST_SLUG").pipe(
+    Config.withDefault(""),
+  )
+  const client = yield* HttpClient.HttpClient.pipe(Effect.map(HttpClient.withScope))
+
+  /** Reads the status and headers of a path without following redirects, then releases the body. */
+  const check = (path: string) =>
+    client.get(new URL(path, baseUrl)).pipe(
       Effect.map(({ status, headers }) => ({
         ok: status >= 200 && status < 300,
         status,
         headers,
       })),
       Effect.scoped,
-      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      Effect.provide(FetchHttpClient.layer),
-    ),
+    )
+
+  const paths = ["/", "/auth/sign-in", ...(sampledPost ? [`/post/${sampledPost}`] : [])]
+
+  const health = yield* check("/health")
+  if (!health.ok) return yield* smokeFailure(`Health check returned ${health.status.toString()}.`)
+  if (health.headers["cache-control"] !== "no-store") {
+    return yield* smokeFailure("Health check is missing its no-store policy.")
+  }
+
+  const results = yield* Effect.forEach(
+    paths,
+    Effect.fn(function* (path) {
+      const response = yield* check(path)
+      if (!response.ok) {
+        return yield* smokeFailure(`${path} returned ${response.status.toString()}.`)
+      }
+      if (!response.headers["content-security-policy"]) {
+        return yield* smokeFailure(`${path} is missing Content-Security-Policy.`)
+      }
+      if (response.headers["x-content-type-options"] !== "nosniff") {
+        return yield* smokeFailure(`${path} is missing nosniff.`)
+      }
+      return { path, status: response.status }
+    }),
+    { concurrency: "unbounded" },
   )
-}
-const sampledPost = process.env["PRODUCTION_SMOKE_POST_SLUG"]
-const paths = ["/", "/auth/sign-in", ...(sampledPost ? [`/post/${sampledPost}`] : [])]
 
-const health = await check("/health")
-if (!health.ok) throw new Error(`Health check returned ${health.status.toString()}.`)
-if (health.headers["cache-control"] !== "no-store") {
-  throw new Error("Health check is missing its no-store policy.")
-}
+  const serviceWorker = yield* check("/push-sw.js")
+  if (!serviceWorker.ok || !serviceWorker.headers["content-type"]?.includes("javascript")) {
+    return yield* smokeFailure(`Service worker is unavailable: ${serviceWorker.status.toString()}.`)
+  }
+  results.push({ path: "/push-sw.js", status: serviceWorker.status })
 
-const results = await Promise.all(
-  paths.map(async (path) => {
-    const response = await check(path)
-    if (!response.ok) throw new Error(`${path} returned ${response.status.toString()}.`)
-    if (!response.headers["content-security-policy"]) {
-      throw new Error(`${path} is missing Content-Security-Policy.`)
-    }
-    if (response.headers["x-content-type-options"] !== "nosniff") {
-      throw new Error(`${path} is missing nosniff.`)
-    }
-    return { path, status: response.status }
-  }),
+  const summary = yield* resultJson({ origin: baseUrl.origin, results })
+  yield* Console.log(summary)
+  return undefined
+})
+
+NodeRuntime.runMain(
+  smokeProduction.pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+    Effect.provide(FetchHttpClient.layer),
+  ),
 )
-
-const serviceWorker = await check("/push-sw.js")
-if (!serviceWorker.ok || !serviceWorker.headers["content-type"]?.includes("javascript")) {
-  throw new Error(`Service worker is unavailable: ${serviceWorker.status.toString()}.`)
-}
-results.push({ path: "/push-sw.js", status: serviceWorker.status })
-
-process.stdout.write(`${JSON.stringify({ origin: baseUrl.origin, results }, null, 2)}\n`)
