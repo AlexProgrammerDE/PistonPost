@@ -1,4 +1,4 @@
-import { Effect, Result, Schema } from "effect"
+import { DateTime, Effect, Result, Schema } from "effect"
 import { Base64Url } from "effect/encoding"
 
 import { jsonText } from "@/lib/json-text"
@@ -39,7 +39,10 @@ export function decodePublicPostCursor(value: string) {
       }),
     ),
     Effect.mapBoth({
-      onSuccess: ({ id, publishedAt }) => ({ id, publishedAt: new Date(publishedAt) }),
+      onSuccess: ({ id, publishedAt }) => ({
+        id,
+        publishedAt: DateTime.toDateUtc(DateTime.makeUnsafe(publishedAt)),
+      }),
       onFailure: (error) =>
         Schema.is(InvalidCursorError)(error)
           ? error
