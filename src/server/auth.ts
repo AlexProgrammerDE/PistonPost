@@ -107,6 +107,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
   })
 
   return createAuth({
+    runPromise: runAuthEffect,
     database,
     baseURL,
     betterAuthInfra,
@@ -115,61 +116,40 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
     turnstileSecret,
     production: runtime.config.APP_ENV === "production",
     backgroundTasks: betterAuthBackgroundTasks,
-    isManagedUserAvatar: (userId, image) => isManagedUserAvatar(database, userId, image),
+    isManagedUserAvatar: (userId, image) =>
+      bindingOperation("auth.managed-avatar", () => isManagedUserAvatar(database, userId, image)),
     sendEmail: (message) =>
-      runAuthEffect(
-        deliverImmediateEmail({
-          content: message.content,
-          to: message.to,
-          from: env.AUTH_EMAIL_FROM,
-          replyTo: env.SUPPORT_EMAIL,
-          idempotencyKey: message.idempotencyKey,
-          // oxlint-disable-next-line effecttsgo/strict-effect-provide -- Effect.runPromise boundary for one Better Auth email callback
-        }).pipe(Effect.provide(emailLayer)),
-      ),
-    audit: (action, userId) =>
-      runAuthEffect(
-        randomUuid.pipe(
-          Effect.flatMap((id) =>
-            bindingOperation("auth.audit", () =>
-              database.insert(schema.auditEvents).values({
-                id,
-                actorId: userId,
-                action,
-                entityType: "user",
-                entityId: userId,
-                metadata: {},
-              }),
+      deliverImmediateEmail({
+        content: message.content,
+        to: message.to,
+        from: env.AUTH_EMAIL_FROM,
+        replyTo: env.SUPPORT_EMAIL,
+        idempotencyKey: message.idempotencyKey,
+        // oxlint-disable-next-line effecttsgo/strict-effect-provide -- Better Auth runs this email callback as its own program
+      }).pipe(Effect.provide(emailLayer)),
+    notifyNewDevice: (userId, sessionId) =>
+      Effect.sync(() => {
+        context.executionContext.waitUntil(
+          runAuthEffect(
+            notifyNewDevice(userId, sessionId).pipe(
+              reportBackgroundFailure("auth.new-device-notification-failed"),
             ),
           ),
-          Effect.asVoid,
-        ),
-      ),
-    notifyNewDevice: (userId, sessionId) => {
-      context.executionContext.waitUntil(
-        runAuthEffect(
-          notifyNewDevice(userId, sessionId).pipe(
-            reportBackgroundFailure("auth.new-device-notification-failed"),
+        )
+      }),
+    queueSecurityNotification: (userId, action, entityId) =>
+      Effect.sync(() => {
+        context.executionContext.waitUntil(
+          runAuthEffect(
+            enqueueSecurityNotificationEffect(context, userId, action, entityId).pipe(
+              reportBackgroundFailure("auth.security-notification-failed"),
+            ),
           ),
-        ),
-      )
-      return Promise.resolve()
-    },
-    queueSecurityNotification: (userId, action, entityId) => {
-      context.executionContext.waitUntil(
-        runAuthEffect(
-          enqueueSecurityNotificationEffect(context, userId, action, entityId).pipe(
-            reportBackgroundFailure("auth.security-notification-failed"),
-          ),
-        ),
-      )
-      return Promise.resolve()
-    },
+        )
+      }),
     initializeProfile: (user) =>
-      runAuthEffect(
-        bindingOperation("auth.initialize-profile", () => initializeUserProfile(database, user)),
-      ),
-    beforeDeleteUser: (userId) => runAuthEffect(beforeDeleteUser(userId)),
+      bindingOperation("auth.initialize-profile", () => initializeUserProfile(database, user)),
+    beforeDeleteUser,
   })
 })
 

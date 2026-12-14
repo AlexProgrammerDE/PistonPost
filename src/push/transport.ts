@@ -77,46 +77,46 @@ export function classifyPushFailure(cause: unknown): PushTransportError {
   return PushDeliveryError.make({ code: "transport", retryable: true })
 }
 
-export function createWebPushTransport(config: {
+/** A failed private key read counts as a retryable transport failure. */
+export function createWebPushTransport<E>(config: {
   readonly subject: string
   readonly publicKey: string
-  readonly getPrivateKey: () => Promise<string>
+  readonly privateKey: Effect.Effect<string, E>
 }): PushTransportService {
   return {
     send: (target, payload) => {
       if (!isTrustedPushEndpoint(target.endpoint)) {
         return Effect.fail(PushDeliveryError.make({ code: "endpoint-rejected", retryable: false }))
       }
-      return Schema.encodeEffect(Schema.fromJsonString(pushPayloadSchema))(payload).pipe(
-        Effect.mapError(classifyPushFailure),
-        Effect.flatMap((json) =>
-          Effect.tryPromise({
-            try: async () => {
-              const privateKey = await config.getPrivateKey()
-              await webPush.sendNotification(target, json, {
-                TTL: 24 * 60 * 60,
-                urgency: "normal",
-                topic: payload.tag.slice(0, 32),
-                timeout: 10_000,
-                vapidDetails: {
-                  subject: config.subject,
-                  publicKey: config.publicKey,
-                  privateKey,
-                },
-              })
-            },
-            catch: classifyPushFailure,
-          }),
-        ),
-      )
+      return Effect.gen(function* () {
+        const json = yield* Schema.encodeEffect(Schema.fromJsonString(pushPayloadSchema))(
+          payload,
+        ).pipe(Effect.mapError(classifyPushFailure))
+        const privateKey = yield* config.privateKey.pipe(Effect.mapError(classifyPushFailure))
+        yield* Effect.tryPromise({
+          try: () =>
+            webPush.sendNotification(target, json, {
+              TTL: 24 * 60 * 60,
+              urgency: "normal",
+              topic: payload.tag.slice(0, 32),
+              timeout: 10_000,
+              vapidDetails: {
+                subject: config.subject,
+                publicKey: config.publicKey,
+                privateKey,
+              },
+            }),
+          catch: classifyPushFailure,
+        })
+      })
     },
   }
 }
 
-export function webPushTransportLayer(config: {
+export function webPushTransportLayer<E>(config: {
   readonly subject: string
   readonly publicKey: string
-  readonly getPrivateKey: () => Promise<string>
+  readonly privateKey: Effect.Effect<string, E>
 }) {
   return Layer.succeed(PushTransport, createWebPushTransport(config))
 }

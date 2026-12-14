@@ -1,6 +1,6 @@
 import { and, asc, count, countDistinct, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
-import { Effect, Number } from "effect"
+import { DateTime, Effect, Number } from "effect"
 
 import type { PublicPostCursor } from "@/domain/model"
 import { isSearchIndexingTrusted, searchIndexingTrustCondition } from "@/lib/search-indexing"
@@ -175,10 +175,10 @@ type BasePostRow = {
   readonly viewCount: number
 }
 
-export async function listPublicPostReads(
+export const listPublicPostReads = Effect.fn("listPublicPostReads")(function* (
   database: ReadDatabase,
   input: PublicFeedInput,
-): Promise<PublicFeedPage> {
+) {
   const limit = Number.clamp(input.limit, { minimum: 1, maximum: 30 })
   const cursorFilter = input.cursor
     ? or(
@@ -214,193 +214,224 @@ export async function listPublicPostReads(
     ? ne(posts.authorId, input.followingUserId)
     : undefined
 
-  const postRows = await database
-    .select({
-      id: posts.id,
-      type: posts.type,
-      title: posts.title,
-      textContent: posts.textContent,
-      visibility: posts.visibility,
-      publishedAt: posts.publishedAt,
-      updatedAt: posts.updatedAt,
-      authorId: posts.authorId,
-      authorUsername: profiles.username,
-      authorNormalizedUsername: profiles.normalizedUsername,
-      authorName: user.name,
-      authorImage: user.image,
-      authorCreatedAt: user.createdAt,
-      authorEmailVerified: user.emailVerified,
-      authorRole: user.role,
-      viewCount: sql<number>`coalesce(${postViewCounts.viewCount}, 0)`,
-    })
-    .from(posts)
-    .innerJoin(user, eq(user.id, posts.authorId))
-    .innerJoin(profiles, eq(profiles.userId, posts.authorId))
-    .leftJoin(postViewCounts, eq(postViewCounts.postId, posts.id))
-    .where(
-      and(
-        eq(posts.status, "published"),
-        eq(posts.visibility, "public"),
-        notBannedAccount(posts.authorId),
-        cursorFilter,
-        tagFilter,
-        followingFilter,
-        followingAuthorFilter,
-        input.username ? eq(profiles.normalizedUsername, input.username) : undefined,
-      ),
-    )
-    .orderBy(desc(posts.publishedAt), desc(posts.id))
-    .limit(limit + 1)
+  const postRows = yield* bindingOperation("listPublicPostReads.posts", () =>
+    database
+      .select({
+        id: posts.id,
+        type: posts.type,
+        title: posts.title,
+        textContent: posts.textContent,
+        visibility: posts.visibility,
+        publishedAt: posts.publishedAt,
+        updatedAt: posts.updatedAt,
+        authorId: posts.authorId,
+        authorUsername: profiles.username,
+        authorNormalizedUsername: profiles.normalizedUsername,
+        authorName: user.name,
+        authorImage: user.image,
+        authorCreatedAt: user.createdAt,
+        authorEmailVerified: user.emailVerified,
+        authorRole: user.role,
+        viewCount: sql<number>`coalesce(${postViewCounts.viewCount}, 0)`,
+      })
+      .from(posts)
+      .innerJoin(user, eq(user.id, posts.authorId))
+      .innerJoin(profiles, eq(profiles.userId, posts.authorId))
+      .leftJoin(postViewCounts, eq(postViewCounts.postId, posts.id))
+      .where(
+        and(
+          eq(posts.status, "published"),
+          eq(posts.visibility, "public"),
+          notBannedAccount(posts.authorId),
+          cursorFilter,
+          tagFilter,
+          followingFilter,
+          followingAuthorFilter,
+          input.username ? eq(profiles.normalizedUsername, input.username) : undefined,
+        ),
+      )
+      .orderBy(desc(posts.publishedAt), desc(posts.id))
+      .limit(limit + 1),
+  )
 
   const visibleRows: BasePostRow[] = postRows
     .slice(0, limit)
     .filter((row): row is typeof row & { publishedAt: Date } => row.publishedAt !== null)
-  const reads = await hydratePublicPosts(database, visibleRows)
+  const reads = yield* hydratePublicPosts(database, visibleRows)
 
   const last = reads.at(-1)
-  return {
+  const page: PublicFeedPage = {
     posts: reads,
     nextCursor:
       postRows.length > limit && last ? { publishedAt: last.publishedAt, id: last.id } : null,
   }
-}
+  return page
+})
 
-export async function getPublishedPostRead(database: ReadDatabase, id: string) {
-  const row = await database
-    .select({
-      id: posts.id,
-      type: posts.type,
-      title: posts.title,
-      textContent: posts.textContent,
-      visibility: posts.visibility,
-      publishedAt: posts.publishedAt,
-      updatedAt: posts.updatedAt,
-      authorId: posts.authorId,
-      authorUsername: profiles.username,
-      authorNormalizedUsername: profiles.normalizedUsername,
-      authorName: user.name,
-      authorImage: user.image,
-      authorCreatedAt: user.createdAt,
-      authorEmailVerified: user.emailVerified,
-      authorRole: user.role,
-      viewCount: sql<number>`coalesce(${postViewCounts.viewCount}, 0)`,
-    })
-    .from(posts)
-    .innerJoin(user, eq(user.id, posts.authorId))
-    .innerJoin(profiles, eq(profiles.userId, posts.authorId))
-    .leftJoin(postViewCounts, eq(postViewCounts.postId, posts.id))
-    .where(and(eq(posts.id, id), eq(posts.status, "published"), notBannedAccount(posts.authorId)))
-    .get()
+export const getPublishedPostRead = Effect.fn("getPublishedPostRead")(function* (
+  database: ReadDatabase,
+  id: string,
+) {
+  const row = yield* bindingOperation("getPublishedPostRead.post", () =>
+    database
+      .select({
+        id: posts.id,
+        type: posts.type,
+        title: posts.title,
+        textContent: posts.textContent,
+        visibility: posts.visibility,
+        publishedAt: posts.publishedAt,
+        updatedAt: posts.updatedAt,
+        authorId: posts.authorId,
+        authorUsername: profiles.username,
+        authorNormalizedUsername: profiles.normalizedUsername,
+        authorName: user.name,
+        authorImage: user.image,
+        authorCreatedAt: user.createdAt,
+        authorEmailVerified: user.emailVerified,
+        authorRole: user.role,
+        viewCount: sql<number>`coalesce(${postViewCounts.viewCount}, 0)`,
+      })
+      .from(posts)
+      .innerJoin(user, eq(user.id, posts.authorId))
+      .innerJoin(profiles, eq(profiles.userId, posts.authorId))
+      .leftJoin(postViewCounts, eq(postViewCounts.postId, posts.id))
+      .where(and(eq(posts.id, id), eq(posts.status, "published"), notBannedAccount(posts.authorId)))
+      .get(),
+  )
 
   if (!row?.publishedAt) return null
   // The comment query needs only the post ID, so run it beside hydration to save a D1 round trip.
-  const [hydrated, structuredComments] = await Promise.all([
-    hydratePublicPosts(database, [{ ...row, publishedAt: row.publishedAt }]),
-    database
-      .select({
-        id: comments.id,
-        parentId: comments.parentId,
-        content: comments.content,
-        createdAt: comments.createdAt,
-        updatedAt: comments.updatedAt,
-        authorName: user.name,
-        authorUsername: profiles.username,
-        authorNormalizedUsername: profiles.normalizedUsername,
-      })
-      .from(comments)
-      .innerJoin(user, eq(user.id, comments.authorId))
-      .innerJoin(profiles, eq(profiles.userId, comments.authorId))
-      .where(
-        and(
-          eq(comments.postId, row.id),
-          eq(comments.status, "published"),
-          notBannedAccount(comments.authorId),
-        ),
-      )
-      .orderBy(desc(comments.createdAt), desc(comments.id))
-      .limit(25),
-  ])
+  const [hydrated, structuredComments] = yield* Effect.all(
+    [
+      hydratePublicPosts(database, [{ ...row, publishedAt: row.publishedAt }]),
+      bindingOperation("getPublishedPostRead.comments", () =>
+        database
+          .select({
+            id: comments.id,
+            parentId: comments.parentId,
+            content: comments.content,
+            createdAt: comments.createdAt,
+            updatedAt: comments.updatedAt,
+            authorName: user.name,
+            authorUsername: profiles.username,
+            authorNormalizedUsername: profiles.normalizedUsername,
+          })
+          .from(comments)
+          .innerJoin(user, eq(user.id, comments.authorId))
+          .innerJoin(profiles, eq(profiles.userId, comments.authorId))
+          .where(
+            and(
+              eq(comments.postId, row.id),
+              eq(comments.status, "published"),
+              notBannedAccount(comments.authorId),
+            ),
+          )
+          .orderBy(desc(comments.createdAt), desc(comments.id))
+          .limit(25),
+      ),
+    ],
+    { concurrency: "unbounded" },
+  )
   const post = hydrated[0]
   if (!post) return null
   return { ...post, structuredComments }
-}
+})
 
-export async function getPublishedPostTrackingContext(
-  database: ReadDatabase,
-  id: string,
-): Promise<PublishedPostTrackingContext | null> {
-  const post = await database
-    .select({ id: posts.id, type: posts.type, visibility: posts.visibility })
-    .from(posts)
-    .where(and(eq(posts.id, id), eq(posts.status, "published"), notBannedAccount(posts.authorId)))
-    .get()
-
-  return post ?? null
-}
-
-export async function getPublicProfileRead(database: ReadDatabase, username: string) {
-  const profile = await database
-    .select({
-      userId: profiles.userId,
-      username: profiles.username,
-      normalizedUsername: profiles.normalizedUsername,
-      name: user.name,
-      bio: profiles.bio,
-      website: profiles.website,
-      location: profiles.location,
-      image: user.image,
-      createdAt: profiles.createdAt,
-      updatedAt: profiles.updatedAt,
-      accountCreatedAt: user.createdAt,
-      emailVerified: user.emailVerified,
-      role: user.role,
-    })
-    .from(profiles)
-    .innerJoin(user, eq(user.id, profiles.userId))
-    .where(
-      and(
-        eq(profiles.normalizedUsername, username.toLocaleLowerCase("en-US")),
-        notBannedAccount(profiles.userId),
-      ),
+export const getPublishedPostTrackingContext = Effect.fn("getPublishedPostTrackingContext")(
+  function* (database: ReadDatabase, id: string) {
+    const post: PublishedPostTrackingContext | undefined = yield* bindingOperation(
+      "getPublishedPostTrackingContext.post",
+      () =>
+        database
+          .select({ id: posts.id, type: posts.type, visibility: posts.visibility })
+          .from(posts)
+          .where(
+            and(eq(posts.id, id), eq(posts.status, "published"), notBannedAccount(posts.authorId)),
+          )
+          .get(),
     )
-    .get()
+    return post ?? null
+  },
+)
+
+export const getPublicProfileRead = Effect.fn("getPublicProfileRead")(function* (
+  database: ReadDatabase,
+  username: string,
+) {
+  const profile = yield* bindingOperation("getPublicProfileRead.profile", () =>
+    database
+      .select({
+        userId: profiles.userId,
+        username: profiles.username,
+        normalizedUsername: profiles.normalizedUsername,
+        name: user.name,
+        bio: profiles.bio,
+        website: profiles.website,
+        location: profiles.location,
+        image: user.image,
+        createdAt: profiles.createdAt,
+        updatedAt: profiles.updatedAt,
+        accountCreatedAt: user.createdAt,
+        emailVerified: user.emailVerified,
+        role: user.role,
+      })
+      .from(profiles)
+      .innerJoin(user, eq(user.id, profiles.userId))
+      .where(
+        and(
+          eq(profiles.normalizedUsername, username.toLocaleLowerCase("en-US")),
+          notBannedAccount(profiles.userId),
+        ),
+      )
+      .get(),
+  )
   if (!profile) return null
 
-  const [postCount, followerCount, recentPosts] = await Promise.all([
-    database
-      .select({ value: count() })
-      .from(posts)
-      .where(
-        and(
-          eq(posts.authorId, profile.userId),
-          eq(posts.status, "published"),
-          eq(posts.visibility, "public"),
-        ),
-      )
-      .get(),
-    database
-      .select({ value: count() })
-      .from(userFollows)
-      .where(
-        and(
-          eq(userFollows.followedUserId, profile.userId),
-          notBannedAccount(userFollows.followerId),
-        ),
-      )
-      .get(),
-    database
-      .select({ id: posts.id, title: posts.title, publishedAt: posts.publishedAt })
-      .from(posts)
-      .where(
-        and(
-          eq(posts.authorId, profile.userId),
-          eq(posts.status, "published"),
-          eq(posts.visibility, "public"),
-        ),
-      )
-      .orderBy(desc(posts.publishedAt), desc(posts.id))
-      .limit(10),
-  ])
+  const [postCount, followerCount, recentPosts] = yield* Effect.all(
+    [
+      bindingOperation("getPublicProfileRead.postCount", () =>
+        database
+          .select({ value: count() })
+          .from(posts)
+          .where(
+            and(
+              eq(posts.authorId, profile.userId),
+              eq(posts.status, "published"),
+              eq(posts.visibility, "public"),
+            ),
+          )
+          .get(),
+      ),
+      bindingOperation("getPublicProfileRead.followerCount", () =>
+        database
+          .select({ value: count() })
+          .from(userFollows)
+          .where(
+            and(
+              eq(userFollows.followedUserId, profile.userId),
+              notBannedAccount(userFollows.followerId),
+            ),
+          )
+          .get(),
+      ),
+      bindingOperation("getPublicProfileRead.recentPosts", () =>
+        database
+          .select({ id: posts.id, title: posts.title, publishedAt: posts.publishedAt })
+          .from(posts)
+          .where(
+            and(
+              eq(posts.authorId, profile.userId),
+              eq(posts.status, "published"),
+              eq(posts.visibility, "public"),
+            ),
+          )
+          .orderBy(desc(posts.publishedAt), desc(posts.id))
+          .limit(10),
+      ),
+    ],
+    { concurrency: "unbounded" },
+  )
 
   return {
     userId: profile.userId,
@@ -424,51 +455,63 @@ export async function getPublicProfileRead(database: ReadDatabase, username: str
       role: profile.role,
     }),
   }
-}
+})
 
-export async function getPublicTagRead(database: ReadDatabase, normalizedName: string) {
-  const tag = await database
-    .select({ id: tags.id, displayName: tags.displayName, normalizedName: tags.normalizedName })
-    .from(tags)
-    .where(eq(tags.normalizedName, normalizedName))
-    .get()
+export const getPublicTagRead = Effect.fn("getPublicTagRead")(function* (
+  database: ReadDatabase,
+  normalizedName: string,
+) {
+  const tag = yield* bindingOperation("getPublicTagRead.tag", () =>
+    database
+      .select({ id: tags.id, displayName: tags.displayName, normalizedName: tags.normalizedName })
+      .from(tags)
+      .where(eq(tags.normalizedName, normalizedName))
+      .get(),
+  )
   if (!tag) return null
 
-  const [publicPost, trustedPost] = await Promise.all([
-    database
-      .select({ id: posts.id })
-      .from(postTags)
-      .innerJoin(posts, eq(posts.id, postTags.postId))
-      .where(
-        and(
-          eq(postTags.tagId, tag.id),
-          eq(posts.status, "published"),
-          eq(posts.visibility, "public"),
-          notBannedAccount(posts.authorId),
-        ),
-      )
-      .limit(1)
-      .get(),
-    database
-      .select({ id: posts.id })
-      .from(postTags)
-      .innerJoin(posts, eq(posts.id, postTags.postId))
-      .innerJoin(user, eq(user.id, posts.authorId))
-      .where(
-        and(
-          eq(postTags.tagId, tag.id),
-          eq(posts.status, "published"),
-          eq(posts.visibility, "public"),
-          notBannedAccount(posts.authorId),
-          searchIndexingTrustCondition(),
-        ),
-      )
-      .limit(1)
-      .get(),
-  ])
+  const [publicPost, trustedPost] = yield* Effect.all(
+    [
+      bindingOperation("getPublicTagRead.publicPost", () =>
+        database
+          .select({ id: posts.id })
+          .from(postTags)
+          .innerJoin(posts, eq(posts.id, postTags.postId))
+          .where(
+            and(
+              eq(postTags.tagId, tag.id),
+              eq(posts.status, "published"),
+              eq(posts.visibility, "public"),
+              notBannedAccount(posts.authorId),
+            ),
+          )
+          .limit(1)
+          .get(),
+      ),
+      bindingOperation("getPublicTagRead.trustedPost", () =>
+        database
+          .select({ id: posts.id })
+          .from(postTags)
+          .innerJoin(posts, eq(posts.id, postTags.postId))
+          .innerJoin(user, eq(user.id, posts.authorId))
+          .where(
+            and(
+              eq(postTags.tagId, tag.id),
+              eq(posts.status, "published"),
+              eq(posts.visibility, "public"),
+              notBannedAccount(posts.authorId),
+              searchIndexingTrustCondition(),
+            ),
+          )
+          .limit(1)
+          .get(),
+      ),
+    ],
+    { concurrency: "unbounded" },
+  )
 
   return publicPost ? { ...tag, searchIndexable: trustedPost !== undefined } : null
-}
+})
 
 function sitemapProfileCondition() {
   return and(
@@ -496,42 +539,53 @@ function sitemapTagCondition() {
   )
 }
 
-export async function getPublicSitemapCounts(database: ReadDatabase) {
-  const [postCount, profileCount, tagCount] = await Promise.all([
-    database
-      .select({ value: count() })
-      .from(posts)
-      .innerJoin(user, eq(user.id, posts.authorId))
-      .where(
-        and(
-          eq(posts.status, "published"),
-          eq(posts.visibility, "public"),
-          searchIndexingTrustCondition(),
-          notBannedAccount(posts.authorId),
-        ),
-      )
-      .get(),
-    database
-      .select({ value: count() })
-      .from(profiles)
-      .innerJoin(user, eq(user.id, profiles.userId))
-      .where(sitemapProfileCondition())
-      .get(),
-    database
-      .select({ value: countDistinct(tags.id) })
-      .from(tags)
-      .innerJoin(postTags, eq(postTags.tagId, tags.id))
-      .innerJoin(posts, eq(posts.id, postTags.postId))
-      .innerJoin(user, eq(user.id, posts.authorId))
-      .where(sitemapTagCondition())
-      .get(),
-  ])
+export const getPublicSitemapCounts = Effect.fn("getPublicSitemapCounts")(function* (
+  database: ReadDatabase,
+) {
+  const [postCount, profileCount, tagCount] = yield* Effect.all(
+    [
+      bindingOperation("getPublicSitemapCounts.posts", () =>
+        database
+          .select({ value: count() })
+          .from(posts)
+          .innerJoin(user, eq(user.id, posts.authorId))
+          .where(
+            and(
+              eq(posts.status, "published"),
+              eq(posts.visibility, "public"),
+              searchIndexingTrustCondition(),
+              notBannedAccount(posts.authorId),
+            ),
+          )
+          .get(),
+      ),
+      bindingOperation("getPublicSitemapCounts.profiles", () =>
+        database
+          .select({ value: count() })
+          .from(profiles)
+          .innerJoin(user, eq(user.id, profiles.userId))
+          .where(sitemapProfileCondition())
+          .get(),
+      ),
+      bindingOperation("getPublicSitemapCounts.tags", () =>
+        database
+          .select({ value: countDistinct(tags.id) })
+          .from(tags)
+          .innerJoin(postTags, eq(postTags.tagId, tags.id))
+          .innerJoin(posts, eq(posts.id, postTags.postId))
+          .innerJoin(user, eq(user.id, posts.authorId))
+          .where(sitemapTagCondition())
+          .get(),
+      ),
+    ],
+    { concurrency: "unbounded" },
+  )
   return {
     posts: postCount?.value ?? 0,
     profiles: profileCount?.value ?? 0,
     tags: tagCount?.value ?? 0,
   }
-}
+})
 
 /*
  * Sitemap pages are numbered and use OFFSET, so each list sorts by values that do not change after
@@ -540,11 +594,11 @@ export async function getPublicSitemapCounts(database: ReadDatabase) {
  * page, because posts, accounts that leave search probation, and new tags are recent. Removing an
  * entry shifts later entries back by one, so a crawler can miss one until its next visit.
  */
-export async function listPublicPostSitemapRecords(
+export const listPublicPostSitemapRecords = Effect.fn("listPublicPostSitemapRecords")(function* (
   database: ReadDatabase,
   offset: number,
   limit: number,
-): Promise<readonly PublicPostSitemapRecord[]> {
+) {
   const sitemapPosts = database
     .select({
       id: posts.id,
@@ -567,24 +621,26 @@ export async function listPublicPostSitemapRecords(
     .limit(limit)
     .offset(offset)
     .as("sitemap_posts_page")
-  const rows = await database
-    .select({
-      id: sitemapPosts.id,
-      title: sitemapPosts.title,
-      type: sitemapPosts.type,
-      publishedAt: sitemapPosts.publishedAt,
-      updatedAt: sitemapPosts.updatedAt,
-      mediaId: mediaAssets.id,
-      mediaKind: mediaAssets.kind,
-      mediaDuration: mediaAssets.duration,
-    })
-    .from(sitemapPosts)
-    .leftJoin(postMedia, eq(postMedia.postId, sitemapPosts.id))
-    .leftJoin(
-      mediaAssets,
-      and(eq(mediaAssets.id, postMedia.mediaId), eq(mediaAssets.status, "ready")),
-    )
-    .orderBy(asc(sitemapPosts.publishedAt), asc(sitemapPosts.id), postMedia.ordinal)
+  const rows = yield* bindingOperation("listPublicPostSitemapRecords.rows", () =>
+    database
+      .select({
+        id: sitemapPosts.id,
+        title: sitemapPosts.title,
+        type: sitemapPosts.type,
+        publishedAt: sitemapPosts.publishedAt,
+        updatedAt: sitemapPosts.updatedAt,
+        mediaId: mediaAssets.id,
+        mediaKind: mediaAssets.kind,
+        mediaDuration: mediaAssets.duration,
+      })
+      .from(sitemapPosts)
+      .leftJoin(postMedia, eq(postMedia.postId, sitemapPosts.id))
+      .leftJoin(
+        mediaAssets,
+        and(eq(mediaAssets.id, postMedia.mediaId), eq(mediaAssets.status, "ready")),
+      )
+      .orderBy(asc(sitemapPosts.publishedAt), asc(sitemapPosts.id), postMedia.ordinal),
+  )
 
   const records = new Map<string, MutablePublicPostSitemapRecord>()
   for (const row of rows) {
@@ -612,16 +668,14 @@ export async function listPublicPostSitemapRecords(
     }
   }
 
-  return [...records.values()]
-}
+  const result: readonly PublicPostSitemapRecord[] = [...records.values()]
+  return result
+})
 
-export async function listPublicProfileSitemapRecords(
-  database: ReadDatabase,
-  offset: number,
-  limit: number,
-): Promise<readonly PublicProfileSitemapRecord[]> {
-  // A profile page lists the author's posts, so it changes when one of them changes.
-  const lastModified = sql<number>`max(
+export const listPublicProfileSitemapRecords = Effect.fn("listPublicProfileSitemapRecords")(
+  function* (database: ReadDatabase, offset: number, limit: number) {
+    // A profile page lists the author's posts, so it changes when one of them changes.
+    const lastModified = sql<number>`max(
     ${profiles.updatedAt},
     coalesce((
       select max(profile_posts.updated_at) from ${posts} profile_posts
@@ -630,86 +684,116 @@ export async function listPublicProfileSitemapRecords(
         and profile_posts.visibility = 'public'
     ), ${profiles.updatedAt})
   )`
-  const rows = await database
-    .select({ username: profiles.normalizedUsername, updatedAt: lastModified })
-    .from(profiles)
-    .innerJoin(user, eq(user.id, profiles.userId))
-    .where(sitemapProfileCondition())
-    .orderBy(asc(user.createdAt), asc(profiles.userId))
-    .limit(limit)
-    .offset(offset)
-  return rows.map((row) => ({ username: row.username, updatedAt: new Date(row.updatedAt) }))
-}
+    const rows = yield* bindingOperation("listPublicProfileSitemapRecords.rows", () =>
+      database
+        .select({ username: profiles.normalizedUsername, updatedAt: lastModified })
+        .from(profiles)
+        .innerJoin(user, eq(user.id, profiles.userId))
+        .where(sitemapProfileCondition())
+        .orderBy(asc(user.createdAt), asc(profiles.userId))
+        .limit(limit)
+        .offset(offset),
+    )
+    return rows.map((row): PublicProfileSitemapRecord => ({
+      username: row.username,
+      updatedAt: sitemapDate(row.updatedAt),
+    }))
+  },
+)
 
-export async function listPublicTagSitemapRecords(
+export const listPublicTagSitemapRecords = Effect.fn("listPublicTagSitemapRecords")(function* (
   database: ReadDatabase,
   offset: number,
   limit: number,
-): Promise<readonly PublicTagSitemapRecord[]> {
+) {
   const lastModified = sql<number>`max(${posts.updatedAt})`
-  const rows = await database
-    .select({ tag: tags.normalizedName, updatedAt: lastModified })
-    .from(tags)
-    .innerJoin(postTags, eq(postTags.tagId, tags.id))
-    .innerJoin(posts, eq(posts.id, postTags.postId))
-    .innerJoin(user, eq(user.id, posts.authorId))
-    .where(sitemapTagCondition())
-    .groupBy(tags.id, tags.normalizedName, tags.createdAt)
-    .orderBy(asc(tags.createdAt), asc(tags.id))
-    .limit(limit)
-    .offset(offset)
-  return rows.map((row) => ({ tag: row.tag, updatedAt: new Date(row.updatedAt) }))
+  const rows = yield* bindingOperation("listPublicTagSitemapRecords.rows", () =>
+    database
+      .select({ tag: tags.normalizedName, updatedAt: lastModified })
+      .from(tags)
+      .innerJoin(postTags, eq(postTags.tagId, tags.id))
+      .innerJoin(posts, eq(posts.id, postTags.postId))
+      .innerJoin(user, eq(user.id, posts.authorId))
+      .where(sitemapTagCondition())
+      .groupBy(tags.id, tags.normalizedName, tags.createdAt)
+      .orderBy(asc(tags.createdAt), asc(tags.id))
+      .limit(limit)
+      .offset(offset),
+  )
+  return rows.map((row): PublicTagSitemapRecord => ({
+    tag: row.tag,
+    updatedAt: sitemapDate(row.updatedAt),
+  }))
+})
+
+/** SQLite returns aggregated timestamps as epoch milliseconds. */
+function sitemapDate(epochMillis: number) {
+  return DateTime.toDateUtc(DateTime.makeUnsafe(epochMillis))
 }
 
-async function hydratePublicPosts(database: ReadDatabase, postRows: readonly BasePostRow[]) {
+const hydratePublicPosts = Effect.fn("hydratePublicPosts")(function* (
+  database: ReadDatabase,
+  postRows: readonly BasePostRow[],
+) {
   const postIds = postRows.map((post) => post.id)
   if (postIds.length === 0) return []
 
-  const [mediaRows, tagRows, reactionRows, commentRows] = await Promise.all([
-    database
-      .select({
-        postId: postMedia.postId,
-        id: mediaAssets.id,
-        kind: mediaAssets.kind,
-        width: mediaAssets.width,
-        height: mediaAssets.height,
-        duration: mediaAssets.duration,
-        altText: mediaAssets.altText,
-        placeholderColor: sql<
-          string | null
-        >`json_extract(${mediaAssets.providerMetadata}, '$.placeholderColor')`,
-      })
-      .from(postMedia)
-      .innerJoin(mediaAssets, eq(mediaAssets.id, postMedia.mediaId))
-      .where(and(inArray(postMedia.postId, postIds), eq(mediaAssets.status, "ready")))
-      .orderBy(postMedia.ordinal),
-    database
-      .select({
-        postId: postTags.postId,
-        slug: tags.normalizedName,
-        name: tags.displayName,
-      })
-      .from(postTags)
-      .innerJoin(tags, eq(tags.id, postTags.tagId))
-      .where(inArray(postTags.postId, postIds))
-      .orderBy(postTags.ordinal),
-    database
-      .select({ postId: reactions.postId, count: sql<number>`count(*)` })
-      .from(reactions)
-      .where(and(inArray(reactions.postId, postIds), notBannedAccount(reactions.userId)))
-      .groupBy(reactions.postId),
-    database
-      .select({ postId: comments.postId, count: sql<number>`count(*)` })
-      .from(comments)
-      .where(
-        and(
-          inArray(comments.postId, postIds),
-          eq(comments.status, "published"),
-          notBannedAccount(comments.authorId),
-        ),
-      )
-      .groupBy(comments.postId),
-  ])
+  const [mediaRows, tagRows, reactionRows, commentRows] = yield* Effect.all(
+    [
+      bindingOperation("hydratePublicPosts.media", () =>
+        database
+          .select({
+            postId: postMedia.postId,
+            id: mediaAssets.id,
+            kind: mediaAssets.kind,
+            width: mediaAssets.width,
+            height: mediaAssets.height,
+            duration: mediaAssets.duration,
+            altText: mediaAssets.altText,
+            placeholderColor: sql<
+              string | null
+            >`json_extract(${mediaAssets.providerMetadata}, '$.placeholderColor')`,
+          })
+          .from(postMedia)
+          .innerJoin(mediaAssets, eq(mediaAssets.id, postMedia.mediaId))
+          .where(and(inArray(postMedia.postId, postIds), eq(mediaAssets.status, "ready")))
+          .orderBy(postMedia.ordinal),
+      ),
+      bindingOperation("hydratePublicPosts.tags", () =>
+        database
+          .select({
+            postId: postTags.postId,
+            slug: tags.normalizedName,
+            name: tags.displayName,
+          })
+          .from(postTags)
+          .innerJoin(tags, eq(tags.id, postTags.tagId))
+          .where(inArray(postTags.postId, postIds))
+          .orderBy(postTags.ordinal),
+      ),
+      bindingOperation("hydratePublicPosts.hearts", () =>
+        database
+          .select({ postId: reactions.postId, count: sql<number>`count(*)` })
+          .from(reactions)
+          .where(and(inArray(reactions.postId, postIds), notBannedAccount(reactions.userId)))
+          .groupBy(reactions.postId),
+      ),
+      bindingOperation("hydratePublicPosts.comments", () =>
+        database
+          .select({ postId: comments.postId, count: sql<number>`count(*)` })
+          .from(comments)
+          .where(
+            and(
+              inArray(comments.postId, postIds),
+              eq(comments.status, "published"),
+              notBannedAccount(comments.authorId),
+            ),
+          )
+          .groupBy(comments.postId),
+      ),
+    ],
+    { concurrency: "unbounded" },
+  )
 
   return postRows.map<PublicPostRead>((post) => ({
     id: post.id,
@@ -737,4 +821,4 @@ async function hydratePublicPosts(database: ReadDatabase, postRows: readonly Bas
     commentCount: commentRows.find((row) => row.postId === post.id)?.count ?? 0,
     heartCount: reactionRows.find((row) => row.postId === post.id)?.count ?? 0,
   }))
-}
+})

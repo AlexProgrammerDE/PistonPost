@@ -46,14 +46,12 @@ export const getPublicFeed = createServerFn({ method: "GET" })
     runRequestEffect(
       Effect.gen(function* () {
         const cursor = data.cursor ? yield* decodePublicPostCursor(data.cursor) : null
-        const page = yield* bindingOperation("getPublicFeed.page", () =>
-          listPublicPostReads(createD1Database(context.env.DB), {
-            cursor,
-            limit: data.limit,
-            tag: data.tag?.toLocaleLowerCase("en-US"),
-            username: data.username?.toLocaleLowerCase("en-US"),
-          }),
-        )
+        const page = yield* listPublicPostReads(createD1Database(context.env.DB), {
+          cursor,
+          limit: data.limit,
+          tag: data.tag?.toLocaleLowerCase("en-US"),
+          username: data.username?.toLocaleLowerCase("en-US"),
+        })
 
         return {
           posts: page.posts,
@@ -70,11 +68,7 @@ export const getPublishedPost = createServerFn({ method: "GET" })
     ),
   )
   .handler(({ context, data }) =>
-    runRequestEffect(
-      bindingOperation("getPublishedPost.operation", () =>
-        getPublishedPostRead(createD1Database(context.env.DB), data.id),
-      ),
-    ),
+    runRequestEffect(getPublishedPostRead(createD1Database(context.env.DB), data.id)),
   )
 
 /**
@@ -151,11 +145,7 @@ export const getPublicProfile = createServerFn({ method: "GET" })
     ),
   )
   .handler(({ context, data }) =>
-    runRequestEffect(
-      bindingOperation("getPublicProfile.operation", () =>
-        getPublicProfileRead(createD1Database(context.env.DB), data.username),
-      ),
-    ),
+    runRequestEffect(getPublicProfileRead(createD1Database(context.env.DB), data.username)),
   )
 
 export const getPublicTag = createServerFn({ method: "GET" })
@@ -168,8 +158,6 @@ export const getPublicTag = createServerFn({ method: "GET" })
   )
   .handler(({ context, data }) =>
     runRequestEffect(
-      bindingOperation("getPublicTag.operation", () =>
-        getPublicTagRead(createD1Database(context.env.DB), data.tag.toLocaleLowerCase("en-US")),
-      ),
+      getPublicTagRead(createD1Database(context.env.DB), data.tag.toLocaleLowerCase("en-US")),
     ),
   )

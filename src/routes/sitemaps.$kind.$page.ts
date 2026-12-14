@@ -18,6 +18,7 @@ import {
 } from "@/lib/sitemap"
 import type { AppRequestContext } from "@/server"
 import { SITEMAP_CACHE_TAG } from "@/server/cache-tags"
+import { runServerEffect } from "@/server/server-function-failure"
 
 const sitemapKindSchema = Schema.Literals(["static", "posts", "profiles", "tags"])
 const sitemapPageSchema = Schema.Unknown.pipe(
@@ -52,30 +53,33 @@ async function sitemapPage({
   const page = decodedPage.value
   const origin = context.runtime.config.PUBLIC_APP_URL.origin
   const database = createD1Database(context.env.DB)
-  const counts = await getPublicSitemapCounts(database)
-  const pageCount = kind === "static" ? 1 : sitemapPageCount(kind, counts[kind])
-  if (page > pageCount) return new Response("Sitemap page not found.", { status: 404 })
+  const sitemap = await runServerEffect(
+    Effect.gen(function* () {
+      const counts = yield* getPublicSitemapCounts(database)
+      const pageCount = kind === "static" ? 1 : sitemapPageCount(kind, counts[kind])
+      if (page > pageCount) return { found: false } as const
+      if (request.method === "HEAD") return { found: true, body: null } as const
+      if (kind === "static") return { found: true, body: buildStaticSitemapXml(origin) } as const
 
-  let body: string | null = null
-  if (request.method !== "HEAD") {
-    if (kind === "static") {
-      body = buildStaticSitemapXml(origin)
-    } else {
       const limit = SITEMAP_PAGE_SIZES[kind]
       const offset = (page - 1) * limit
-      body =
-        kind === "posts"
-          ? buildPostSitemapXml(origin, await listPublicPostSitemapRecords(database, offset, limit))
-          : kind === "profiles"
-            ? buildProfileSitemapXml(
-                origin,
-                await listPublicProfileSitemapRecords(database, offset, limit),
-              )
-            : buildTagSitemapXml(origin, await listPublicTagSitemapRecords(database, offset, limit))
-    }
-  }
+      if (kind === "posts") {
+        const records = yield* listPublicPostSitemapRecords(database, offset, limit)
+        return { found: true, body: buildPostSitemapXml(origin, records) } as const
+      }
+      if (kind === "profiles") {
+        const records = yield* listPublicProfileSitemapRecords(database, offset, limit)
+        return { found: true, body: buildProfileSitemapXml(origin, records) } as const
+      }
+      const records = yield* listPublicTagSitemapRecords(database, offset, limit)
+      const body = buildTagSitemapXml(origin, records)
+      return { found: true, body } as const
+    }),
+    { signal: request.signal },
+  )
+  if (!sitemap.found) return new Response("Sitemap page not found.", { status: 404 })
 
-  return new Response(body, {
+  return new Response(sitemap.body, {
     headers: {
       "Cache-Control": "public, max-age=0",
       "Cache-Tag": SITEMAP_CACHE_TAG,

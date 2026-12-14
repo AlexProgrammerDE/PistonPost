@@ -5,9 +5,12 @@ import { getPublicSitemapCounts } from "@/db/public-read-model"
 import { buildSitemapIndexXml } from "@/lib/sitemap"
 import type { AppRequestContext } from "@/server"
 import { SITEMAP_CACHE_TAG } from "@/server/cache-tags"
+import { runServerEffect } from "@/server/server-function-failure"
 
 async function sitemap({ request, context }: { request: Request; context: AppRequestContext }) {
-  const counts = await getPublicSitemapCounts(createD1Database(context.env.DB))
+  const counts = await runServerEffect(getPublicSitemapCounts(createD1Database(context.env.DB)), {
+    signal: request.signal,
+  })
   const origin = context.runtime.config.PUBLIC_APP_URL.origin
   const body = request.method === "HEAD" ? null : buildSitemapIndexXml(origin, counts)
   return new Response(body, {

@@ -65,13 +65,11 @@ export const getFollowingFeed = createServerFn({ method: "GET" })
       Effect.gen(function* () {
         const { database, session } = context
         const cursor = data.cursor ? yield* decodePublicPostCursor(data.cursor) : null
-        const page = yield* bindingOperation("getFollowingFeed.page", () =>
-          listPublicPostReads(database, {
-            cursor,
-            limit: data.limit,
-            followingUserId: session.user.id,
-          }),
-        )
+        const page = yield* listPublicPostReads(database, {
+          cursor,
+          limit: data.limit,
+          followingUserId: session.user.id,
+        })
 
         return {
           posts: page.posts,

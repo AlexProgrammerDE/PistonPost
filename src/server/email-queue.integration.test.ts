@@ -11,11 +11,19 @@ import { productEmailJob } from "@/email/jobs"
 import { commentPushJob } from "@/push/jobs"
 import { PushTransport } from "@/push/transport"
 
+import { FEED_CACHE_TAG } from "./cache-tags"
 import { outboxRepositoryLayer } from "./outbox-repository"
 import { PushJobResolver } from "./push-job-resolver"
 
+const purgedTags: string[][] = []
+let purgeSucceeds = true
 void mock.module("cloudflare:workers", () => ({
-  cache: { purge: () => Promise.resolve({ success: true }) },
+  cache: {
+    purge: ({ tags }: { tags: string[] }) => {
+      purgedTags.push(tags)
+      return Promise.resolve({ success: purgeSucceeds })
+    },
+  },
 }))
 const { deliverPushJob, handleQueue } = await import("./email-queue")
 
@@ -57,6 +65,8 @@ function d1Binding(client: Database) {
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
 afterEach(() => {
   for (const database of databases.splice(0)) database.$client.close()
+  purgedTags.length = 0
+  purgeSucceeds = true
 })
 
 function setup() {
@@ -65,23 +75,33 @@ function setup() {
   const env = {
     DB: d1Binding(database.$client),
     ANALYTICS: { writeDataPoint: () => undefined },
+    EMAIL: { send: () => Promise.reject(new Error("Email is not used in these tests.")) },
   } as unknown as Cloudflare.Env
   return { database, env }
 }
 
 function queueMessage(body: unknown) {
   const acks: string[] = []
+  const retryDelays: (number | undefined)[] = []
   return {
     acks,
+    retryDelays,
     message: {
       id: "message-1",
       timestamp: new Date(),
       body,
       attempts: 5,
       ack: () => acks.push("ack"),
-      retry: () => acks.push("retry"),
+      retry: (options?: QueueRetryOptions) => {
+        acks.push("retry")
+        retryDelays.push(options?.delaySeconds)
+      },
     } as unknown as Message,
   }
+}
+
+function outboxRow(database: ReturnType<typeof setup>["database"], id: string) {
+  return database.select().from(schema.outbox).where(eq(schema.outbox.id, id)).get()
 }
 
 function seedCampaignDelivery(database: ReturnType<typeof setup>["database"]) {
@@ -119,6 +139,49 @@ function deliveryStatus(database: ReturnType<typeof setup>["database"], id: stri
     .where(eq(schema.emailCampaignDeliveries.id, id))
     .get()?.status
 }
+
+describe("job consumer", () => {
+  const cacheJob = {
+    type: "cache.invalidate",
+    idempotencyKey: "cache.invalidate:test",
+    tags: [FEED_CACHE_TAG, FEED_CACHE_TAG],
+  }
+
+  test("purges each cache tag once and acknowledges the job", async () => {
+    const { database, env } = setup()
+    const { acks, message } = queueMessage(cacheJob)
+
+    await handleQueue({ queue: "jobs", messages: [message] } as unknown as MessageBatch, env)
+
+    expect(acks).toEqual(["ack"])
+    expect(purgedTags).toEqual([[FEED_CACHE_TAG]])
+    expect(outboxRow(database, cacheJob.idempotencyKey)?.completedReason).toBe("delivered")
+  })
+
+  test("retries a failed cache purge after the outbox delay and records the operation", async () => {
+    const { database, env } = setup()
+    purgeSucceeds = false
+    const { acks, message, retryDelays } = queueMessage(cacheJob)
+
+    await handleQueue({ queue: "jobs", messages: [message] } as unknown as MessageBatch, env)
+
+    expect(acks).toEqual(["retry"])
+    expect(retryDelays).toEqual([30])
+    const outbox = outboxRow(database, cacheJob.idempotencyKey)
+    expect(outbox?.processedAt).toBeNull()
+    expect(outbox?.lastError).toBe("cache-invalidation.purge")
+  })
+
+  test("retries an unreadable job after 30 seconds", async () => {
+    const { env } = setup()
+    const { acks, message, retryDelays } = queueMessage({ version: 1, type: "unknown" })
+
+    await handleQueue({ queue: "jobs", messages: [message] } as unknown as MessageBatch, env)
+
+    expect(acks).toEqual(["retry"])
+    expect(retryDelays).toEqual([30])
+  })
+})
 
 describe("dead-letter consumer", () => {
   test("keeps a campaign delivery that was already sent", async () => {

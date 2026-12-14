@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
 import { eq } from "drizzle-orm"
-import { Record as EffectRecord } from "effect"
+import { Effect, Record as EffectRecord } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import { getPublishedPostRead } from "@/db/public-read-model"
@@ -122,7 +122,7 @@ async function postPageResults(database: TestDatabase, postId: string) {
   for (const name of EffectRecord.keys(viewers)) {
     const viewer = viewers[name]
     // The post page loads the shared post first and asks for a tombstone only when it is missing.
-    const post = await getPublishedPostRead(database, postId)
+    const post = await Effect.runPromise(getPublishedPostRead(database, postId))
     const tombstone = post
       ? null
       : await findModeratedPostTombstone(database, requestActor(viewer, now), postId, now)

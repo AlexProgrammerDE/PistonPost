@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
 import { eq, sql } from "drizzle-orm"
+import { Effect } from "effect"
 
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
@@ -19,8 +20,8 @@ afterEach(() => {
 })
 
 function setup(
-  isManagedUserAvatar: (userId: string, image: string) => Promise<boolean> = () =>
-    Promise.resolve(false),
+  isManagedUserAvatar: (userId: string, image: string) => Effect.Effect<boolean> = () =>
+    Effect.succeed(false),
   options: { readonly production?: boolean } = {},
 ) {
   const database = createMigratedTestDatabase()
@@ -28,6 +29,7 @@ function setup(
   const deletionsStarted: string[] = []
   databases.push(database)
   const auth = createAuth({
+    runPromise: Effect.runPromise,
     database,
     baseURL: "http://localhost:3000",
     betterAuthInfra: { state: "disabled" },
@@ -36,15 +38,15 @@ function setup(
     turnstileSecret: options.production ? "1x0000000000000000000000000000000AA" : "unused",
     production: options.production ?? false,
     isManagedUserAvatar,
-    initializeProfile: (user) => initializeUserProfile(database, user),
-    beforeDeleteUser: (userId) => {
-      deletionsStarted.push(userId)
-      return Promise.resolve()
-    },
-    sendEmail: (email) => {
-      emails.push(email)
-      return Promise.resolve()
-    },
+    initializeProfile: (user) => Effect.promise(() => initializeUserProfile(database, user)),
+    beforeDeleteUser: (userId) =>
+      Effect.sync(() => {
+        deletionsStarted.push(userId)
+      }),
+    sendEmail: (email) =>
+      Effect.sync(() => {
+        emails.push(email)
+      }),
   })
   return { auth, database, emails, deletionsStarted }
 }
@@ -127,6 +129,7 @@ describe("request-scoped Better Auth", () => {
     const database = createMigratedTestDatabase()
     databases.push(database)
     const auth = createAuth({
+      runPromise: Effect.runPromise,
       database,
       baseURL: "http://localhost:3000",
       betterAuthInfra: { state: "enabled", apiKey: "test-only-better-auth-api-key" },
@@ -134,8 +137,8 @@ describe("request-scoped Better Auth", () => {
       trustedOrigins: ["http://localhost:3000"],
       turnstileSecret: "not-used-in-this-test",
       production: false,
-      isManagedUserAvatar: () => Promise.resolve(false),
-      sendEmail: async () => {},
+      isManagedUserAvatar: () => Effect.succeed(false),
+      sendEmail: () => Effect.void,
     })
 
     expect(auth.options).toMatchObject({ advanced: { database: { joins: true } } })
@@ -178,6 +181,7 @@ describe("request-scoped Better Auth", () => {
       scheduled.push(promise)
     }
     const auth = createAuth({
+      runPromise: Effect.runPromise,
       database,
       baseURL: "http://localhost:3000",
       betterAuthInfra: { state: "disabled" },
@@ -185,8 +189,8 @@ describe("request-scoped Better Auth", () => {
       trustedOrigins: ["http://localhost:3000"],
       turnstileSecret: "not-used-in-this-test",
       production: false,
-      isManagedUserAvatar: () => Promise.resolve(false),
-      sendEmail: async () => {},
+      isManagedUserAvatar: () => Effect.succeed(false),
+      sendEmail: () => Effect.void,
       backgroundTasks: { handler },
     })
 
@@ -479,6 +483,7 @@ describe("request-scoped Better Auth", () => {
     const database = createMigratedTestDatabase()
     databases.push(database)
     const auth = createAuth({
+      runPromise: Effect.runPromise,
       database,
       baseURL: "http://localhost:3000",
       betterAuthInfra: { state: "disabled" },
@@ -486,8 +491,8 @@ describe("request-scoped Better Auth", () => {
       trustedOrigins: ["http://localhost:3000"],
       turnstileSecret: "1x0000000000000000000000000000000AA",
       production: true,
-      isManagedUserAvatar: () => Promise.resolve(false),
-      sendEmail: async () => {},
+      isManagedUserAvatar: () => Effect.succeed(false),
+      sendEmail: () => Effect.void,
     })
 
     const response = await auth.handler(
@@ -670,7 +675,7 @@ describe("request-scoped Better Auth", () => {
 
   it("rejects external profile images and accepts the user's managed avatar", async () => {
     const managedImage = `/media/image/${crypto.randomUUID()}/avatar`
-    const { auth, database } = setup((_userId, image) => Promise.resolve(image === managedImage))
+    const { auth, database } = setup((_userId, image) => Effect.succeed(image === managedImage))
     await auth.handler(
       authRequest("/sign-up/email", {
         name: "Avatar Tester",
@@ -937,7 +942,7 @@ describe("request-scoped Better Auth", () => {
   })
 
   it("requires a captcha on every sign-in, sign-up, and recovery entry point", async () => {
-    const { auth, database, emails } = setup(() => Promise.resolve(false), { production: true })
+    const { auth, database, emails } = setup(() => Effect.succeed(false), { production: true })
     const protectedRequests = [
       ["/sign-up/email", { name: "Bot", email: "bot@example.com", password: "long-password-1" }],
       ["/sign-in/email", { email: "bot@example.com", password: "long-password-1" }],
@@ -964,7 +969,7 @@ describe("request-scoped Better Auth", () => {
   })
 
   it("lets verification codes through without a captcha", async () => {
-    const { auth } = setup(() => Promise.resolve(false), { production: true })
+    const { auth } = setup(() => Effect.succeed(false), { production: true })
 
     const response = await auth.handler(
       authRequest("/email-otp/send-verification-otp", {

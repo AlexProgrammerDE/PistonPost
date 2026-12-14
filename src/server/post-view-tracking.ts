@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect"
 import type { PostViewSurface } from "@/domain/post-view"
 
 import { clientNetworkKey } from "./client-network"
+import type { OperationError } from "./operation"
 
 export type TrackablePost = {
   readonly id: string
@@ -12,7 +13,9 @@ export type TrackablePost = {
 
 type PostViewTrackingDependencies = {
   readonly analytics: Pick<AnalyticsEngineDataset, "writeDataPoint">
-  readonly findPublishedPost: (postId: string) => Promise<TrackablePost | null>
+  readonly findPublishedPost: (
+    postId: string,
+  ) => Effect.Effect<TrackablePost | null, OperationError>
   readonly incrementViewCount: (postId: string) => Promise<number | null>
   readonly limiter: Pick<RateLimit, "limit">
 }
@@ -85,10 +88,9 @@ export const recordPostView = Effect.fn("PostView.record")(
         : null
     if (!viewRateLimit.success && !openRateLimit?.success) return null
 
-    const post = yield* Effect.tryPromise({
-      try: () => dependencies.findPublishedPost(input.postId),
-      catch: (cause) => trackingError("find-post", cause),
-    })
+    const post = yield* dependencies
+      .findPublishedPost(input.postId)
+      .pipe(Effect.mapError((cause) => trackingError("find-post", cause)))
     if (!post) return null
 
     const viewCount = viewRateLimit.success

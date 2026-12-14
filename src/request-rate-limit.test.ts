@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { Effect } from "effect"
+
 import { allowRequest, requestCredential, routeClass } from "./request-rate-limit"
 
 const origin = "https://post.pistonmaster.net"
@@ -66,7 +68,7 @@ function requestFrom(address: string, path: string) {
 }
 
 function credential(headers: HeadersInit) {
-  return requestCredential(request("/", { headers }), secret)
+  return Effect.runPromise(requestCredential(request("/", { headers }), secret))
 }
 
 describe("request rate limits", () => {

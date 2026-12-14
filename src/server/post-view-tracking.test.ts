@@ -35,7 +35,7 @@ function setup(
       },
       findPublishedPost(postId: string) {
         lookedUpPostIds.push(postId)
-        return Promise.resolve(options.publishedPost === undefined ? post : options.publishedPost)
+        return Effect.succeed(options.publishedPost === undefined ? post : options.publishedPost)
       },
       incrementViewCount(postId: string) {
         incrementedPostIds.push(postId)

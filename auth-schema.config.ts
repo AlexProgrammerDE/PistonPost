@@ -1,3 +1,5 @@
+import { Effect } from "effect"
+
 import { createSqliteDatabase } from "@/db/database"
 
 import { createAuth } from "./src/auth/server"
@@ -5,6 +7,7 @@ import { createAuth } from "./src/auth/server"
 const database = createSqliteDatabase()
 
 export const auth = createAuth({
+  runPromise: Effect.runPromise,
   database,
   baseURL: "http://localhost:3000",
   betterAuthInfra: { state: "enabled", apiKey: "schema-generation-only-api-key" },
@@ -12,6 +15,6 @@ export const auth = createAuth({
   trustedOrigins: ["http://localhost:3000"],
   turnstileSecret: "1x0000000000000000000000000000000AA",
   production: false,
-  isManagedUserAvatar: () => Promise.resolve(false),
-  sendEmail: async () => {},
+  isManagedUserAvatar: () => Effect.succeed(false),
+  sendEmail: () => Effect.void,
 })

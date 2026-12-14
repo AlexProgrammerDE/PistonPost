@@ -14,6 +14,7 @@ import { SOCIAL_IMAGE_HEIGHT, SOCIAL_IMAGE_WIDTH } from "@/lib/seo"
 import { socialCardFallbackFonts } from "@/lib/social-card-fonts"
 import type { AppRequestContext } from "@/server"
 import { cacheTagHeader, ownerCacheTag, postCacheTag } from "@/server/cache-tags"
+import { runServerEffect } from "@/server/server-function-failure"
 
 // The inline imports are base64 data URLs. Takumi loads them once per isolate and caches them by name.
 function inlineFont(source: string) {
@@ -57,7 +58,9 @@ async function textPostCard({
   if (!Result.isSuccess(postId)) return new Response("Not found", { status: 404 })
 
   const database = createD1Database(context.env.DB)
-  const post = await getPublishedPostRead(database, postId.success)
+  const post = await runServerEffect(getPublishedPostRead(database, postId.success), {
+    signal: request.signal,
+  })
   if (post?.type !== "text") return new Response("Not found", { status: 404 })
 
   // Only the current versioned URL may render. Other query strings would each fill

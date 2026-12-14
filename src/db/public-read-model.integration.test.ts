@@ -166,11 +166,13 @@ describe("following feed read model", () => {
     database.insert(userFollows).values({ followerId: "viewer", followedUserId: "followed" }).run()
     database.insert(tagFollows).values({ userId: "viewer", tagId: "art" }).run()
 
-    const page = await listPublicPostReads(database, {
-      cursor: null,
-      followingUserId: "viewer",
-      limit: 12,
-    })
+    const page = await Effect.runPromise(
+      listPublicPostReads(database, {
+        cursor: null,
+        followingUserId: "viewer",
+        limit: 12,
+      }),
+    )
 
     expect(page.posts.map((post) => post.id)).toEqual(["followed-and-tagged", "tagged", "followed"])
     expect(page.posts.map((post) => post.viewCount)).toEqual([0, 0, 42])
@@ -224,11 +226,13 @@ describe("following feed read model", () => {
       .run()
     database.insert(tagFollows).values({ userId: "viewer", tagId: "art" }).run()
 
-    const page = await listPublicPostReads(database, {
-      cursor: null,
-      followingUserId: "viewer",
-      limit: 12,
-    })
+    const page = await Effect.runPromise(
+      listPublicPostReads(database, {
+        cursor: null,
+        followingUserId: "viewer",
+        limit: 12,
+      }),
+    )
 
     expect(page.posts.map((post) => post.id)).toEqual(["other-tagged"])
   })
@@ -294,10 +298,18 @@ describe("following feed read model", () => {
       ])
       .run()
 
-    expect(await getPublicTagRead(database, "empty")).toBeNull()
-    expect((await getPublicTagRead(database, "probation"))?.searchIndexable).toBe(false)
-    expect((await getPublicTagRead(database, "trusted"))?.searchIndexable).toBe(true)
-    expect(await getPublicSitemapCounts(database)).toEqual({ posts: 1, profiles: 1, tags: 1 })
+    expect(await Effect.runPromise(getPublicTagRead(database, "empty"))).toBeNull()
+    expect(
+      (await Effect.runPromise(getPublicTagRead(database, "probation")))?.searchIndexable,
+    ).toBe(false)
+    expect((await Effect.runPromise(getPublicTagRead(database, "trusted")))?.searchIndexable).toBe(
+      true,
+    )
+    expect(await Effect.runPromise(getPublicSitemapCounts(database))).toEqual({
+      posts: 1,
+      profiles: 1,
+      tags: 1,
+    })
   })
 })
 
@@ -357,7 +369,7 @@ describe("public sitemap read model", () => {
       )
       .run()
 
-    const records = await listPublicPostSitemapRecords(database, 10, 110)
+    const records = await Effect.runPromise(listPublicPostSitemapRecords(database, 10, 110))
 
     expect(records).toHaveLength(110)
     expect(records[0]?.id).toBe("sitemap-post-010")
@@ -394,19 +406,19 @@ describe("public sitemap read model", () => {
       )
       .run()
 
-    const firstPage = await listPublicPostSitemapRecords(database, 0, 2)
+    const firstPage = await Effect.runPromise(listPublicPostSitemapRecords(database, 0, 2))
     // An edit between the two page fetches must not move a post across pages.
     database
       .update(posts)
       .set({ updatedAt: new Date("2026-02-01T00:00:00.000Z") })
       .where(eq(posts.id, "post-b"))
       .run()
-    const secondPage = await listPublicPostSitemapRecords(database, 2, 2)
+    const secondPage = await Effect.runPromise(listPublicPostSitemapRecords(database, 2, 2))
 
     expect([...firstPage, ...secondPage].map((record) => record.id)).toEqual(postIds)
-    expect((await listPublicPostSitemapRecords(database, 0, 2))[1]?.updatedAt).toEqual(
-      new Date("2026-02-01T00:00:00.000Z"),
-    )
+    expect(
+      (await Effect.runPromise(listPublicPostSitemapRecords(database, 0, 2)))[1]?.updatedAt,
+    ).toEqual(new Date("2026-02-01T00:00:00.000Z"))
   })
 
   it("dates profiles by their latest public post and skips dot-only usernames", async () => {
@@ -469,10 +481,10 @@ describe("public sitemap read model", () => {
       ])
       .run()
 
-    expect(await listPublicProfileSitemapRecords(database, 0, 10)).toEqual([
+    expect(await Effect.runPromise(listPublicProfileSitemapRecords(database, 0, 10))).toEqual([
       { username: "author", updatedAt: new Date("2026-01-03T00:00:00.000Z") },
     ])
-    expect((await getPublicSitemapCounts(database)).profiles).toBe(1)
+    expect((await Effect.runPromise(getPublicSitemapCounts(database))).profiles).toBe(1)
   })
 
   it("skips legacy dot-only tags because their URLs collapse to other pages", async () => {
@@ -518,9 +530,9 @@ describe("public sitemap read model", () => {
       ])
       .run()
 
-    expect(await listPublicTagSitemapRecords(database, 0, 10)).toEqual([
+    expect(await Effect.runPromise(listPublicTagSitemapRecords(database, 0, 10))).toEqual([
       { tag: "art", updatedAt: new Date("2026-01-03T00:00:00.000Z") },
     ])
-    expect((await getPublicSitemapCounts(database)).tags).toBe(1)
+    expect((await Effect.runPromise(getPublicSitemapCounts(database))).tags).toBe(1)
   })
 })

@@ -58,7 +58,7 @@ function setup() {
     .run()
   const layer = emailJobResolverLayer(database, {
     baseURL: "https://pistonpost.test",
-    getUnsubscribeSecret: () => Promise.resolve("test-unsubscribe-secret-with-enough-length"),
+    unsubscribeSecret: Effect.succeed("test-unsubscribe-secret-with-enough-length"),
   })
   const resolve = (job: EmailDeliveryJob) =>
     Effect.runPromise(

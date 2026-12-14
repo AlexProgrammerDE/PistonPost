@@ -104,8 +104,8 @@ function ban(database: TestDatabase, banExpires: Date | null) {
 
 async function counts(database: TestDatabase) {
   const [feed, detail, unlisted, publicHearts, profile] = await Promise.all([
-    listPublicPostReads(database, { cursor: null, limit: 12 }),
-    getPublishedPostRead(database, "public-post"),
+    Effect.runPromise(listPublicPostReads(database, { cursor: null, limit: 12 })),
+    Effect.runPromise(getPublishedPostRead(database, "public-post")),
     listOwnedUnlistedPostReads(database, {
       ownerId: "author",
       username: "author",
@@ -113,7 +113,7 @@ async function counts(database: TestDatabase) {
       limit: 12,
     }),
     Effect.runPromise(countPostHearts(database, "public-post")),
-    getPublicProfileRead(database, "author"),
+    Effect.runPromise(getPublicProfileRead(database, "author")),
   ])
   const feedPost = feed.posts.find((post) => post.id === "public-post")
   return {

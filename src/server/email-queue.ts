@@ -18,7 +18,7 @@ import { readUnsubscribeKeyring } from "./email-config"
 import { EmailJobResolver, emailJobResolverLayer } from "./email-job-resolver"
 import { internalJobSchema, type InternalJob } from "./jobs"
 import { mediaAttachedToLivePost, settleMediaCleanupInUse, syncPostVideoAccess } from "./media-jobs"
-import { bindingOperation } from "./operation"
+import { bindingOperation, OperationError } from "./operation"
 import { writeOperationalEvent } from "./operational-events"
 import { OutboxRepository, outboxRepositoryLayer } from "./outbox-repository"
 import {
@@ -29,16 +29,30 @@ import {
 import { PushJobResolver, pushJobResolverLayer } from "./push-job-resolver"
 import { QueueDeliveryError, queueFailure, withOutboxClaim } from "./queue-job"
 
-async function purgeCacheTags(tags: readonly string[]) {
-  const result = await cache.purge({ tags: [...new Set(tags)] })
-  if (!result.success) throw new Error("Workers Cache purge failed.")
-}
+/** Fails with the caller's operation name, so the outbox records which purge failed. */
+const purgeCacheTags = Effect.fn("Queue.purgeCacheTags")(function* (
+  operation: string,
+  tags: readonly string[],
+) {
+  yield* bindingOperation(operation, () => cache.purge({ tags: [...new Set(tags)] })).pipe(
+    Effect.filterOrFail(
+      (result) => result.success,
+      () => OperationError.make({ operation, cause: "Workers Cache purge failed." }),
+    ),
+  )
+})
 
-async function readSecret(secret: string | SecretsStoreSecret, name: string) {
-  const value = (typeof secret === "string" ? secret : await secret.get()).trim()
-  if (!value) throw new Error(`Secret binding ${name} is empty.`)
+const readSecret = Effect.fn("Queue.readSecret")(function* (
+  secret: string | SecretsStoreSecret,
+  name: string,
+) {
+  const operation = `queue.secret.${name}`
+  const value = (
+    typeof secret === "string" ? secret : yield* bindingOperation(operation, () => secret.get())
+  ).trim()
+  if (!value) return yield* OperationError.make({ operation, cause: "Secret binding is empty." })
   return value
-}
+})
 
 const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
   job: InternalJob,
@@ -93,14 +107,15 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
             const { r2Key, streamUid } = asset
             if (r2Key) yield* bindingOperation("media-cleanup.r2", () => env.MEDIA.delete(r2Key))
             if (streamUid)
-              yield* bindingOperation("media-cleanup.stream", async () => {
-                try {
-                  await env.STREAM.video(streamUid).delete()
-                } catch (error) {
-                  // A replay after Stream accepted the delete finds the video already gone.
-                  if (!missingProviderObject(error)) throw error
-                }
-              })
+              yield* bindingOperation("media-cleanup.stream", () =>
+                env.STREAM.video(streamUid).delete(),
+              ).pipe(
+                // A replay after Stream accepted the delete finds the video already gone.
+                Effect.catchIf(
+                  (error) => missingProviderObject(error.cause),
+                  () => Effect.void,
+                ),
+              )
             const deletedAt = yield* DateTime.nowAsDate
             yield* bindingOperation("media-cleanup.delete-record", () =>
               database.batch([
@@ -112,9 +127,7 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
               ]),
             )
           }
-          yield* bindingOperation("media-cleanup.cache", () =>
-            purgeCacheTags([mediaCacheTag(job.mediaId)]),
-          )
+          yield* purgeCacheTags("media-cleanup.cache", [mediaCacheTag(job.mediaId)])
           yield* outbox.complete(job.idempotencyKey, claim.attempt, "delivered")
         } else if (job.type === "media.video-access") {
           const reason = yield* syncPostVideoAccess(database, job.postId, (uid, required) =>
@@ -122,7 +135,7 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
           )
           yield* outbox.complete(job.idempotencyKey, claim.attempt, reason)
         } else {
-          yield* bindingOperation("cache-invalidation.purge", () => purgeCacheTags(job.tags))
+          yield* purgeCacheTags("cache-invalidation.purge", job.tags)
           yield* outbox.complete(job.idempotencyKey, claim.attempt, "delivered")
         }
       }).pipe(Effect.uninterruptible)
@@ -439,58 +452,69 @@ const handleDeadLetter = Effect.fn("handleDeadLetter")(function* (
   )
 })
 
-export async function handleQueue(batch: MessageBatch, env: Cloudflare.Env) {
-  if (batch.queue.endsWith("-dead-letter")) {
-    await Effect.runPromise(handleDeadLetter(batch, env))
-    return
-  }
-  let vapidPrivateKey: Promise<string> | undefined
-  await Effect.runPromise(
-    Effect.forEach(
-      batch.messages,
-      (message) => {
-        const database = createD1Database(env.DB)
-        const layer = Layer.mergeAll(
-          outboxRepositoryLayer(database),
-          productBatchStoreLayer(database),
-          productBatchDispatchLayer((jobs) => env.JOBS.sendBatch(jobs.map((body) => ({ body })))),
-          emailJobResolverLayer(database, {
-            baseURL: env.PUBLIC_APP_URL,
-            getUnsubscribeSecret: async () =>
-              (await readUnsubscribeKeyring(env.EMAIL_UNSUBSCRIBE_SECRET)).current,
+const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
+  batch: MessageBatch,
+  env: Cloudflare.Env,
+) {
+  // Messages in one batch share one secret read. A failed read fails every push in the batch.
+  const vapidPrivateKey = yield* Effect.cached(
+    readSecret(env.VAPID_PRIVATE_KEY, "VAPID_PRIVATE_KEY"),
+  )
+  const unsubscribeSecret = Effect.tryPromise({
+    try: () => readUnsubscribeKeyring(env.EMAIL_UNSUBSCRIBE_SECRET),
+    catch: (cause) => OperationError.make({ operation: "queue.unsubscribe-secret", cause }),
+  }).pipe(Effect.map((keyring) => keyring.current))
+  yield* Effect.forEach(
+    batch.messages,
+    (message) => {
+      const database = createD1Database(env.DB)
+      const layer = Layer.mergeAll(
+        outboxRepositoryLayer(database),
+        productBatchStoreLayer(database),
+        productBatchDispatchLayer((jobs) => env.JOBS.sendBatch(jobs.map((body) => ({ body })))),
+        emailJobResolverLayer(database, {
+          baseURL: env.PUBLIC_APP_URL,
+          unsubscribeSecret,
+        }),
+        pushJobResolverLayer(database),
+        webPushTransportLayer({
+          subject: env.VAPID_SUBJECT,
+          publicKey: env.VAPID_PUBLIC_KEY,
+          privateKey: vapidPrivateKey,
+        }),
+        EmailRenderer.layer,
+        cloudflareEmailTransportLayer(requireEmailBinding(env)),
+      )
+      return processQueueBody(message.body, env).pipe(
+        Effect.exit,
+        Effect.tap((exit) =>
+          Effect.sync(() => {
+            if (Exit.isSuccess(exit)) {
+              message.ack()
+              return
+            }
+            const failure = Cause.findErrorOption(exit.cause)
+            const delaySeconds = Option.match(failure, {
+              onNone: () => 30,
+              onSome: (error) =>
+                Schema.is(QueueDeliveryError)(error) ? error.retryAfterSeconds : 30,
+            })
+            message.retry({ delaySeconds })
           }),
-          pushJobResolverLayer(database),
-          webPushTransportLayer({
-            subject: env.VAPID_SUBJECT,
-            publicKey: env.VAPID_PUBLIC_KEY,
-            getPrivateKey: () =>
-              (vapidPrivateKey ??= readSecret(env.VAPID_PRIVATE_KEY, "VAPID_PRIVATE_KEY")),
-          }),
-          EmailRenderer.layer,
-          cloudflareEmailTransportLayer(requireEmailBinding(env)),
-        )
-        return processQueueBody(message.body, env).pipe(
-          Effect.exit,
-          Effect.tap((exit) =>
-            Effect.sync(() => {
-              if (Exit.isSuccess(exit)) {
-                message.ack()
-                return
-              }
-              const failure = Cause.findErrorOption(exit.cause)
-              const delaySeconds = Option.match(failure, {
-                onNone: () => 30,
-                onSome: (error) =>
-                  Schema.is(QueueDeliveryError)(error) ? error.retryAfterSeconds : 30,
-              })
-              message.retry({ delaySeconds })
-            }),
-          ),
-          // oxlint-disable-next-line effecttsgo/strict-effect-provide -- queue consumer entry point for one message
-          Effect.provide(layer),
-        )
-      },
-      { concurrency: 4 },
-    ),
+        ),
+        // oxlint-disable-next-line effecttsgo/strict-effect-provide -- queue consumer entry point for one message
+        Effect.provide(layer),
+      )
+    },
+    { concurrency: 4 },
+  )
+})
+
+/** Queue consumer entry point. Each batch runs as one Effect. */
+export function handleQueue(batch: MessageBatch, env: Cloudflare.Env) {
+  return Effect.runPromise(
+    batch.queue.endsWith("-dead-letter")
+      ? handleDeadLetter(batch, env)
+      : deliverQueueBatch(batch, env),
   )
 }

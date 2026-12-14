@@ -99,11 +99,11 @@ function createUnsubscribeUrl(baseURL: URL, token: string) {
   return new URL(`/email/unsubscribe?token=${encodeURIComponent(token)}`, baseURL).toString()
 }
 
-export function emailJobResolverLayer(
+export function emailJobResolverLayer<E>(
   database: Database,
   config: Readonly<{
     baseURL: string
-    getUnsubscribeSecret: () => Promise<string>
+    unsubscribeSecret: Effect.Effect<string, E>
   }>,
 ) {
   return Layer.succeed(EmailJobResolver, {
@@ -185,10 +185,9 @@ export function emailJobResolverLayer(
         const postUrl = new URL(`/post/${comment.postId}#comment-${comment.id}`, baseURL).toString()
         const emailPreference: EmailNotificationPreference =
           preference === "reply" ? "reply-email" : "comment-email"
-        const unsubscribeSecret = yield* Effect.tryPromise({
-          try: config.getUnsubscribeSecret,
-          catch: queryFailure,
-        })
+        const unsubscribeSecret = yield* config.unsubscribeSecret.pipe(
+          Effect.mapError(queryFailure),
+        )
         const token = yield* signUnsubscribeToken(
           job.recipientUserId,
           emailPreference,
@@ -370,10 +369,7 @@ export function emailJobResolverLayer(
       if (!recipient || !optInNotificationEnabled(recipient.enabled)) {
         return skip("preference-disabled", campaign.id)
       }
-      const unsubscribeSecret = yield* Effect.tryPromise({
-        try: config.getUnsubscribeSecret,
-        catch: queryFailure,
-      })
+      const unsubscribeSecret = yield* config.unsubscribeSecret.pipe(Effect.mapError(queryFailure))
       const token = yield* signUnsubscribeToken(
         job.recipientUserId,
         "product-email",

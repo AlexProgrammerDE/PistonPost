@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 
 import { eq } from "drizzle-orm"
-import { Record } from "effect"
+import { Effect, Record } from "effect"
 
 import { canViewMedia, mediaAudience } from "@/server/media-access"
 
@@ -165,20 +165,24 @@ async function publicView(database: TestDatabase) {
     sitemapTags,
     atom,
   ] = await Promise.all([
-    listPublicPostReads(database, { cursor: null, limit: 12 }),
-    listPublicPostReads(database, { cursor: null, limit: 12, followingUserId: "viewer" }),
-    listPublicPostReads(database, { cursor: null, limit: 12, tag: "solo" }),
-    listPublicPostReads(database, { cursor: null, limit: 12, username: "banned" }),
-    getPublishedPostRead(database, "banned-post"),
-    getPublishedPostRead(database, "author-post"),
-    getPublishedPostTrackingContext(database, "banned-post"),
-    getPublicProfileRead(database, "banned"),
-    getPublicTagRead(database, "art"),
-    getPublicTagRead(database, "solo"),
-    getPublicSitemapCounts(database),
-    listPublicPostSitemapRecords(database, 0, 50),
-    listPublicProfileSitemapRecords(database, 0, 50),
-    listPublicTagSitemapRecords(database, 0, 50),
+    Effect.runPromise(listPublicPostReads(database, { cursor: null, limit: 12 })),
+    Effect.runPromise(
+      listPublicPostReads(database, { cursor: null, limit: 12, followingUserId: "viewer" }),
+    ),
+    Effect.runPromise(listPublicPostReads(database, { cursor: null, limit: 12, tag: "solo" })),
+    Effect.runPromise(
+      listPublicPostReads(database, { cursor: null, limit: 12, username: "banned" }),
+    ),
+    Effect.runPromise(getPublishedPostRead(database, "banned-post")),
+    Effect.runPromise(getPublishedPostRead(database, "author-post")),
+    Effect.runPromise(getPublishedPostTrackingContext(database, "banned-post")),
+    Effect.runPromise(getPublicProfileRead(database, "banned")),
+    Effect.runPromise(getPublicTagRead(database, "art")),
+    Effect.runPromise(getPublicTagRead(database, "solo")),
+    Effect.runPromise(getPublicSitemapCounts(database)),
+    Effect.runPromise(listPublicPostSitemapRecords(database, 0, 50)),
+    Effect.runPromise(listPublicProfileSitemapRecords(database, 0, 50)),
+    Effect.runPromise(listPublicTagSitemapRecords(database, 0, 50)),
     listPublicAtomFeedRecords(database),
   ])
   return {

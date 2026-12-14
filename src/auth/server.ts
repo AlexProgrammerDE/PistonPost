@@ -19,7 +19,7 @@ import {
   username,
 } from "better-auth/plugins"
 import { tanstackStartCookies } from "better-auth/tanstack-start"
-import { Predicate } from "effect"
+import { type Cause, Effect, Option, Predicate, Schema } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
 import type { SqliteDatabaseClient } from "@/db/database"
@@ -27,6 +27,7 @@ import * as schema from "@/db/schema"
 import { isValidUsername, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/domain/validation"
 import type { EmailContent } from "@/email/email"
 import { authenticationMessage } from "@/email/messages"
+import { bindingOperation, OperationError } from "@/server/operation"
 
 import { createAuthRedirectUrl } from "./auth-redirect"
 import { findUsernameOwner, syncProfileUsername } from "./profile"
@@ -37,7 +38,15 @@ export type AuthenticationEmail = {
   readonly idempotencyKey: string
 }
 
+/** A failed callback rejects the Better Auth hook that called it with the same error. */
+type AuthCallback<A = void> = Effect.Effect<A, Cause.YieldableError>
+
 export type AuthRuntime = {
+  /**
+   * Runs one hook program where Better Auth expects a Promise. The caller supplies it, so hooks
+   * keep the caller's Effect context and each hook runs its program once.
+   */
+  readonly runPromise: <A, E>(program: Effect.Effect<A, E>) => Promise<A>
   readonly database: D1DatabaseClient | SqliteDatabaseClient
   readonly baseURL: string
   /** Dash and Sentinel need the hosted Better Auth service and its API key. */
@@ -48,27 +57,26 @@ export type AuthRuntime = {
   readonly trustedOrigins: readonly string[]
   readonly turnstileSecret: string
   readonly production: boolean
-  readonly sendEmail: (message: AuthenticationEmail) => Promise<void>
+  readonly sendEmail: (message: AuthenticationEmail) => AuthCallback
   readonly backgroundTasks?: {
     readonly handler: (promise: Promise<unknown>) => void
   }
-  readonly isManagedUserAvatar: (userId: string, image: string) => Promise<boolean>
-  readonly audit?: (action: string, userId: string) => Promise<void>
-  readonly beforeDeleteUser?: (userId: string) => Promise<void>
-  readonly afterDeleteUser?: (userId: string) => Promise<void>
-  readonly notifyNewDevice?: (userId: string, sessionId: string) => Promise<void>
+  readonly isManagedUserAvatar: (userId: string, image: string) => AuthCallback<boolean>
+  readonly beforeDeleteUser?: (userId: string) => AuthCallback
+  readonly afterDeleteUser?: (userId: string) => AuthCallback
+  readonly notifyNewDevice?: (userId: string, sessionId: string) => AuthCallback
   readonly queueSecurityNotification?: (
     userId: string,
     action: "auth.password-reset" | "auth.new-device",
     entityId: string,
-  ) => Promise<void>
+  ) => AuthCallback
   readonly initializeProfile?: (user: {
     readonly id: string
     readonly email: string
     readonly name: string
     readonly username?: string | null
     readonly displayUsername?: string | null
-  }) => Promise<void>
+  }) => AuthCallback
 }
 
 /** Paths that rely on Better Auth defaults or plugin options outside this list stay unprotected. */
@@ -88,17 +96,21 @@ const SEND_EMAIL_CODE_PATH = "/email-otp/send-verification-otp"
  */
 const CODE_SIGN_IN_PATHS = new Set(["/sign-in/email-otp", "/email-otp/verify-email"])
 
-function rejectUnmanagedAvatar(): never {
-  throw APIError.fromStatus("BAD_REQUEST", {
-    message: "Profile images must be uploaded through PistonPost.",
-  })
+function rejectUnmanagedAvatar() {
+  return Effect.fail(
+    APIError.fromStatus("BAD_REQUEST", {
+      message: "Profile images must be uploaded through PistonPost.",
+    }),
+  )
 }
 
-function rejectTakenUsername(): never {
-  throw APIError.fromStatus("BAD_REQUEST", {
-    code: "USERNAME_IS_ALREADY_TAKEN",
-    message: "Username is already taken. Please try another.",
-  })
+function rejectTakenUsername() {
+  return Effect.fail(
+    APIError.fromStatus("BAD_REQUEST", {
+      code: "USERNAME_IS_ALREADY_TAKEN",
+      message: "Username is already taken. Please try another.",
+    }),
+  )
 }
 
 /**
@@ -118,34 +130,47 @@ function challengeCodeSignIn(plugin: ReturnType<typeof twoFactor>): ReturnType<t
   }
 }
 
-async function sendsEmailCodeToNewAddress(request: Request) {
+const decodeEmailCodeType = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ type: Schema.String })),
+)
+
+const sendsEmailCodeToNewAddress = Effect.fn("Auth.sendsEmailCodeToNewAddress")(function* (
+  request: Request,
+) {
   if (request.method !== "POST" || !new URL(request.url).pathname.endsWith(SEND_EMAIL_CODE_PATH)) {
     return false
   }
-  const body: unknown = await request
-    .clone()
-    .json()
-    .catch(() => undefined)
-  const type: unknown =
-    typeof body === "object" && body !== null ? Reflect.get(body, "type") : undefined
+  // An unreadable or malformed body has no code type, so it still needs a captcha.
+  const body = yield* Effect.tryPromise({
+    try: () => request.clone().text(),
+    catch: (cause) => OperationError.make({ operation: "auth.email-code-body", cause }),
+  }).pipe(
+    Effect.map(decodeEmailCodeType),
+    Effect.orElseSucceed(() => Option.none()),
+  )
+  const type = Option.map(body, (value) => value.type).pipe(Option.getOrUndefined)
   // Verification and change-email codes come from screens that render no
   // captcha. They only reach an address that already belongs to an account.
   return type !== "email-verification" && type !== "change-email"
-}
+})
 
 /** Require a captcha for sign-in and password reset codes, but not for verification codes. */
-function emailCodeCaptcha(verifier: ReturnType<typeof captcha>) {
+function emailCodeCaptcha(runtime: AuthRuntime, verifier: ReturnType<typeof captcha>) {
   return {
     id: "email-code-captcha",
-    onRequest: async (request, context) =>
-      (await sendsEmailCodeToNewAddress(request))
-        ? verifier.onRequest(request, context)
-        : undefined,
+    onRequest: (request, context) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          if (!(yield* sendsEmailCodeToNewAddress(request))) return undefined
+          return yield* Effect.promise(() => verifier.onRequest(request, context))
+        }),
+      ),
   } satisfies BetterAuthPlugin
 }
 
 export function createAuth(runtime: AuthRuntime) {
-  const send = runtime.sendEmail
+  const run = runtime.runPromise
+  const send = (message: AuthenticationEmail) => run(runtime.sendEmail(message))
 
   return betterAuth({
     appName: "PistonPost",
@@ -164,8 +189,8 @@ export function createAuth(runtime: AuthRuntime) {
       maxPasswordLength: MAX_PASSWORD_LENGTH,
       requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: async ({ user, url, token }) => {
-        await send({
+      sendResetPassword: ({ user, url, token }) =>
+        send({
           to: user.email,
           content: authenticationMessage({
             template: "password-reset",
@@ -174,11 +199,12 @@ export function createAuth(runtime: AuthRuntime) {
             expirationMinutes: 60,
           }),
           idempotencyKey: `password-reset:${token}`,
-        })
-      },
-      onPasswordReset: async ({ user }) => {
-        await runtime.queueSecurityNotification?.(user.id, "auth.password-reset", user.id)
-      },
+        }),
+      onPasswordReset: ({ user }) =>
+        run(
+          runtime.queueSecurityNotification?.(user.id, "auth.password-reset", user.id) ??
+            Effect.void,
+        ),
     },
     emailVerification: {
       sendOnSignUp: true,
@@ -188,8 +214,8 @@ export function createAuth(runtime: AuthRuntime) {
     user: {
       deleteUser: {
         enabled: true,
-        sendDeleteAccountVerification: async ({ user, url, token }) => {
-          await send({
+        sendDeleteAccountVerification: ({ user, url, token }) =>
+          send({
             to: user.email,
             content: authenticationMessage({
               template: "account-deletion",
@@ -198,9 +224,8 @@ export function createAuth(runtime: AuthRuntime) {
               expirationHours: 24,
             }),
             idempotencyKey: `account-deletion:${token}`,
-          })
-        },
-        afterDelete: async (user) => runtime.afterDeleteUser?.(user.id),
+          }),
+        afterDelete: (user) => run(runtime.afterDeleteUser?.(user.id) ?? Effect.void),
       },
     },
     // No cookie cache: bans, revoked sessions, password resets, and role
@@ -227,88 +252,112 @@ export function createAuth(runtime: AuthRuntime) {
       backgroundTasks: runtime.backgroundTasks,
     },
     hooks: {
-      before: createAuthMiddleware(async (context) => {
-        // The Better Auth UI change-email card asks for a "change-email" code
-        // for the current address, but Better Auth checks the current address
-        // against an "email-verification" code. Translate that one request.
-        const body: unknown = context.body
-        if (
-          context.path !== SEND_EMAIL_CODE_PATH ||
-          !Predicate.isObject(body) ||
-          body["type"] !== "change-email"
-        ) {
-          return
-        }
-        const session = await getSessionFromCtx(context)
-        const email = body["email"]
-        if (
-          session &&
-          typeof email === "string" &&
-          email.toLowerCase() === session.user.email.toLowerCase()
-        ) {
-          body["type"] = "email-verification"
-        }
-      }),
+      before: createAuthMiddleware((context) =>
+        run(
+          Effect.gen(function* () {
+            // The Better Auth UI change-email card asks for a "change-email" code
+            // for the current address, but Better Auth checks the current address
+            // against an "email-verification" code. Translate that one request.
+            const body: unknown = context.body
+            if (
+              context.path !== SEND_EMAIL_CODE_PATH ||
+              !Predicate.isObject(body) ||
+              body["type"] !== "change-email"
+            ) {
+              return
+            }
+            const session = yield* Effect.promise(() => getSessionFromCtx(context))
+            const email = body["email"]
+            if (
+              session &&
+              typeof email === "string" &&
+              email.toLowerCase() === session.user.email.toLowerCase()
+            ) {
+              body["type"] = "email-verification"
+            }
+          }),
+        ),
+      ),
     },
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => {
-            if (user.image !== undefined && user.image !== null) rejectUnmanagedAvatar()
-            if (
-              typeof user["username"] === "string" &&
-              (await findUsernameOwner(runtime.database, user["username"])) !== undefined
-            ) {
-              rejectTakenUsername()
-            }
-          },
-          after: async (user) => runtime.initializeProfile?.(user),
+          before: (user) =>
+            run(
+              Effect.gen(function* () {
+                if (user.image !== undefined && user.image !== null) {
+                  return yield* rejectUnmanagedAvatar()
+                }
+                const requestedUsername = user["username"]
+                const owner =
+                  typeof requestedUsername === "string"
+                    ? yield* bindingOperation("auth.username-owner", () =>
+                        findUsernameOwner(runtime.database, requestedUsername),
+                      )
+                    : undefined
+                if (owner !== undefined) return yield* rejectTakenUsername()
+                return undefined
+              }),
+            ),
+          after: (user) => run(runtime.initializeProfile?.(user) ?? Effect.void),
         },
         // Self-service deletion and admin removal both delete the row here. Only the former runs
         // `deleteUser.beforeDelete`, so the account purge starts from the database hook.
         delete: {
-          before: async (user) => {
-            await runtime.beforeDeleteUser?.(user.id)
-          },
+          before: (user) => run(runtime.beforeDeleteUser?.(user.id) ?? Effect.void),
         },
         update: {
-          before: async (user, context) => {
-            if (typeof user["username"] === "string") {
-              const targetUserId: unknown =
-                context?.path === "/admin/update-user"
-                  ? Reflect.get(new Object(context.body), "userId")
-                  : context?.context.session?.user.id
-              const owner = await findUsernameOwner(runtime.database, user["username"])
-              if (owner !== undefined && owner !== targetUserId) rejectTakenUsername()
-            }
+          before: (user, context) =>
+            run(
+              Effect.gen(function* () {
+                const requestedUsername = user["username"]
+                if (typeof requestedUsername === "string") {
+                  const targetUserId: unknown =
+                    context?.path === "/admin/update-user"
+                      ? Reflect.get(new Object(context.body), "userId")
+                      : context?.context.session?.user.id
+                  const owner = yield* bindingOperation("auth.username-owner", () =>
+                    findUsernameOwner(runtime.database, requestedUsername),
+                  )
+                  if (owner !== undefined && owner !== targetUserId) {
+                    return yield* rejectTakenUsername()
+                  }
+                }
 
-            if (user.image === undefined || user.image === null) return
+                const image = user.image
+                if (image === undefined || image === null) return undefined
 
-            const userId = context?.context.session?.user.id
-            if (
-              !userId ||
-              typeof user.image !== "string" ||
-              !(await runtime.isManagedUserAvatar(userId, user.image))
-            ) {
-              rejectUnmanagedAvatar()
-            }
-          },
-          after: async (user) => {
-            if (typeof user["username"] !== "string") return
-            await syncProfileUsername(runtime.database, {
-              id: user.id,
-              username: user["username"],
-              displayUsername:
-                typeof user["displayUsername"] === "string" ? user["displayUsername"] : null,
-            })
+                const userId = context?.context.session?.user.id
+                if (
+                  !userId ||
+                  typeof image !== "string" ||
+                  !(yield* runtime.isManagedUserAvatar(userId, image))
+                ) {
+                  return yield* rejectUnmanagedAvatar()
+                }
+                return undefined
+              }),
+            ),
+          after: (user) => {
+            const updatedUsername = user["username"]
+            if (typeof updatedUsername !== "string") return Promise.resolve()
+            return run(
+              bindingOperation("auth.sync-profile-username", () =>
+                syncProfileUsername(runtime.database, {
+                  id: user.id,
+                  username: updatedUsername,
+                  displayUsername:
+                    typeof user["displayUsername"] === "string" ? user["displayUsername"] : null,
+                }),
+              ),
+            )
           },
         },
       },
       session: {
         create: {
-          after: async (session) => {
-            await runtime.notifyNewDevice?.(session.userId, session.id)
-          },
+          after: (session) =>
+            run(runtime.notifyNewDevice?.(session.userId, session.id) ?? Effect.void),
         },
       },
     },
@@ -328,8 +377,8 @@ export function createAuth(runtime: AuthRuntime) {
         allowedAttempts: 3,
         overrideDefaultEmailVerification: true,
         changeEmail: { enabled: true, verifyCurrentEmail: true },
-        sendVerificationOTP: async ({ email, otp, type }) => {
-          await send({
+        sendVerificationOTP: ({ email, otp, type }) =>
+          send({
             to: email,
             content: authenticationMessage({
               template: "email-otp",
@@ -339,8 +388,7 @@ export function createAuth(runtime: AuthRuntime) {
               expirationMinutes: 5,
             }),
             idempotencyKey: `email-otp:${email}:${otp}`,
-          })
-        },
+          }),
       }),
       challengeCodeSignIn(
         twoFactor({
@@ -349,8 +397,8 @@ export function createAuth(runtime: AuthRuntime) {
             period: 3,
             allowedAttempts: 5,
             storeOTP: "hashed",
-            sendOTP: async ({ user, otp }) => {
-              await send({
+            sendOTP: ({ user, otp }) =>
+              send({
                 to: user.email,
                 content: authenticationMessage({
                   template: "two-factor-otp",
@@ -360,8 +408,7 @@ export function createAuth(runtime: AuthRuntime) {
                   expirationMinutes: 3,
                 }),
                 idempotencyKey: `two-factor:${user.id}:${otp}`,
-              })
-            },
+              }),
           },
         }),
       ),
@@ -391,6 +438,7 @@ export function createAuth(runtime: AuthRuntime) {
               endpoints: CAPTCHA_ENDPOINTS,
             }),
             emailCodeCaptcha(
+              runtime,
               captcha({
                 provider: "cloudflare-turnstile",
                 secretKey: runtime.turnstileSecret,
