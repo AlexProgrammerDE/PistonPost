@@ -24,7 +24,7 @@ import { byteStream } from "@/server/byte-stream"
 import { cacheTagHeader, mediaCacheTag, ownerCacheTag, postCacheTag } from "@/server/cache-tags"
 import { requestValidatorsMatch } from "@/server/http-cache"
 import { canViewMedia, mediaAudience } from "@/server/media-access"
-import { bindingOperation } from "@/server/operation"
+import { authApiOperation, bindingOperation } from "@/server/operation"
 import { routeHandler } from "@/server/request-effect"
 
 const variants = {
@@ -120,7 +120,7 @@ const resolveImageRequest = Effect.fn("Route.resolveImageRequest")(function* ({
   })
   if (audience !== "public") {
     const auth = yield* createRequestAuthEffect(context)
-    const session = yield* bindingOperation("media-image.session", () =>
+    const session = yield* authApiOperation("media-image.session", () =>
       auth.api.getSession({ headers: request.headers }),
     )
     const now = yield* DateTime.nowAsDate

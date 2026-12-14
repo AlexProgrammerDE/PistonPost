@@ -9,7 +9,7 @@ import { canFollowUser } from "@/domain/policy"
 import { tagSchema, usernameSchema } from "@/domain/validation"
 import { serverFunctionValidator } from "@/lib/server-function-error"
 import { createRequestAuthEffect } from "@/server/auth"
-import { bindingOperation } from "@/server/operation"
+import { authApiOperation, bindingOperation } from "@/server/operation"
 import { effectHandler } from "@/server/request-effect"
 import {
   forbiddenFailure,
@@ -49,7 +49,7 @@ export const getFollowingViewer = createServerFn({ method: "GET" }).handler(
   effectHandler(({ context }) =>
     Effect.gen(function* () {
       const auth = yield* createRequestAuthEffect(context)
-      const session = yield* bindingOperation("getFollowingViewer.session", () =>
+      const session = yield* authApiOperation("getFollowingViewer.session", () =>
         auth.api.getSession({ headers: getRequestHeaders() }),
       )
       return session ? { id: session.user.id } : null

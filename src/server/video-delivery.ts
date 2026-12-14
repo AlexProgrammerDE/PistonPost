@@ -9,7 +9,7 @@ import { createRequestAuthEffect } from "@/server/auth"
 import { mediaCacheTag, ownerCacheTag, postCacheTag } from "@/server/cache-tags"
 import { canViewMedia, mediaAudience } from "@/server/media-access"
 
-import { bindingOperation } from "./operation"
+import { authApiOperation } from "./operation"
 
 export const getDeliverableVideo = Effect.fn("Video.getDeliverable")(function* (
   request: Request,
@@ -50,7 +50,7 @@ export const getDeliverableVideo = Effect.fn("Video.getDeliverable")(function* (
   })
   if (audience !== "public") {
     const auth = yield* createRequestAuthEffect(context)
-    const session = yield* bindingOperation("video-delivery.session", () =>
+    const session = yield* authApiOperation("video-delivery.session", () =>
       auth.api.getSession({ headers: request.headers }),
     )
     const now = yield* DateTime.nowAsDate

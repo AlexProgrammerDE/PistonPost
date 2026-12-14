@@ -22,7 +22,7 @@ import {
   reserveImageUploadKeyStatement,
 } from "@/server/image-upload-statements"
 import { mediaCleanupJob } from "@/server/jobs"
-import { bindingOperation } from "@/server/operation"
+import { authApiOperation, bindingOperation } from "@/server/operation"
 import { routeHandler } from "@/server/request-effect"
 
 const usedUploadMessage =
@@ -68,7 +68,7 @@ const uploadImage = Effect.fn("Route.uploadImage")(function* ({
   }
 
   const auth = yield* createRequestAuthEffect(context)
-  const session = yield* bindingOperation("image-upload.session", () =>
+  const session = yield* authApiOperation("image-upload.session", () =>
     auth.api.getSession({ headers: request.headers }),
   )
   if (!session) return jsonError("Sign in again to upload images.", 401)

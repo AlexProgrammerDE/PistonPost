@@ -15,7 +15,7 @@ import { serverFunctionValidator } from "@/lib/server-function-error"
 import { randomUuid } from "@/lib/server-uuid"
 import { commentPushJob, replyPushJob, type PushDeliveryJob } from "@/push/jobs"
 import { createRequestAuthEffect } from "@/server/auth"
-import { bindingOperation } from "@/server/operation"
+import { authApiOperation, bindingOperation } from "@/server/operation"
 import { effectHandler } from "@/server/request-effect"
 import {
   forbiddenFailure,
@@ -54,7 +54,7 @@ const optionalViewer = Effect.fn("optionalViewer")(function* (
   context: Parameters<typeof createRequestAuthEffect>[0],
 ) {
   const auth = yield* createRequestAuthEffect(context)
-  return yield* bindingOperation("viewer.session", () =>
+  return yield* authApiOperation("viewer.session", () =>
     auth.api.getSession({ headers: getRequestHeaders() }),
   )
 })

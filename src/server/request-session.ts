@@ -6,7 +6,7 @@ import type { Actor } from "@/domain/model"
 import type { AppRequestContext } from "@/server"
 import { createRequestAuthEffect } from "@/server/auth"
 
-import { bindingOperation } from "./operation"
+import { authApiOperation } from "./operation"
 
 /**
  * Read the session from D1 for this request. Better Auth runs without a
@@ -19,7 +19,7 @@ export const findRequestSession = Effect.fn("RequestSession.find")(function* (
   if (!headers.has("cookie")) return null
 
   const auth = yield* createRequestAuthEffect(context)
-  return yield* bindingOperation("request-session.get", () =>
+  return yield* authApiOperation("request-session.get", () =>
     auth.api.getSession({ headers, query: { disableCookieCache: true } }),
   )
 })

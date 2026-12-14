@@ -15,7 +15,7 @@ import {
 import { FEED_CACHE_TAG, ownerCacheTag, SITEMAP_CACHE_TAG } from "@/server/cache-tags"
 import { cacheInvalidationTagsJob, videoAccessJob } from "@/server/jobs"
 import { authorVideoPostIds } from "@/server/media-jobs"
-import { bindingOperation } from "@/server/operation"
+import { authApiOperation, bindingOperation } from "@/server/operation"
 import { routeHandler } from "@/server/request-effect"
 import { waitUntilEffect } from "@/server/server-function-failure"
 
@@ -197,7 +197,7 @@ const handleAuth = Effect.fn("Route.handleAuth")(function* ({
     path === "/change-password" || path === EMAIL_CHANGE_COMPLETE_PATH
   const session =
     action || adminAction || sendsSecurityNotification
-      ? yield* bindingOperation("auth.session", () =>
+      ? yield* authApiOperation("auth.session", () =>
           auth.api.getSession({ headers: request.headers }),
         )
       : null
