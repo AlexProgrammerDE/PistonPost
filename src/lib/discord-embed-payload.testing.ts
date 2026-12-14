@@ -31,4 +31,4 @@ const discordEmbedPayloadSchema = Schema.fromJsonString(
 )
 
 /** Parses the JSON that discordEmbedScript serializes for Discord component embeds. */
-export const parseDiscordEmbedPayload = Schema.decodeSync(discordEmbedPayloadSchema)
+export const parseDiscordEmbedPayload = Schema.decodeUnknownEffect(discordEmbedPayloadSchema)

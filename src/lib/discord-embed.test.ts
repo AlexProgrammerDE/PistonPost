@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
 import { ComponentType } from "discord-api-types/v10"
+import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { createDiscordEmbed, discordEmbedScript, serializeDiscordEmbed } from "./discord-embed"
 import { parseDiscordEmbedPayload } from "./discord-embed-payload.testing"
@@ -52,37 +55,41 @@ describe("Discord component embeds", () => {
     ).toBeUndefined()
   })
 
-  test("renders current page data and link-only actions", () => {
-    const scripts = discordEmbedScript({
-      title: "A new post",
-      description: "By Alice",
-      url: "https://example.com/post/42",
-      links: [{ label: "Author", url: "https://example.com/user/alice" }],
-      images: ["https://example.com/art.png"],
-    })
-    const payload = parseDiscordEmbedPayload(scripts[0]?.children ?? "")
-    expect(payload.component.type).toBe(ComponentType.Container)
-    expect(payload.component.components[0]?.content).toContain("A new post")
-    expect(payload.component.components[0]?.content).toContain("By Alice")
-    expect(payload.component.components[1]?.items?.[0]?.media.url).toBe(
-      "https://example.com/art.png",
-    )
-    expect(payload.component.components.at(-1)?.components).toEqual([
-      { type: 2, style: 5, label: "View page", url: "https://example.com/post/42" },
-      { type: 2, style: 5, label: "Author", url: "https://example.com/user/alice" },
-    ])
-  })
+  effectTest("renders current page data and link-only actions", () =>
+    Effect.gen(function* () {
+      const scripts = discordEmbedScript({
+        title: "A new post",
+        description: "By Alice",
+        url: "https://example.com/post/42",
+        links: [{ label: "Author", url: "https://example.com/user/alice" }],
+        images: ["https://example.com/art.png"],
+      })
+      const payload = yield* parseDiscordEmbedPayload(scripts[0]?.children ?? "")
+      expect(payload.component.type).toBe(ComponentType.Container)
+      expect(payload.component.components[0]?.content).toContain("A new post")
+      expect(payload.component.components[0]?.content).toContain("By Alice")
+      expect(payload.component.components[1]?.items?.[0]?.media.url).toBe(
+        "https://example.com/art.png",
+      )
+      expect(payload.component.components.at(-1)?.components).toEqual([
+        { type: 2, style: 5, label: "View page", url: "https://example.com/post/42" },
+        { type: 2, style: 5, label: "Author", url: "https://example.com/user/alice" },
+      ])
+    }),
+  )
 
-  test("escapes script terminators without changing the JSON data", () => {
-    const [script] = discordEmbedScript({
-      title: "</script><script>alert(1)</script>",
-      url: "https://example.com",
-    })
-    expect(script?.children ?? "").not.toContain("<")
-    expect(
-      parseDiscordEmbedPayload(script?.children ?? "").component.components[0]?.content,
-    ).toContain("script")
-  })
+  effectTest("escapes script terminators without changing the JSON data", () =>
+    Effect.gen(function* () {
+      const [script] = discordEmbedScript({
+        title: "</script><script>alert(1)</script>",
+        url: "https://example.com",
+      })
+      expect(script?.children ?? "").not.toContain("<")
+      expect(
+        (yield* parseDiscordEmbedPayload(script?.children ?? "")).component.components[0]?.content,
+      ).toContain("script")
+    }),
+  )
 
   test("keeps Unicode and long media URLs within the serialized byte limit", () => {
     const card = createDiscordEmbed({
@@ -126,17 +133,21 @@ describe("Discord component embeds", () => {
     expect(description).toMatch(/^(?:👨‍👩‍👧|é)+…$/u)
   })
 
-  test("rejects unsafe URLs and omits invalid media and buttons", () => {
-    expect(discordEmbedScript({ title: "Private", url: "javascript:alert(1)" })).toEqual([])
-    expect(
-      discordEmbedScript({ title: "Private", url: "https://user:password@example.com" }),
-    ).toEqual([])
-    const [script] = discordEmbedScript({
-      title: "Safe",
-      url: "https://example.com",
-      images: ["file:///tmp/image.png"],
-      links: [{ label: "Bad", url: "javascript:alert(1)" }],
-    })
-    expect(parseDiscordEmbedPayload(script?.children ?? "").component.components).toHaveLength(2)
-  })
+  effectTest("rejects unsafe URLs and omits invalid media and buttons", () =>
+    Effect.gen(function* () {
+      expect(discordEmbedScript({ title: "Private", url: "javascript:alert(1)" })).toEqual([])
+      expect(
+        discordEmbedScript({ title: "Private", url: "https://user:password@example.com" }),
+      ).toEqual([])
+      const [script] = discordEmbedScript({
+        title: "Safe",
+        url: "https://example.com",
+        images: ["file:///tmp/image.png"],
+        links: [{ label: "Bad", url: "javascript:alert(1)" }],
+      })
+      expect(
+        (yield* parseDiscordEmbedPayload(script?.children ?? "")).component.components,
+      ).toHaveLength(2)
+    }),
+  )
 })

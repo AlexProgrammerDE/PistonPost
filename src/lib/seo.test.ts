@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test"
 
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 import type { PublicPostRead } from "@/db/public-read-model"
+import { effectTest } from "@/tests/effect-test"
 
 import { parseDiscordEmbedPayload } from "./discord-embed-payload.testing"
 import { createPostSeoHead, millisecondsToIsoDuration } from "./post-seo"
@@ -322,111 +323,125 @@ describe("Discord post previews", () => {
     })),
   }
 
-  it("previews each copied image link once without repeating the full post card", () => {
-    const links = createPostShareLinks(galleryPost.id, galleryPost.media.length)
-    for (const [index, url] of links.imageUrls.entries()) {
-      const head = createPostSeoHead(galleryPost, Number(new URL(url).searchParams.get("image")))
-      const script = head.scripts.find(
-        (candidate) => "id" in candidate && candidate.id === "discord:component-embed",
-      )
-      const payload = parseDiscordEmbedPayload(script?.children ?? "")
-      expect(payload.component.components).toHaveLength(index === 0 ? 2 : 1)
-      expect(payload.component.components.at(-1)).toEqual({
-        type: 12,
-        items: [{ media: { url: `${SITE_URL}/media/image/image-${index}/og?v=3` } }],
-      })
-      if (index === 0) {
-        expect(payload.component.components[0]?.content).toBe(
-          `**[look at this](${url})**\n@Alex · Image 1 of 70`,
+  effectTest("previews each copied image link once without repeating the full post card", () =>
+    Effect.gen(function* () {
+      const links = createPostShareLinks(galleryPost.id, galleryPost.media.length)
+      for (const [index, url] of links.imageUrls.entries()) {
+        const head = createPostSeoHead(galleryPost, Number(new URL(url).searchParams.get("image")))
+        const script = head.scripts.find(
+          (candidate) => "id" in candidate && candidate.id === "discord:component-embed",
         )
+        const payload = yield* parseDiscordEmbedPayload(script?.children ?? "")
+        expect(payload.component.components).toHaveLength(index === 0 ? 2 : 1)
+        expect(payload.component.components.at(-1)).toEqual({
+          type: 12,
+          items: [{ media: { url: `${SITE_URL}/media/image/image-${index}/og?v=3` } }],
+        })
+        if (index === 0) {
+          expect(payload.component.components[0]?.content).toBe(
+            `**[look at this](${url})**\n@Alex · Image 1 of 70`,
+          )
+        }
+        expect(head.links).toEqual([{ rel: "canonical", href: links.postUrl }])
+        expect(metaContent(head.meta, "property", "og:title")).toContain("look at this")
+        expect(metaContent(head.meta, "property", "og:image:width")).toBe("1800")
+        expect(metaContent(head.meta, "property", "og:image:height")).toBe("2400")
+        expect(new TextEncoder().encode(script?.children).byteLength).toBeLessThanOrEqual(3000)
       }
-      expect(head.links).toEqual([{ rel: "canonical", href: links.postUrl }])
-      expect(metaContent(head.meta, "property", "og:title")).toContain("look at this")
-      expect(metaContent(head.meta, "property", "og:image:width")).toBe("1800")
-      expect(metaContent(head.meta, "property", "og:image:height")).toBe("2400")
-      expect(new TextEncoder().encode(script?.children).byteLength).toBeLessThanOrEqual(3000)
-    }
-  })
+    }),
+  )
 
-  it("keeps the original full card with up to four images on root post links", () => {
-    for (const count of [1, 2, 4, 70]) {
-      const head = createPostSeoHead({ ...galleryPost, media: galleryPost.media.slice(0, count) })
+  effectTest("keeps the original full card with up to four images on root post links", () =>
+    Effect.gen(function* () {
+      for (const count of [1, 2, 4, 70]) {
+        const head = createPostSeoHead({ ...galleryPost, media: galleryPost.media.slice(0, count) })
+        const script = head.scripts.find(
+          (candidate) => "id" in candidate && candidate.id === "discord:component-embed",
+        )
+        const payload = yield* parseDiscordEmbedPayload(script?.children ?? "")
+        expect(payload.component.components).toHaveLength(3)
+        expect(payload.component.components[0]?.content).toStartWith(
+          `## [look at this](${SITE_URL}/post/post%20one)\nAlex`,
+        )
+        expect(payload.component.components[0]?.content).toContain(
+          `${count} image${count === 1 ? "" : "s"} by Alex`,
+        )
+        expect(payload.component.components[0]?.content).toContain("0 hearts · 0 comments")
+        expect(payload.component.components[1]?.items).toEqual(
+          Array.from({ length: Math.min(4, count) }, (_, index) => ({
+            media: { url: `${SITE_URL}/media/image/image-${index}/og?v=3` },
+          })),
+        )
+        expect(payload.component.components[2]).toEqual({
+          type: 1,
+          components: [
+            { type: 2, style: 5, label: "View post", url: `${SITE_URL}/post/post%20one` },
+            { type: 2, style: 5, label: "Comments", url: `${SITE_URL}/post/post%20one#discussion` },
+            { type: 2, style: 5, label: "View author", url: `${SITE_URL}/user/alex` },
+          ],
+        })
+        expect(new TextEncoder().encode(script?.children).byteLength).toBeLessThanOrEqual(3000)
+      }
+    }),
+  )
+
+  effectTest(
+    "uses one image on selection links and clamps selection to the available gallery",
+    () =>
+      Effect.gen(function* () {
+        for (const [selected, expected] of [
+          [0, 0],
+          [-1, 0],
+          [149, 69],
+          [Number.NaN, 0],
+          [1.9, 1],
+        ]) {
+          const head = createPostSeoHead(galleryPost, selected)
+          const script = head.scripts.find(
+            (candidate) => "id" in candidate && candidate.id === "discord:component-embed",
+          )
+          const payload = yield* parseDiscordEmbedPayload(script?.children ?? "")
+          expect(payload.component.components.at(-1)?.items).toEqual([
+            { media: { url: `${SITE_URL}/media/image/image-${expected}/og?v=3` } },
+          ])
+        }
+      }),
+  )
+
+  effectTest(
+    "uses post content, counts and canonical actions while preserving structured data",
+    () =>
+      Effect.gen(function* () {
+        const head = createPostSeoHead({
+          ...basePost,
+          title: "A fresh post",
+          heartCount: 17,
+          commentCount: 3,
+        })
+        const script = head.scripts.find(
+          (candidate) => "id" in candidate && candidate.id === "discord:component-embed",
+        )
+        const payload = yield* parseDiscordEmbedPayload(script?.children ?? "")
+        expect(payload.component.components[0]?.content).toContain("A fresh post")
+        expect(payload.component.components[0]?.content).toContain("17 hearts · 3 comments")
+        expect(payload.component.components.at(-1)?.components?.[1]?.url).toBe(
+          `${SITE_URL}/post/post%20one#discussion`,
+        )
+        expect(head.scripts[0]?.type).toBe("application/ld+json")
+      }),
+  )
+
+  effectTest("uses singular counts for one heart and one comment", () =>
+    Effect.gen(function* () {
+      const head = createPostSeoHead({ ...basePost, heartCount: 1, commentCount: 1 })
       const script = head.scripts.find(
         (candidate) => "id" in candidate && candidate.id === "discord:component-embed",
       )
-      const payload = parseDiscordEmbedPayload(script?.children ?? "")
-      expect(payload.component.components).toHaveLength(3)
-      expect(payload.component.components[0]?.content).toStartWith(
-        `## [look at this](${SITE_URL}/post/post%20one)\nAlex`,
-      )
-      expect(payload.component.components[0]?.content).toContain(
-        `${count} image${count === 1 ? "" : "s"} by Alex`,
-      )
-      expect(payload.component.components[0]?.content).toContain("0 hearts · 0 comments")
-      expect(payload.component.components[1]?.items).toEqual(
-        Array.from({ length: Math.min(4, count) }, (_, index) => ({
-          media: { url: `${SITE_URL}/media/image/image-${index}/og?v=3` },
-        })),
-      )
-      expect(payload.component.components[2]).toEqual({
-        type: 1,
-        components: [
-          { type: 2, style: 5, label: "View post", url: `${SITE_URL}/post/post%20one` },
-          { type: 2, style: 5, label: "Comments", url: `${SITE_URL}/post/post%20one#discussion` },
-          { type: 2, style: 5, label: "View author", url: `${SITE_URL}/user/alex` },
-        ],
-      })
-      expect(new TextEncoder().encode(script?.children).byteLength).toBeLessThanOrEqual(3000)
-    }
-  })
-
-  it("uses one image on selection links and clamps selection to the available gallery", () => {
-    for (const [selected, expected] of [
-      [0, 0],
-      [-1, 0],
-      [149, 69],
-      [Number.NaN, 0],
-      [1.9, 1],
-    ]) {
-      const head = createPostSeoHead(galleryPost, selected)
-      const script = head.scripts.find(
-        (candidate) => "id" in candidate && candidate.id === "discord:component-embed",
-      )
-      const payload = parseDiscordEmbedPayload(script?.children ?? "")
-      expect(payload.component.components.at(-1)?.items).toEqual([
-        { media: { url: `${SITE_URL}/media/image/image-${expected}/og?v=3` } },
-      ])
-    }
-  })
-
-  it("uses post content, counts and canonical actions while preserving structured data", () => {
-    const head = createPostSeoHead({
-      ...basePost,
-      title: "A fresh post",
-      heartCount: 17,
-      commentCount: 3,
-    })
-    const script = head.scripts.find(
-      (candidate) => "id" in candidate && candidate.id === "discord:component-embed",
-    )
-    const payload = parseDiscordEmbedPayload(script?.children ?? "")
-    expect(payload.component.components[0]?.content).toContain("A fresh post")
-    expect(payload.component.components[0]?.content).toContain("17 hearts · 3 comments")
-    expect(payload.component.components.at(-1)?.components?.[1]?.url).toBe(
-      `${SITE_URL}/post/post%20one#discussion`,
-    )
-    expect(head.scripts[0]?.type).toBe("application/ld+json")
-  })
-
-  it("uses singular counts for one heart and one comment", () => {
-    const head = createPostSeoHead({ ...basePost, heartCount: 1, commentCount: 1 })
-    const script = head.scripts.find(
-      (candidate) => "id" in candidate && candidate.id === "discord:component-embed",
-    )
-    const payload = parseDiscordEmbedPayload(script?.children ?? "")
-    expect(payload.component.components[0]?.content).toContain("1 heart · 1 comment")
-    expect(payload.component.components[0]?.content).not.toContain("1 hearts")
-  })
+      const payload = yield* parseDiscordEmbedPayload(script?.children ?? "")
+      expect(payload.component.components[0]?.content).toContain("1 heart · 1 comment")
+      expect(payload.component.components[0]?.content).not.toContain("1 hearts")
+    }),
+  )
 
   it("describes structured images with the dimensions of the listed variant", () => {
     const head = createPostSeoHead(galleryPost)
