@@ -43,18 +43,17 @@ const readSecret = Effect.fn("Auth.readSecret")(function* (
 })
 
 function reportBackgroundFailure(event: string) {
-  return Effect.catchCause((cause) =>
-    Effect.sync(() => {
-      const error = cause.pipe(Cause.findErrorOption, Option.getOrUndefined)
-      logError(event, { error: error instanceof Error ? error.name : "UnknownError" })
-    }),
-  )
+  return Effect.catchCause((cause) => {
+    const error = cause.pipe(Cause.findErrorOption, Option.getOrUndefined)
+    return logError(event, { error: error instanceof Error ? error.name : "UnknownError" })
+  })
 }
 
 export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(function* (
   context: AppRequestContext,
 ) {
   const effectContext = yield* Effect.context()
+  // oxlint-disable-next-line eslint/no-restricted-properties -- Better Auth hooks and waitUntil take Promises, so they run with this request's services.
   const runAuthEffect = Effect.runPromiseWith(effectContext)
 
   const { env, runtime } = context

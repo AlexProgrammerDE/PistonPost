@@ -916,6 +916,87 @@
         "*.config.ts"
       ],
       "rules": { "effecttsgo/schema-sync": "off" }
+    },
+    {
+      // The Effect runtime rules from .oxlint-effect.json, with its coverage of application code. The
+      // standard pass then checks that each line exception for them still applies.
+      "files": ["src/**/*.{ts,tsx}"],
+      "excludeFiles": [
+        "**/*.d.ts",
+        "**/*.gen.ts",
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/__tests__/**",
+        "**/tests/**",
+        "**/fixtures/**",
+        "**/*.config.*"
+      ],
+      "rules": {
+        "effecttsgo/async-function": "error",
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "object": "Effect",
+            "property": "runPromise",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runPromiseExit",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runPromiseWith",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runSync",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runFork",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runSyncExit",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runCallback",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runForkWith",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runSyncWith",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runPromiseExitWith",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runSyncExitWith",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runCallbackWith",
+            "message": "Compose effects and run once at the runtime boundary."
+          }
+        ]
+      }
     }
   ],
   "ignorePatterns": [

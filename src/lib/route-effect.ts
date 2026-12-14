@@ -6,5 +6,6 @@ import { Effect } from "effect"
  * the router unchanged, and so does an error from a server function.
  */
 export function runRouteEffect<A, E>(program: Effect.Effect<A, E>) {
+  // oxlint-disable-next-line eslint/no-restricted-properties -- TanStack Router loaders, beforeLoad and head are not Effect-aware and take a Promise.
   return Effect.runPromise(program)
 }

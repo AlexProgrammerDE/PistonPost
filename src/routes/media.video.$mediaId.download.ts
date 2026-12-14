@@ -54,11 +54,7 @@ const videoDownload = Effect.fn("Route.videoDownload")(function* ({
     yield* waitUntilEffect(
       context.executionContext,
       storeRefreshedVideoDownload(database, mediaId.success, metadata).pipe(
-        Effect.catchCause(() =>
-          Effect.sync(() => {
-            logError("video-download.store", { mediaId: mediaId.success })
-          }),
-        ),
+        Effect.catchCause(() => logError("video-download.store", { mediaId: mediaId.success })),
       ),
     )
   }
@@ -83,7 +79,7 @@ const videoDownload = Effect.fn("Route.videoDownload")(function* ({
       }),
     )
     if (Result.isFailure(signed)) {
-      logError("video-download.sign", {
+      yield* logError("video-download.sign", {
         mediaId: mediaId.success,
         operation: signed.failure.operation,
         status: signed.failure.status,

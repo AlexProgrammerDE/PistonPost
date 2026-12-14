@@ -150,9 +150,10 @@ describe("public server function chain", () => {
     const result = await rejectedValue(
       runPublicServerFunctionChain(
         () => Promise.reject(redirect),
-        (error) => {
-          reported.push(error)
-        },
+        (error) =>
+          Effect.sync(() => {
+            reported.push(error)
+          }),
         (cause) => cause === redirect,
       ),
     )
@@ -165,9 +166,10 @@ describe("public server function chain", () => {
     const result = await rejectedValue(
       runPublicServerFunctionChain(
         () => Promise.reject(conflictFailure("The draft changed in another session.")),
-        (error) => {
-          reported.push(error)
-        },
+        (error) =>
+          Effect.sync(() => {
+            reported.push(error)
+          }),
         () => false,
       ),
     )
@@ -180,7 +182,7 @@ describe("public server function chain", () => {
     expect(
       await runPublicServerFunctionChain(
         () => Promise.resolve("done"),
-        () => undefined,
+        () => Effect.void,
         () => false,
       ),
     ).toBe("done")

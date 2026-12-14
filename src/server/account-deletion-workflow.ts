@@ -46,11 +46,13 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<
       config: WorkflowStepConfig | undefined,
       effect: Effect.Effect<A, E, Layer.Success<typeof services>>,
     ) => {
+      // oxlint-disable-next-line eslint/no-restricted-properties -- WorkflowStep.do runs and retries a Promise-returning callback.
       const callback = () => Effect.runPromise(effect.pipe(Effect.provide(services)))
       return Effect.promise(() =>
         config === undefined ? step.do(name, callback) : step.do(name, config, callback),
       )
     }
+    // oxlint-disable-next-line eslint/no-restricted-properties -- WorkflowEntrypoint.run is the Workflow entry point and must return a Promise.
     return Effect.runPromise(
       Effect.gen(function* () {
         // Better Auth deletes the user row after this instance starts. Wait about ten minutes for it.

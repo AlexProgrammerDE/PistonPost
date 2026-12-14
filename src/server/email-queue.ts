@@ -192,8 +192,9 @@ const deliverEmailJob = Effect.fn("Queue.deliverEmailJob")(function* (
             // Suppression is an expected outcome. Any other permanent rejection points at a bad
             // payload or sending setup, and it no longer reaches the dead-letter queue.
             if (delivery.reason !== "E_RECIPIENT_SUPPRESSED") {
-              yield* Effect.sync(() => {
-                logError("email.delivery-rejected", { jobType: job.type, code: delivery.reason })
+              yield* logError("email.delivery-rejected", {
+                jobType: job.type,
+                code: delivery.reason,
               })
             }
             if (job.type === "email.product") {
@@ -279,13 +280,7 @@ export const deliverPushJob = Effect.fn("Queue.deliverPushJob")(function* (
                 .update(schema.pushSubscriptions)
                 .set({ lastSuccessAt: now, updatedAt: now })
                 .where(eq(schema.pushSubscriptions.id, job.subscriptionId)),
-            ).pipe(
-              Effect.catch(() =>
-                Effect.sync(() => {
-                  logError("push.mark-success-failed", { jobType: job.type })
-                }),
-              ),
-            )
+            ).pipe(Effect.catch(() => logError("push.mark-success-failed", { jobType: job.type })))
             yield* outbox.complete(job.idempotencyKey, claim.attempt, "provider-accepted")
           } else if (outcome === "expired") {
             yield* Effect.tryPromise({
@@ -442,7 +437,7 @@ const handleDeadLetter = Effect.fn("handleDeadLetter")(function* (
           [metadata.originalType],
           [metadata.attempts],
         )
-        logError("queue.dead-letter", {
+        yield* logError("queue.dead-letter", {
           messageId: metadata.messageId,
           originalType: metadata.originalType,
           attempts: metadata.attempts,
@@ -516,6 +511,7 @@ const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
 
 /** Queue consumer entry point. Each batch runs as one Effect. */
 export function handleQueue(batch: MessageBatch, env: Cloudflare.Env) {
+  // oxlint-disable-next-line eslint/no-restricted-properties -- Queue consumer entry point for one batch.
   return Effect.runPromise(
     batch.queue.endsWith("-dead-letter")
       ? handleDeadLetter(batch, env)

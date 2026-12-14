@@ -37,20 +37,24 @@ export const serverFunctionErrorMiddleware = createMiddleware({ type: "function"
     // rebuilds the Error.
     runPublicServerFunctionChain(
       next,
-      (error, failure) => {
-        setResponseStatus(serverFunctionErrorStatus(error))
-        if (error.code === "RATE_LIMITED") {
-          setResponseHeader("Retry-After", error.retryAfterSeconds.toString())
-        }
-        if (error.code === "INTERNAL_ERROR") {
-          logError("server-function.failed", {
-            functionId: serverFnMeta.id,
-            functionName: serverFnMeta.name,
-            requestId: error.requestId,
-            error: getFailureName(failure.cause),
-          })
-        }
-      },
+      (error, failure) =>
+        Effect.sync(() => {
+          setResponseStatus(serverFunctionErrorStatus(error))
+          if (error.code === "RATE_LIMITED") {
+            setResponseHeader("Retry-After", error.retryAfterSeconds.toString())
+          }
+        }).pipe(
+          Effect.andThen(
+            error.code === "INTERNAL_ERROR"
+              ? logError("server-function.failed", {
+                  functionId: serverFnMeta.id,
+                  functionName: serverFnMeta.name,
+                  requestId: error.requestId,
+                  error: getFailureName(failure.cause),
+                })
+              : Effect.void,
+          ),
+        ),
       (error_) => error_ instanceof Response || isRedirect(error_) || isNotFound(error_),
     ),
   )

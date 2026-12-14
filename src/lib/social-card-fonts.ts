@@ -274,6 +274,7 @@ export function socialCardFallbackFonts(family: string, firstRank: number) {
       subsetRank: firstRank + index,
       ranges: face.ranges,
       weight: face.weight,
+      // oxlint-disable-next-line eslint/no-restricted-properties -- Takumi loads a lazy font through a Promise-returning data callback.
       data: () => Effect.runPromise(fetchFont(url).pipe(Effect.provide(FetchHttpClient.layer))),
     }
   })

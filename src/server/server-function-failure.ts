@@ -140,6 +140,7 @@ function runServerBoundary<Success, Failure>(
   effect: Effect.Effect<Success, Failure>,
   options?: { readonly signal?: AbortSignal },
 ) {
+  // oxlint-disable-next-line eslint/no-restricted-properties -- TanStack server functions and server routes take a Promise; this is their single boundary.
   return Effect.runPromise(effect, options)
 }
 
@@ -161,7 +162,7 @@ export function runServerEffect<Success, Failure>(
  */
 export function runPublicServerFunctionChain<A>(
   next: () => Promise<A>,
-  report: (error: ServerFunctionError, failure: ServerFunctionFailure) => void,
+  report: (error: ServerFunctionError, failure: ServerFunctionFailure) => Effect.Effect<void>,
   passesThrough: (cause: unknown) => boolean,
 ) {
   return runServerBoundary(
@@ -173,7 +174,7 @@ export function runPublicServerFunctionChain<A>(
           : Effect.gen(function* () {
               const normalized = yield* normalizeServerFunctionFailure(error)
               const publicError = yield* publicServerFunctionError(normalized)
-              report(publicError, normalized)
+              yield* report(publicError, normalized)
               return yield* Effect.fail(publicError)
             }),
       ),

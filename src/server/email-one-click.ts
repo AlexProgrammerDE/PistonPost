@@ -61,10 +61,7 @@ const oneClickUnsubscribe = Effect.fn("EmailOneClick.unsubscribe")(function* (
   }).pipe(
     Effect.catchTag("UnsubscribeTokenError", () => Effect.succeed(unsubscribeResponse(400))),
     Effect.catchCause(() =>
-      Effect.sync(() => {
-        logError("email.unsubscribe.failed")
-        return unsubscribeResponse(500)
-      }),
+      logError("email.unsubscribe.failed").pipe(Effect.as(unsubscribeResponse(500))),
     ),
   )
 })

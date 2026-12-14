@@ -31,6 +31,7 @@ function attempt<A>(message: string, run: () => Promise<A>) {
  * browser keeps the worker alive until it settles.
  */
 function runWorkerEffect<A, E>(effect: Effect.Effect<A, E>) {
+  // oxlint-disable-next-line eslint/no-restricted-properties -- service worker event entry point; ExtendableEvent.waitUntil needs a Promise.
   return Effect.runPromise(effect)
 }
 

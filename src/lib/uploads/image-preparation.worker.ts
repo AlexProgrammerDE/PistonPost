@@ -190,6 +190,7 @@ const respond = (request: PrepareImageRequest) =>
 
 // The worker entry point: each request runs as one Effect.
 workerScope.addEventListener("message", (event: MessageEvent<PrepareImageRequest>) => {
+  // oxlint-disable-next-line eslint/no-restricted-properties -- Web Worker message listener is the entry point for each request.
   Effect.runFork(respond(event.data))
 })
 

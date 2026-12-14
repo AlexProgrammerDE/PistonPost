@@ -466,5 +466,6 @@ const runMaintenance = Effect.fn("Maintenance.runMaintenance")(function* (env: C
 })
 
 export function handleScheduled(_controller: ScheduledController, env: Cloudflare.Env) {
+  // oxlint-disable-next-line eslint/no-restricted-properties -- Cron Trigger scheduled handler entry point.
   return Effect.runPromise(runMaintenance(env))
 }

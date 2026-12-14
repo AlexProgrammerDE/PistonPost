@@ -194,11 +194,9 @@ const processStreamWebhook = Effect.fn("processStreamWebhook")(function* (
         yield* storeRefreshedVideoDownload(database, asset.id, downloadMetadata)
       }).pipe(
         Effect.catchCause(() =>
-          Effect.sync(() => {
-            logError("stream.download-generation", {
-              mediaId: asset.id,
-              error: "VideoDownloadError",
-            })
+          logError("stream.download-generation", {
+            mediaId: asset.id,
+            error: "VideoDownloadError",
           }),
         ),
       )
