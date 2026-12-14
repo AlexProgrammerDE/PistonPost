@@ -987,12 +987,14 @@ function UserInspector({
   )
   const runAuthAction = useAtomSet(authPromiseActionAtom, { mode: "promise" })
   const profileForm = useAuthForm({
+    // Match the reset below. An untouched form goes back to its default values whenever they
+    // change, so empty defaults would replace the loaded user's name and email.
     defaultValues: {
       additionalFields: getAdditionalFieldDefaultValues(configuredUserFields),
-      email: "",
-      emailVerified: false,
-      name: "",
-      roles: [config.defaultRole],
+      email: user?.email ?? "",
+      emailVerified: user?.emailVerified ?? false,
+      name: user?.name ?? "",
+      roles: parseAdminRoles(user?.role, config.defaultRole, config.allowMultipleRoles),
     },
     onSubmit: ({ value }) =>
       runAuthAction(
