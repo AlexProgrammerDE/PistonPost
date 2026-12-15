@@ -59,6 +59,7 @@ Main commands:
 - bun run dev: start the TanStack Start development server.
 - bun run build: build the production Worker.
 - bun run check: run Oxfmt verification, Oxlint, TypeScript, and tests.
+- bun run lint:effect: run the type-aware Effect pass with `.oxlint-effect.json`. It must report zero findings, including warnings. `bun run lint` runs it too.
 - bun run fix: apply Oxc formatting and lint fixes.
 - bun run test: run all tests.
 - bun run test:web: run the unit and integration test group without Playwright.
