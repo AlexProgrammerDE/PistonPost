@@ -12,7 +12,10 @@ const allowRequest = requestAllowed
 const secret = "test-only-auth-secret-at-least-32-characters"
 
 /** Signs a session token the way Better Auth signs its session cookie. */
-const signedToken = Effect.fn("signedToken")(function* (token: string, signingSecret = secret) {
+const signedToken = Effect.fn("signedToken")(function* (
+  token: string,
+  signingSecret: string = secret,
+) {
   const key = yield* Effect.promise(() =>
     crypto.subtle.importKey(
       "raw",

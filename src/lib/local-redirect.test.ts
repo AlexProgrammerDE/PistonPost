@@ -1,19 +1,27 @@
 import { describe, expect, it } from "bun:test"
 
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { authSearchSchema, safeLocalRedirect } from "./local-redirect"
 
 describe("safeLocalRedirect", () => {
-  it("accepts auth pages without a redirect search parameter", async () => {
-    expect(Schema.decodeSync(authSearchSchema)({})).toEqual({})
-    expect(Schema.decodeSync(authSearchSchema)({ redirectTo: undefined })).toEqual({
-      redirectTo: undefined,
-    })
+  effectTest("accepts auth pages without a redirect search parameter", () =>
+    Effect.gen(function* () {
+      const decode = Schema.decodeEffect(authSearchSchema)
+      const empty = yield* decode({})
+      expect(empty).toEqual({})
+      const undefinedRedirect = yield* decode({ redirectTo: undefined })
+      expect(undefinedRedirect).toEqual({ redirectTo: undefined })
 
-    const validator = Schema.toStandardSchemaV1(authSearchSchema)
-    expect(await validator["~standard"].validate({})).toEqual({ value: {} })
-  })
+      const validator = Schema.toStandardSchemaV1(authSearchSchema)
+      const validated = yield* Effect.promise(() =>
+        Promise.resolve(validator["~standard"].validate({})),
+      )
+      expect(validated).toEqual({ value: {} })
+    }),
+  )
 
   it("preserves local paths with search and hash values", () => {
     expect(safeLocalRedirect("/settings/security?panel=sessions#current")).toBe(
@@ -59,20 +67,13 @@ describe("safeLocalRedirect", () => {
     ).toBeUndefined()
   })
 
-  it("drops invalid redirect search values", () => {
-    expect(
-      Schema.decodeSync(authSearchSchema, { errors: "all" })({
-        redirectTo: "https://example.com",
-      }),
-    ).toEqual({
-      redirectTo: undefined,
-    })
-    expect(
-      Schema.decodeSync(authSearchSchema, { errors: "all" })({
-        redirectTo: ["/settings", "//example.com"],
-      }),
-    ).toEqual({
-      redirectTo: undefined,
-    })
-  })
+  effectTest("drops invalid redirect search values", () =>
+    Effect.gen(function* () {
+      const decode = Schema.decodeEffect(authSearchSchema, { errors: "all" })
+      const otherOrigin = yield* decode({ redirectTo: "https://example.com" })
+      expect(otherOrigin).toEqual({ redirectTo: undefined })
+      const repeated = yield* decode({ redirectTo: ["/settings", "//example.com"] })
+      expect(repeated).toEqual({ redirectTo: undefined })
+    }),
+  )
 })

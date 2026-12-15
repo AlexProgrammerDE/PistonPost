@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test"
 
-import { Effect, Result, Exit, Layer } from "effect"
+import { Clock, Effect, Result, Exit, Layer } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
@@ -185,12 +185,8 @@ describe("transactional email", () => {
   effectTest("renders a working product unsubscribe link", () =>
     Effect.gen(function* () {
       const secret = "test-only-unsubscribe-secret-at-least-32-characters"
-      const token = yield* signUnsubscribeToken(
-        "user-one",
-        "product-email",
-        secret,
-        Date.now() + 60_000,
-      )
+      const now = yield* Clock.currentTimeMillis
+      const token = yield* signUnsubscribeToken("user-one", "product-email", secret, now + 60_000)
       const claims = yield* verifyUnsubscribeToken(token, secret)
       const rendered = yield* renderEmail(
         productUpdateMessage({
@@ -446,12 +442,8 @@ describe("transactional email", () => {
   effectTest("rejects expired and modified unsubscribe links", () =>
     Effect.gen(function* () {
       const secret = "test-only-unsubscribe-secret-at-least-32-characters"
-      const expired = yield* signUnsubscribeToken(
-        "user-one",
-        "comment-email",
-        secret,
-        Date.now() - 1,
-      )
+      const now = yield* Clock.currentTimeMillis
+      const expired = yield* signUnsubscribeToken("user-one", "comment-email", secret, now - 1)
       const current = yield* signUnsubscribeToken("user-one", "reply-email", secret)
 
       const expiredResult = yield* Effect.exit(verifyUnsubscribeToken(expired, secret))

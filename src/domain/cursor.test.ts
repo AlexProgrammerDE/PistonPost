@@ -1,16 +1,19 @@
 import { describe, expect } from "bun:test"
 
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { Base64Url } from "effect/encoding"
 
 import { effectTest } from "@/tests/effect-test"
+import { utcDate } from "@/tests/test-time"
 
 import { decodePublicPostCursor, encodePublicPostCursor } from "./cursor"
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 describe("public post cursors", () => {
   effectTest("round trips a published timestamp and stable ID", () =>
     Effect.gen(function* () {
-      const cursor = { id: "01K123", publishedAt: new Date("2026-01-02T03:04:05.000Z") }
+      const cursor = { id: "01K123", publishedAt: utcDate("2026-01-02T03:04:05.000Z") }
       const decoded = yield* decodePublicPostCursor(encodePublicPostCursor(cursor))
 
       expect(decoded).toEqual(cursor)
@@ -28,7 +31,8 @@ describe("public post cursors", () => {
     "rejects a timestamp that is not a valid date in milliseconds: %p",
     (publishedAt) =>
       Effect.gen(function* () {
-        const value = Base64Url.encode(JSON.stringify({ publishedAt, id: "01K123" }))
+        const json = yield* encodeJson({ publishedAt, id: "01K123" })
+        const value = Base64Url.encode(json)
         const result = yield* Effect.exit(decodePublicPostCursor(value))
         expect(result._tag).toBe("Failure")
       }),
@@ -36,7 +40,7 @@ describe("public post cursors", () => {
 
   effectTest("accepts the largest valid date", () =>
     Effect.gen(function* () {
-      const cursor = { id: "01K123", publishedAt: new Date(8.64e15) }
+      const cursor = { id: "01K123", publishedAt: utcDate(8.64e15) }
       const decoded = yield* decodePublicPostCursor(encodePublicPostCursor(cursor))
       expect(decoded).toEqual(cursor)
     }),

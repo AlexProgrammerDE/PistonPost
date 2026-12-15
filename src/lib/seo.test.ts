@@ -443,17 +443,19 @@ describe("Discord post previews", () => {
     }),
   )
 
-  it("describes structured images with the dimensions of the listed variant", () => {
-    const head = createPostSeoHead(galleryPost)
-    const jsonLd = Schema.decodeSync(
-      Schema.fromJsonString(Schema.Struct({ image: Schema.Array(Schema.Unknown) })),
-    )(head.scripts[0]?.children ?? "")
-    expect(jsonLd.image[0]).toMatchObject({
-      url: `${SITE_URL}/media/image/image-0/feed?v=1`,
-      width: 960,
-      height: 1280,
-    })
-  })
+  effectTest("describes structured images with the dimensions of the listed variant", () =>
+    Effect.gen(function* () {
+      const head = createPostSeoHead(galleryPost)
+      const jsonLd = yield* Schema.decodeEffect(
+        Schema.fromJsonString(Schema.Struct({ image: Schema.Array(Schema.Unknown) })),
+      )(head.scripts[0]?.children ?? "")
+      expect(jsonLd.image[0]).toMatchObject({
+        url: `${SITE_URL}/media/image/image-0/feed?v=1`,
+        width: 960,
+        height: 1280,
+      })
+    }),
+  )
 
   it("does not add a component preview to unlisted posts", () => {
     const head = createPostSeoHead({ ...basePost, visibility: "unlisted" })

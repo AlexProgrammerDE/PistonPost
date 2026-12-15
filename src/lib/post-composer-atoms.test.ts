@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, mock, spyOn } from "bun:test"
 
 import { QueryClient } from "@tanstack/react-query"
 import { Effect, Exit } from "effect"
@@ -25,6 +25,7 @@ import {
 } from "@/lib/uploads/media-upload-state"
 import * as composer from "@/server/composer"
 import { effectTest } from "@/tests/effect-test"
+import { settle } from "@/tests/test-time"
 
 const createPostDraft = spyOn(composer, "createPostDraft")
 const createImageUploadIntents = spyOn(composer, "createImageUploadIntents")
@@ -33,12 +34,6 @@ const uploadImage = spyOn(imageUploadClient, "uploadImage")
 const prepareImageForUpload = spyOn(imagePreparation, "prepareImageForUpload")
 const toastError = spyOn(toast, "error")
 const toastSuccess = spyOn(toast, "success")
-
-function settle() {
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, 0)
-  })
-}
 
 function testMedia(initial: UploadItem[] = []) {
   let uploads = initial
@@ -119,8 +114,8 @@ describe("post composer atoms", () => {
       const media = testMedia([item])
       const page = testPage(media)
       createImageUploadIntents.mockResolvedValue([
-        { assetId: "asset-1", uploadUrl: "https://upload.test/1" },
-      ] as never)
+        { assetId: "asset-1", uploadUrl: "https://upload.test/1", expiresInSeconds: 600 },
+      ])
       uploadImage.mockReturnValue(
         Effect.fail(imageUploadClient.UploadClientError.make({ message: "The upload failed." })),
       )
@@ -133,7 +128,7 @@ describe("post composer atoms", () => {
         preparingImageCount: 0,
         isInspectingVideo: false,
       })
-      yield* Effect.promise(settle)
+      yield* settle
 
       expect(page.setMediaIds).toHaveBeenCalledWith(["asset-1"])
       expect(media.uploads()[0]).toMatchObject({ status: "failed", error: "The upload failed." })
@@ -145,22 +140,24 @@ describe("post composer atoms", () => {
     }),
   )
 
-  test("asks for verification when the challenge gives no token", async () => {
-    const page = testPage(testMedia(), () => Promise.resolve(""))
-    const registry = AtomRegistry.make()
-    registry.mount(publishPostAtom)
-    registry.set(publishPostAtom, {
-      page,
-      values: { ...defaultComposerValues, title: "Hello", textContent: "Text", tags: ["cats"] },
-      preparingImageCount: 0,
-      isInspectingVideo: false,
-    })
-    await settle()
+  effectTest("asks for verification when the challenge gives no token", () =>
+    Effect.gen(function* () {
+      const page = testPage(testMedia(), () => Promise.resolve(""))
+      const registry = AtomRegistry.make()
+      registry.mount(publishPostAtom)
+      registry.set(publishPostAtom, {
+        page,
+        values: { ...defaultComposerValues, title: "Hello", textContent: "Text", tags: ["cats"] },
+        preparingImageCount: 0,
+        isInspectingVideo: false,
+      })
+      yield* settle
 
-    expect(page.setSubmitError).toHaveBeenLastCalledWith(HUMAN_VERIFICATION_ERROR_MESSAGE)
-    expect(createPostDraft).not.toHaveBeenCalled()
-    expect(page.resetChallenge).toHaveBeenCalledTimes(1)
-  })
+      expect(page.setSubmitError).toHaveBeenLastCalledWith(HUMAN_VERIFICATION_ERROR_MESSAGE)
+      expect(createPostDraft).not.toHaveBeenCalled()
+      expect(page.resetChallenge).toHaveBeenCalledTimes(1)
+    }),
+  )
 
   effectTest("waits for images that are still being cleaned", () =>
     Effect.gen(function* () {
@@ -173,32 +170,33 @@ describe("post composer atoms", () => {
         preparingImageCount: 1,
         isInspectingVideo: false,
       })
-      yield* Effect.promise(settle)
+      yield* settle
 
       expect(page.setSubmitError).toHaveBeenLastCalledWith("Images are still being cleaned.")
       expect(page.solveChallenge).not.toHaveBeenCalled()
     }),
   )
 
-  test("drops prepared images when a newer selection replaced them", async () => {
-    const media = testMedia()
-    const file = new File(["cat"], "cat.png", { type: "image/png" })
-    prepareImageForUpload.mockImplementation(() => {
-      // The author clears the post while the image is being cleaned.
-      media.generation.current += 1
-      return Effect.succeed({ file, metadata: { filename: "cat.png", mimeType: "image/png" } })
-    })
-    const registry = AtomRegistry.make()
-    registry.mount(selectComposerFilesAtom)
-    registry.set(selectComposerFilesAtom, { media, files: [file], type: "images" })
-    await settle()
+  effectTest("drops prepared images when a newer selection replaced them", () =>
+    Effect.gen(function* () {
+      const setPreparingImageCount = mock((_update: (count: number) => number) => undefined)
+      const media = { ...testMedia(), setPreparingImageCount }
+      const file = new File(["cat"], "cat.png", { type: "image/png" })
+      prepareImageForUpload.mockImplementation(() => {
+        // The author clears the post while the image is being cleaned.
+        media.generation.current += 1
+        return Effect.succeed({ file, metadata: { filename: "cat.png", mimeType: "image/png" } })
+      })
+      const registry = AtomRegistry.make()
+      registry.mount(selectComposerFilesAtom)
+      registry.set(selectComposerFilesAtom, { media, files: [file], type: "images" })
+      yield* settle
 
-    expect(media.uploads()).toEqual([])
-    const updates = (media.setPreparingImageCount as ReturnType<typeof mock>).mock.calls.map(
-      ([update]) => (update as (count: number) => number)(1),
-    )
-    expect(updates).toEqual([2, 0])
-  })
+      expect(media.uploads()).toEqual([])
+      const updates = setPreparingImageCount.mock.calls.map(([update]) => update(1))
+      expect(updates).toEqual([2, 0])
+    }),
+  )
 
   effectTest("keeps a share on the device when its images could not be prepared", () =>
     Effect.gen(function* () {

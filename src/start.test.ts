@@ -1,12 +1,14 @@
 import { describe, expect } from "bun:test"
 
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
 import { malformedServerFunctionPayload } from "./start"
 
 const checkPayload = malformedServerFunctionPayload
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 const endpoint = "http://localhost:3000/_serverFn/example"
 
@@ -43,11 +45,12 @@ describe("server function payload check", () => {
 
   effectTest("lets valid and absent payloads through", () =>
     Effect.gen(function* () {
-      const payload = encodeURIComponent(JSON.stringify({ t: 10, i: 0, p: {}, o: 0 }))
+      const payloadJson = yield* encodeJson({ t: 10, i: 0, p: {}, o: 0 })
+      const payload = encodeURIComponent(payloadJson)
       const post = new Request(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ t: 10 }),
+        body: yield* encodeJson({ t: 10 }),
       })
 
       const withPayload = yield* checkPayload(new Request(`${endpoint}?payload=${payload}`))

@@ -1,13 +1,45 @@
 import { describe, expect, test } from "bun:test"
 
+import { QueryClient } from "@tanstack/react-query"
+
 import { Route } from "./__root"
 
 type HeadContext = Parameters<NonNullable<typeof Route.options.head>>[0]
 
+/** The head context the router passes for the root match. */
+function headContext(notFound: boolean): HeadContext {
+  const match: HeadContext["match"] = {
+    id: "__root__",
+    routeId: "__root__",
+    fullPath: "/",
+    index: 0,
+    pathname: "/",
+    params: {},
+    _strictParams: {},
+    status: notFound ? "notFound" : "success",
+    isFetching: false,
+    error: undefined,
+    paramsError: undefined,
+    searchError: undefined,
+    updatedAt: 0,
+    context: { queryClient: new QueryClient() },
+    search: {},
+    _strictSearch: {},
+    abortController: new AbortController(),
+    cause: "enter",
+    loaderDeps: {},
+    preload: false,
+    invalid: false,
+    _notFound: notFound,
+    staticData: {},
+  }
+  return { match, matches: [match], params: {} }
+}
+
 function rootHead(notFound: boolean) {
   const head = Route.options.head
   if (!head) throw new Error("The root route must define head metadata.")
-  return head({ match: { _notFound: notFound } } as unknown as HeadContext)
+  return head(headContext(notFound))
 }
 
 type HeadMeta = NonNullable<NonNullable<Awaited<ReturnType<typeof rootHead>>>["meta"]>

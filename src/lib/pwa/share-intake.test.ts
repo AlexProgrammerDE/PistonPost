@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test"
 
-import { Result, Schema } from "effect"
+import { Effect, Result, Schema } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
+import { utcDate } from "@/tests/test-time"
 
 import {
   isShareAvailable,
@@ -85,21 +88,27 @@ describe("shared content boundaries", () => {
     ).toBe(false)
   })
 
-  it("expires shares and isolates account-owned data while allowing anonymous sign-in handoff", () => {
-    const now = Date.now()
-    const share = {
-      id: crypto.randomUUID(),
-      ownerId: "first",
-      createdAt: now,
-      content: Schema.decodeSync(sharedContentSchema, { errors: "all" })({ text: "hello" }),
-    }
-    expect(isShareAvailable(share, "first", now)).toBe(true)
-    expect(isShareAvailable(share, "second", now)).toBe(false)
-    expect(isShareAvailable(share, null, now)).toBe(false)
-    expect(isShareAvailable({ ...share, ownerId: null }, "first", now)).toBe(true)
-    expect(isShareAvailable(share, "first", now + SHARE_RETENTION_MS)).toBe(false)
-    expect(isShareAvailable(share, "first", now - 1)).toBe(false)
-  })
+  effectTest(
+    "expires shares and isolates account-owned data while allowing anonymous sign-in handoff",
+    () =>
+      Effect.gen(function* () {
+        const now = utcDate("2026-01-01T00:00:00.000Z").getTime()
+        const share = {
+          id: "00000000-0000-4000-8000-000000000001",
+          ownerId: "first",
+          createdAt: now,
+          content: yield* Schema.decodeEffect(sharedContentSchema, { errors: "all" })({
+            text: "hello",
+          }),
+        }
+        expect(isShareAvailable(share, "first", now)).toBe(true)
+        expect(isShareAvailable(share, "second", now)).toBe(false)
+        expect(isShareAvailable(share, null, now)).toBe(false)
+        expect(isShareAvailable({ ...share, ownerId: null }, "first", now)).toBe(true)
+        expect(isShareAvailable(share, "first", now + SHARE_RETENTION_MS)).toBe(false)
+        expect(isShareAvailable(share, "first", now - 1)).toBe(false)
+      }),
+  )
 
   it("shortens long shared titles so the share is still accepted", () => {
     const title = `${"Long page title ".repeat(10)}👩‍👩‍👧‍👦 end`

@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, mock, spyOn } from "bun:test"
 
 import { QueryClient } from "@tanstack/react-query"
 import { Effect } from "effect"
@@ -8,15 +8,11 @@ import { toast } from "sonner"
 import { ServerFunctionClientError } from "@/lib/server-function-error"
 import { createCommentAtom, submitCommentAtom, type CommentPage } from "@/lib/social-panel-atoms"
 import * as social from "@/server/social"
+import { effectTest } from "@/tests/effect-test"
+import { settle, utcDate } from "@/tests/test-time"
 
 const createComment = spyOn(social, "createComment")
 const toastError = spyOn(toast, "error")
-
-function settle() {
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, 0)
-  })
-}
 
 /** Submits a comment the way the panel does, with the comment atom as the mutation function. */
 function submit(registry: AtomRegistry.AtomRegistry) {
@@ -55,45 +51,56 @@ describe("social panel atoms", () => {
     toastError.mockRestore()
   })
 
-  test("shows the comment at once and keeps the text when the server refuses it", async () => {
-    createComment.mockRejectedValue(
-      new ServerFunctionClientError({ code: "FORBIDDEN", message: "Comments are closed." }),
-    )
-    const registry = AtomRegistry.make()
-    const { added, onPosted, postComment } = submit(registry)
+  effectTest("shows the comment at once and keeps the text when the server refuses it", () =>
+    Effect.gen(function* () {
+      createComment.mockRejectedValue(
+        new ServerFunctionClientError({ code: "FORBIDDEN", message: "Comments are closed." }),
+      )
+      const registry = AtomRegistry.make()
+      const { added, onPosted, postComment } = submit(registry)
 
-    // The request and the optimistic row start in the same turn as the submit.
-    expect(postComment).toHaveBeenCalledWith({ content: "Nice cat", parentCommentId: "parent-1" })
-    expect(added).toHaveLength(1)
-    expect(added[0]).toMatchObject({
-      content: "Nice cat",
-      parentId: "parent-1",
-      authorId: "user-1",
-      authorName: "You",
-      optimistic: true,
-    })
-    expect(added[0]?.id).toMatch(/^pending-[0-9a-f-]{36}$/u)
+      // The request and the optimistic row start in the same turn as the submit.
+      expect(postComment).toHaveBeenCalledWith({ content: "Nice cat", parentCommentId: "parent-1" })
+      expect(added).toHaveLength(1)
+      expect(added[0]).toMatchObject({
+        content: "Nice cat",
+        parentId: "parent-1",
+        authorId: "user-1",
+        authorName: "You",
+        optimistic: true,
+      })
+      expect(added[0]?.id).toMatch(/^pending-[0-9a-f-]{36}$/u)
 
-    await settle()
-    expect(toastError).toHaveBeenCalledWith("Comments are closed.")
-    expect(onPosted).not.toHaveBeenCalled()
-  })
+      yield* settle
+      expect(toastError).toHaveBeenCalledWith("Comments are closed.")
+      expect(onPosted).not.toHaveBeenCalled()
+    }),
+  )
 
-  test("falls back to a general message for internal failures", async () => {
-    createComment.mockRejectedValue(new Error("offline"))
-    const registry = AtomRegistry.make()
-    const { onPosted } = submit(registry)
-    await settle()
-    expect(toastError).toHaveBeenCalledWith("The comment could not be posted.")
-    expect(onPosted).not.toHaveBeenCalled()
-  })
+  effectTest("falls back to a general message for internal failures", () =>
+    Effect.gen(function* () {
+      createComment.mockRejectedValue(new Error("offline"))
+      const registry = AtomRegistry.make()
+      const { onPosted } = submit(registry)
+      yield* settle
+      expect(toastError).toHaveBeenCalledWith("The comment could not be posted.")
+      expect(onPosted).not.toHaveBeenCalled()
+    }),
+  )
 
-  test("clears the form once the comment is saved", async () => {
-    createComment.mockResolvedValue(undefined as never)
-    const registry = AtomRegistry.make()
-    const { onPosted } = submit(registry)
-    await settle()
-    expect(onPosted).toHaveBeenCalledTimes(1)
-    expect(toastError).not.toHaveBeenCalled()
-  })
+  effectTest("clears the form once the comment is saved", () =>
+    Effect.gen(function* () {
+      createComment.mockResolvedValue({
+        id: "00000000-0000-4000-8000-000000000001",
+        content: "Nice cat",
+        parentId: "parent-1",
+        createdAt: utcDate("2026-01-01T00:00:00.000Z"),
+      })
+      const registry = AtomRegistry.make()
+      const { onPosted } = submit(registry)
+      yield* settle
+      expect(onPosted).toHaveBeenCalledTimes(1)
+      expect(toastError).not.toHaveBeenCalled()
+    }),
+  )
 })

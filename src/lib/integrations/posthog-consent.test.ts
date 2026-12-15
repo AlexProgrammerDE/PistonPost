@@ -1,6 +1,8 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect } from "bun:test"
 
-import { Record as EffectRecord, Schema } from "effect"
+import { Effect, Record as EffectRecord, Schema } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 const token = "phc_test"
 const consentKey = `__ph_opt_in_out_${token}`
@@ -70,55 +72,71 @@ const browserResultSchema = Schema.fromJsonString(
   }),
 )
 
-async function runPostHog(step: Step, storage: Readonly<Record<string, string>> = {}) {
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
+
+const runPostHog = Effect.fn("runPostHog")(function* (
+  step: Step,
+  storage: Readonly<Record<string, string>> = {},
+) {
+  const storageJson = yield* encodeJson(EffectRecord.toEntries(storage))
   const child = Bun.spawn([process.execPath, "-e", browserScript], {
     env: {
       ...process.env,
       VITE_PUBLIC_POSTHOG_KEY: "",
       TEST_MODULE: new URL("posthog-client.ts", import.meta.url).pathname,
       TEST_STEP: step,
-      TEST_STORAGE: JSON.stringify(EffectRecord.toEntries(storage)),
+      TEST_STORAGE: storageJson,
     },
     stdout: "pipe",
     stderr: "pipe",
   })
-  const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited])
+  const [output, exitCode] = yield* Effect.promise(() =>
+    Promise.all([new Response(child.stdout).text(), child.exited]),
+  )
   expect(exitCode).toBe(0)
-  return Schema.decodeUnknownSync(browserResultSchema)(output.trim().split("\n").at(-1))
-}
+  return yield* Schema.decodeUnknownEffect(browserResultSchema)(output.trim().split("\n").at(-1))
+})
 
 describe("PostHog consent", () => {
-  test("captures and stores nothing before the visitor answers", async () => {
-    const result = await runPostHog("none")
+  effectTest("captures and stores nothing before the visitor answers", () =>
+    Effect.gen(function* () {
+      const result = yield* runPostHog("none")
 
-    expect(result.sent).toEqual([])
-    expect(result.stored).toEqual([])
-    expect(result.cookies).toEqual([])
-  })
+      expect(result.sent).toEqual([])
+      expect(result.stored).toEqual([])
+      expect(result.cookies).toEqual([])
+    }),
+  )
 
-  test("captures without browser identifiers after a decline", async () => {
-    const result = await runPostHog("decline")
+  effectTest("captures without browser identifiers after a decline", () =>
+    Effect.gen(function* () {
+      const result = yield* runPostHog("decline")
 
-    expect(result.sent.map(({ event }) => event)).toEqual(["probe"])
-    expect(result.sent[0]?.distinctId).toBe("$posthog_cookieless")
-    expect(result.stored).toEqual([consentKey])
-    expect(result.cookies).toEqual([])
-  })
+      expect(result.sent.map(({ event }) => event)).toEqual(["probe"])
+      expect(result.sent[0]?.distinctId).toBe("$posthog_cookieless")
+      expect(result.stored).toEqual([consentKey])
+      expect(result.cookies).toEqual([])
+    }),
+  )
 
-  test("keeps a stored acceptance across page loads", async () => {
-    const result = await runPostHog("none", { [consentKey]: "1" })
+  effectTest("keeps a stored acceptance across page loads", () =>
+    Effect.gen(function* () {
+      const result = yield* runPostHog("none", { [consentKey]: "1" })
 
-    expect(result.sent.map(({ event }) => event)).toEqual(["probe"])
-    expect(result.sent[0]?.distinctId).not.toBe("$posthog_cookieless")
-    expect(result.stored.some((key) => key.startsWith("ph_"))).toBe(true)
-  })
+      expect(result.sent.map(({ event }) => event)).toEqual(["probe"])
+      expect(result.sent[0]?.distinctId).not.toBe("$posthog_cookieless")
+      expect(result.stored.some((key) => key.startsWith("ph_"))).toBe(true)
+    }),
+  )
 
-  test("removes stored PostHog identifiers when an acceptance is withdrawn", async () => {
-    const result = await runPostHog("accept-then-decline", { [`ph_conv_${token}`]: "{}" })
+  effectTest("removes stored PostHog identifiers when an acceptance is withdrawn", () =>
+    Effect.gen(function* () {
+      const result = yield* runPostHog("accept-then-decline", { [`ph_conv_${token}`]: "{}" })
 
-    expect(result.sent.map(({ event }) => event)).toEqual(["accepted", "probe"])
-    expect(result.sent[1]?.distinctId).toBe("$posthog_cookieless")
-    expect(result.stored).toEqual([consentKey])
-    expect(result.cookies).toEqual([])
-  })
+      expect(result.sent.map(({ event }) => event)).toEqual(["accepted", "probe"])
+      expect(result.sent[1]?.distinctId).toBe("$posthog_cookieless")
+      expect(result.stored).toEqual([consentKey])
+      expect(result.cookies).toEqual([])
+    }),
+  )
 })

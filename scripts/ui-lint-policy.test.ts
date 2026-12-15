@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
-import { Record as EffectRecord } from "effect"
+import { Effect, Record as EffectRecord, Schema } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 // The shadcn lint exception lists may only shrink. Lower a baseline when you remove an
 // exception. Do not raise one: fix the code or ask for a component variant instead.
@@ -19,25 +21,46 @@ const baseline = {
 const requiredDeny = ["*-[*:*", "*:[*]:*", "*:*!"]
 const leadingVariantDeny = ["[*:*", "[*]:*"]
 
-type RuleEntry = string | readonly [string, ...unknown[]]
-type Contract = { pattern: string; allow?: string[]; deny?: string[] }
-type RuleOptions = { allow?: string[]; deny?: string[]; contracts?: Contract[] }
-type LintConfig = {
-  rules: Record<string, RuleEntry>
-  overrides?: { files: string[]; rules: Record<string, RuleEntry> }[]
-}
+const Entries = Schema.String.pipe(Schema.Array, Schema.optional)
+const RuleOptions = Schema.Struct({
+  allow: Entries,
+  deny: Entries,
+  contracts: Schema.Struct({ pattern: Schema.String, allow: Entries, deny: Entries }).pipe(
+    Schema.Array,
+    Schema.optional,
+  ),
+})
+// Other rules may take options of any shape, so only the rules this test reads are decoded.
+const RuleEntry = Schema.Union([
+  Schema.String,
+  Schema.Tuple([Schema.String]),
+  Schema.Tuple([Schema.String, RuleOptions]),
+])
+const Rules = Schema.Record(Schema.String, Schema.Unknown)
+const LintConfig = Schema.Struct({
+  rules: Rules,
+  overrides: Schema.Struct({ files: Schema.Array(Schema.String), rules: Rules }).pipe(
+    Schema.Array,
+    Schema.optional,
+  ),
+})
+type LintConfig = typeof LintConfig.Type
 
-function ruleOptions(config: LintConfig, rule: string): RuleOptions {
-  const entry = config.rules[rule]
-  if (!Array.isArray(entry)) return {}
-  return (entry[1] ?? {}) as RuleOptions
-}
+const ruleOptions = Effect.fn("ruleOptions")(function* (config: LintConfig, rule: string) {
+  const entry = yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(RuleEntry))(config.rules[rule])
+  if (entry === undefined || typeof entry === "string" || entry.length === 1) return {}
+  return entry[1]
+})
 
-const extraEntries = (entries: string[] | undefined) =>
+const extraEntries = (entries: readonly string[] | undefined) =>
   (entries ?? []).filter((entry) => entry !== "layout").length
 
-function measureUiLintExceptions(config: LintConfig) {
-  const restyle = ruleOptions(config, "shadcn/no-restyle")
+const measureUiLintExceptions = Effect.fn("measureUiLintExceptions")(function* (
+  config: LintConfig,
+) {
+  const restyle = yield* ruleOptions(config, "shadcn/no-restyle")
+  const arbitraryValues = yield* ruleOptions(config, "shadcn/no-arbitrary-values")
+  const unknownClasses = yield* ruleOptions(config, "shadcn/no-unknown-classes")
   const contracts = restyle.contracts ?? []
   const overrideFiles = new Set(
     (config.overrides ?? [])
@@ -51,8 +74,8 @@ function measureUiLintExceptions(config: LintConfig) {
     overrideFiles: overrideFiles.size,
     contracts: contracts.length,
     contractAllowances: contracts.reduce((sum, contract) => sum + extraEntries(contract.allow), 0),
-    arbitraryValueAllowances: extraEntries(ruleOptions(config, "shadcn/no-arbitrary-values").allow),
-    unknownClassAllowances: (ruleOptions(config, "shadcn/no-unknown-classes").allow ?? []).length,
+    arbitraryValueAllowances: extraEntries(arbitraryValues.allow),
+    unknownClassAllowances: (unknownClasses.allow ?? []).length,
     contractsAllowingSelectorVariants: contracts
       .filter((contract) => {
         const deny = contract.deny ?? restyle.deny ?? []
@@ -63,7 +86,7 @@ function measureUiLintExceptions(config: LintConfig) {
       })
       .map((contract) => contract.pattern),
   }
-}
+})
 
 // The shadcn rules cannot see classes inside CSS @apply, so count those separately.
 const paletteColor =
@@ -98,42 +121,51 @@ function measureApplyExceptions(css: string) {
   }
 }
 
-async function loadCss() {
+const loadCss = Effect.promise(async () => {
   const files = new Bun.Glob("src/**/*.css").scan({ cwd: new URL("..", import.meta.url).pathname })
   const sources = []
   for await (const file of files) {
     sources.push(await Bun.file(new URL(`../${file}`, import.meta.url)).text())
   }
   return sources.join("\n")
-}
+})
 
-async function loadConfig(): Promise<LintConfig> {
-  const text = await Bun.file(new URL("../.oxlintrc.json", import.meta.url)).text()
-  return Bun.JSONC.parse(text) as LintConfig
-}
+const loadConfig = Effect.gen(function* () {
+  const text = yield* Effect.promise(() =>
+    Bun.file(new URL("../.oxlintrc.json", import.meta.url)).text(),
+  )
+  const parsed: unknown = Bun.JSONC.parse(text)
+  return yield* Schema.decodeUnknownEffect(LintConfig)(parsed)
+})
 
 describe("UI lint exceptions", () => {
-  test("do not grow past the recorded baseline", async () => {
-    const counts = {
-      ...measureUiLintExceptions(await loadConfig()),
-      ...measureApplyExceptions(await loadCss()),
-    }
-    const grown = EffectRecord.toEntries(baseline)
-      .filter(([name, limit]) => counts[name] > limit)
-      .map(([name, limit]) => `${name}: ${counts[name]} > ${limit}`)
+  effectTest("do not grow past the recorded baseline", () =>
+    Effect.gen(function* () {
+      const config = yield* loadConfig
+      const css = yield* loadCss
+      const counts = {
+        ...(yield* measureUiLintExceptions(config)),
+        ...measureApplyExceptions(css),
+      }
+      const grown = EffectRecord.toEntries(baseline)
+        .filter(([name, limit]) => counts[name] > limit)
+        .map(([name, limit]) => `${name}: ${counts[name]} > ${limit}`)
 
-    expect(grown).toStrictEqual([])
-  })
+      expect(grown).toStrictEqual([])
+    }),
+  )
 
-  test("deny arbitrary selector variants on every contract", async () => {
-    expect(
-      measureUiLintExceptions(await loadConfig()).contractsAllowingSelectorVariants,
-    ).toStrictEqual([])
-  })
+  effectTest("deny arbitrary selector variants on every contract", () =>
+    Effect.gen(function* () {
+      const config = yield* loadConfig
+      const counts = yield* measureUiLintExceptions(config)
+      expect(counts.contractsAllowingSelectorVariants).toStrictEqual([])
+    }),
+  )
 
-  test("count exceptions and inherited denies", () => {
-    expect(
-      measureUiLintExceptions({
+  effectTest("count exceptions and inherited denies", () =>
+    Effect.gen(function* () {
+      const counts = yield* measureUiLintExceptions({
         rules: {
           "shadcn/no-restyle": [
             "error",
@@ -154,16 +186,17 @@ describe("UI lint exceptions", () => {
           { files: ["b.tsx", "c.ts"], rules: { "shadcn/no-restyle": "off" } },
           { files: ["d.ts"], rules: { "eslint/no-console": "off" } },
         ],
-      }),
-    ).toStrictEqual({
-      overrideFiles: 3,
-      contracts: 3,
-      contractAllowances: 2,
-      arbitraryValueAllowances: 1,
-      unknownClassAllowances: 0,
-      contractsAllowingSelectorVariants: ["^Chip$"],
-    })
-  })
+      })
+      expect(counts).toStrictEqual({
+        overrideFiles: 3,
+        contracts: 3,
+        contractAllowances: 2,
+        arbitraryValueAllowances: 1,
+        unknownClassAllowances: 0,
+        contractsAllowingSelectorVariants: ["^Chip$"],
+      })
+    }),
+  )
 
   test("count arbitrary values and palette colors inside @apply", () => {
     const clean = ".a { @apply bg-background text-foreground md:scroll-pt-0; }"

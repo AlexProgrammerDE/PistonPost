@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn } from "bun:test"
 
-import { Layer } from "effect"
+import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Atom, AtomRegistry } from "effect/reactivity"
 import { TestClock } from "effect/testing"
@@ -8,6 +8,8 @@ import { TestClock } from "effect/testing"
 import { appRuntime } from "@/lib/atom-runtime"
 import { postImpressionTrackingAtom } from "@/lib/post-impression-atoms"
 import * as posts from "@/server/posts"
+import { effectTest } from "@/tests/effect-test"
+import { settle } from "@/tests/test-time"
 
 const trackPostViews = spyOn(posts, "trackPostViews")
 const globals = globalThis as Record<string, unknown>
@@ -35,17 +37,12 @@ class FakeIntersectionObserver {
   disconnect() {}
 }
 
-function settle() {
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, 0)
-  })
-}
-
 const adjustClockAtom = appRuntime.fn((millis: number) => TestClock.adjust(millis))
 
-async function advance(registry: AtomRegistry.AtomRegistry, millis: number) {
-  registry.set(adjustClockAtom, millis)
-  await settle()
+function advance(registry: AtomRegistry.AtomRegistry, millis: number) {
+  return Effect.sync(() => {
+    registry.set(adjustClockAtom, millis)
+  }).pipe(Effect.andThen(settle))
 }
 
 function intersect(target: FakeElement, visibleHeight: number) {
@@ -59,31 +56,29 @@ function intersect(target: FakeElement, visibleHeight: number) {
   ])
 }
 
-async function startTracking(instance: string, target: FakeElement) {
+const startTracking = Effect.fn(function* (instance: string, target: FakeElement) {
   const registry = AtomRegistry.make({
     initialValues: [[appRuntime.layer, Layer.merge(FetchHttpClient.layer, TestClock.layer())]],
   })
   const atom = postImpressionTrackingAtom(instance)
   registry.mount(adjustClockAtom)
   registry.mount(atom)
-  const root = { querySelectorAll: () => [target] }
   registry.set(atom, {
-    // The program only queries post targets under the root.
-    root: root as unknown as HTMLDivElement,
+    root: { querySelectorAll: () => [target] },
     surface: "timeline",
     lastViewedAt: new Map(),
   })
-  await settle()
+  yield* settle
   const stop = () => {
     registry.set(atom, Atom.Interrupt)
   }
   return { registry, stop }
-}
+})
 
 describe("post impression tracking", () => {
   beforeEach(() => {
     trackPostViews.mockReset()
-    trackPostViews.mockResolvedValue(undefined as never)
+    trackPostViews.mockResolvedValue({ views: [] })
     globals["document"] = {
       visibilityState: "visible",
       addEventListener() {},
@@ -102,50 +97,56 @@ describe("post impression tracking", () => {
     trackPostViews.mockRestore()
   })
 
-  test("records a post that stays visible for the exposure window", async () => {
-    const target = new FakeElement("post-1")
-    const { registry, stop } = await startTracking("visible", target)
-    intersect(target, 300)
-    await settle()
+  effectTest("records a post that stays visible for the exposure window", () =>
+    Effect.gen(function* () {
+      const target = new FakeElement("post-1")
+      const { registry, stop } = yield* startTracking("visible", target)
+      intersect(target, 300)
+      yield* settle
 
-    await advance(registry, 500)
-    // The exposure starts a short batch window before the view is sent.
-    await advance(registry, 149)
-    expect(trackPostViews).not.toHaveBeenCalled()
+      yield* advance(registry, 500)
+      // The exposure starts a short batch window before the view is sent.
+      yield* advance(registry, 149)
+      expect(trackPostViews).not.toHaveBeenCalled()
 
-    await advance(registry, 1)
-    expect(trackPostViews).toHaveBeenCalledWith({
-      data: { postIds: ["post-1"], surface: "timeline" },
-    })
-    stop()
-  })
+      yield* advance(registry, 1)
+      expect(trackPostViews).toHaveBeenCalledWith({
+        data: { postIds: ["post-1"], surface: "timeline" },
+      })
+      stop()
+    }),
+  )
 
-  test("skips a post that leaves before the exposure window ends", async () => {
-    const target = new FakeElement("post-2")
-    const { registry, stop } = await startTracking("leaves", target)
-    intersect(target, 300)
-    await settle()
-    await advance(registry, 400)
-    intersect(target, 0)
-    await settle()
+  effectTest("skips a post that leaves before the exposure window ends", () =>
+    Effect.gen(function* () {
+      const target = new FakeElement("post-2")
+      const { registry, stop } = yield* startTracking("leaves", target)
+      intersect(target, 300)
+      yield* settle
+      yield* advance(registry, 400)
+      intersect(target, 0)
+      yield* settle
 
-    await advance(registry, 1000)
-    stop()
-    await settle()
-    expect(trackPostViews).not.toHaveBeenCalled()
-  })
+      yield* advance(registry, 1000)
+      stop()
+      yield* settle
+      expect(trackPostViews).not.toHaveBeenCalled()
+    }),
+  )
 
-  test("sends the pending batch when tracking stops", async () => {
-    const target = new FakeElement("post-3")
-    const { registry, stop } = await startTracking("stops", target)
-    intersect(target, 300)
-    await settle()
-    await advance(registry, 500)
+  effectTest("sends the pending batch when tracking stops", () =>
+    Effect.gen(function* () {
+      const target = new FakeElement("post-3")
+      const { registry, stop } = yield* startTracking("stops", target)
+      intersect(target, 300)
+      yield* settle
+      yield* advance(registry, 500)
 
-    stop()
-    await settle()
-    expect(trackPostViews).toHaveBeenCalledWith({
-      data: { postIds: ["post-3"], surface: "timeline" },
-    })
-  })
+      stop()
+      yield* settle
+      expect(trackPostViews).toHaveBeenCalledWith({
+        data: { postIds: ["post-3"], surface: "timeline" },
+      })
+    }),
+  )
 })

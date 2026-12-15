@@ -1,6 +1,10 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test"
 
+import { QueryClient } from "@tanstack/react-query"
 import { isNotFound } from "@tanstack/react-router"
+
+import * as posts from "@/server/posts"
+import { sharedLoaderContext } from "@/tests/route-loader-context"
 
 import { Route } from "./tag.$tag"
 
@@ -10,19 +14,25 @@ const tagLoader = loader
 
 type LoaderContext = Parameters<typeof tagLoader>[0]
 
-function loadTag(tag: string, lookups: (readonly unknown[])[]): unknown {
-  const queryClient = {
-    ensureQueryData: ({ queryKey }: { queryKey: readonly unknown[] }) => {
-      lookups.push(queryKey)
-      return Promise.resolve(null)
-    },
-    infiniteQuery: () => Promise.resolve(),
-  }
-  return tagLoader({
-    context: { queryClient },
+const getPublicTag = spyOn(posts, "getPublicTag")
+const getPublicFeed = spyOn(posts, "getPublicFeed")
+
+/** The loader context the router passes, with a real query client. */
+function loaderContext(tag: string, queryClient: QueryClient): LoaderContext {
+  return {
+    ...sharedLoaderContext(`/tag/${tag}`),
     params: { tag },
     deps: { cursor: undefined },
-  } as unknown as LoaderContext)
+    context: { queryClient },
+    // The loader does not wait for the root match.
+    parentMatchPromise:
+      Promise.withResolvers<Awaited<LoaderContext["parentMatchPromise"]>>().promise,
+    route: Route,
+  }
+}
+
+function loadTag(tag: string, queryClient = new QueryClient()): unknown {
+  return tagLoader(loaderContext(tag, queryClient))
 }
 
 async function rejection(promise: unknown) {
@@ -35,19 +45,30 @@ async function rejection(promise: unknown) {
 }
 
 describe("tag loader", () => {
+  beforeEach(() => {
+    getPublicTag.mockReset()
+    getPublicTag.mockResolvedValue(null)
+    getPublicFeed.mockReset()
+    getPublicFeed.mockRejectedValue(new Error("The feed is not under test."))
+  })
+
+  afterAll(() => {
+    getPublicTag.mockRestore()
+    getPublicFeed.mockRestore()
+  })
+
   test.each([
     ["too long", "a".repeat(65)],
     ["blank", "   "],
   ])("treats a %s tag as not found without a lookup", async (_case, tag) => {
-    const lookups: (readonly unknown[])[] = []
-    expect(isNotFound(await rejection(loadTag(tag, lookups)))).toBe(true)
-    expect(lookups).toEqual([])
+    const queryClient = new QueryClient()
+    expect(isNotFound(await rejection(loadTag(tag, queryClient)))).toBe(true)
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(getPublicTag).not.toHaveBeenCalled()
   })
 
   test("looks up a trimmed, lowercase tag and reports missing tags as not found", async () => {
-    const lookups: (readonly unknown[])[] = []
-    expect(isNotFound(await rejection(loadTag(" Meme ", lookups)))).toBe(true)
-    expect(lookups).toHaveLength(1)
-    expect(lookups[0]).toContain("meme")
+    expect(isNotFound(await rejection(loadTag(" Meme ")))).toBe(true)
+    expect(getPublicTag.mock.calls).toEqual([[{ data: { tag: "meme" } }]])
   })
 })

@@ -8,15 +8,9 @@ import { TestClock } from "effect/testing"
 import { appRuntime } from "@/lib/atom-runtime"
 import { xEmbedAtom } from "@/lib/x-embed-atom"
 import { effectTest } from "@/tests/effect-test"
+import { settle } from "@/tests/test-time"
 
 const adjustClockAtom = appRuntime.fn((millis: number) => TestClock.adjust(millis))
-
-const settle = Effect.promise(
-  () =>
-    new Promise<void>((resolve) => {
-      setTimeout(resolve, 0)
-    }),
-)
 
 /** A script element that counts its listeners, so tests can see what an embed leaves behind. */
 class FakeScript extends EventTarget {
@@ -101,7 +95,7 @@ function testRegistry() {
 /** Mounts an embed the way `XEmbed` does and gives its container, failure callback and unmount. */
 function embed(registry: AtomRegistry.AtomRegistry) {
   const unmount = registry.mount(xEmbedAtom)
-  // Tests run without a DOM. The loader only passes the container on to `twttr.widgets.load`.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Bun tests have no DOM to make an element, and the atom only passes the container on to the fake `twttr.widgets.load`.
   const container = {} as HTMLElement
   const onFailure = mock(() => undefined)
   registry.set(xEmbedAtom, { container, onFailure })

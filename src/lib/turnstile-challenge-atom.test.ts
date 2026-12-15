@@ -10,16 +10,10 @@ import { appRuntime } from "@/lib/atom-runtime"
 import { HUMAN_VERIFICATION_ERROR_MESSAGE, TURNSTILE_ACTIONS } from "@/lib/turnstile"
 import { runChallengeAtom } from "@/lib/turnstile-challenge-atom"
 import { effectTest } from "@/tests/effect-test"
+import { settle } from "@/tests/test-time"
 
 const challengeAtom = runChallengeAtom(TURNSTILE_ACTIONS.createPost)
 const adjustClockAtom = appRuntime.fn((millis: number) => TestClock.adjust(millis))
-
-const settle = Effect.promise(
-  () =>
-    new Promise<void>((resolve) => {
-      setTimeout(resolve, 0)
-    }),
-)
 
 function testRegistry() {
   const registry = AtomRegistry.make({
@@ -29,22 +23,25 @@ function testRegistry() {
   return registry
 }
 
+type Refs = {
+  readonly widget: { current: TurnstileInstance | null }
+  readonly pending: { current: (() => void) | null }
+}
+
 function widget(response: Promise<string>) {
   return {
-    reset: mock(() => undefined),
+    render: mock(() => undefined),
     execute: mock(() => undefined),
+    reset: mock(() => undefined),
+    remove: mock(() => undefined),
+    getResponse: mock(() => undefined),
     getResponsePromise: mock(() => response),
-  }
+    isExpired: mock(() => false),
+  } satisfies TurnstileInstance
 }
 
 /** Starts a challenge and gives a fiber with its outcome. */
-function run(
-  registry: AtomRegistry.AtomRegistry,
-  refs: {
-    readonly widget: { current: TurnstileInstance | null }
-    readonly pending: { current: (() => void) | null }
-  },
-) {
+function run(registry: AtomRegistry.AtomRegistry, refs: Refs) {
   return Effect.sync(() => {
     registry.set(challengeAtom, refs)
   }).pipe(
@@ -68,12 +65,12 @@ describe("turnstile challenge atom", () => {
     Effect.gen(function* () {
       const registry = testRegistry()
       const instance = widget(Promise.resolve("token"))
-      const refs = { widget: { current: null }, pending: { current: null } }
+      const refs: Refs = { widget: { current: null }, pending: { current: null } }
       const outcome = yield* run(registry, refs)
       yield* settle
       expect(instance.execute).not.toHaveBeenCalled()
 
-      Object.assign(refs.widget, { current: instance })
+      refs.widget.current = instance
       registry.set(adjustClockAtom, 100)
       const exit = yield* Fiber.join(outcome)
       expect(exit).toEqual(Exit.succeed("token"))
@@ -102,15 +99,9 @@ describe("turnstile challenge atom", () => {
   effectTest("fails and resets the widget when the widget reports an error", () =>
     Effect.gen(function* () {
       const registry = testRegistry()
-      const instance = widget(
-        new Promise<string>(() => {
-          // The widget never answers.
-        }),
-      )
-      const refs = {
-        widget: { current: instance as unknown as TurnstileInstance },
-        pending: { current: null as (() => void) | null },
-      }
+      // The widget never answers.
+      const instance = widget(Promise.withResolvers<string>().promise)
+      const refs: Refs = { widget: { current: instance }, pending: { current: null } }
       const outcome = yield* run(registry, refs)
       yield* settle
       expect(refs.pending.current).not.toBeNull()
@@ -128,7 +119,7 @@ describe("turnstile challenge atom", () => {
       const registry = testRegistry()
       const instance = widget(Promise.reject(new Error("timeout")))
       const outcome = yield* run(registry, {
-        widget: { current: instance as unknown as TurnstileInstance },
+        widget: { current: instance },
         pending: { current: null },
       })
       const exit = yield* Fiber.join(outcome)

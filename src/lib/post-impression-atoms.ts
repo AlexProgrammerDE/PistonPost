@@ -53,7 +53,8 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
       surface,
       lastViewedAt,
     }: {
-      readonly root: HTMLDivElement
+      /** The timeline root. The program only looks up the post cards under it. */
+      readonly root: { readonly querySelectorAll: (selectors: string) => Iterable<unknown> }
       readonly surface: PostViewSurface
       readonly lastViewedAt: Map<string, number>
     }) {
@@ -116,9 +117,9 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
       )
 
       const observePostTargets = () => {
-        for (const target of root.querySelectorAll<HTMLElement>(POST_VIEW_SELECTOR)) {
-          const postId = target.dataset["postViewId"]
-          if (postId) observer.observe(target)
+        for (const target of root.querySelectorAll(POST_VIEW_SELECTOR)) {
+          if (target instanceof HTMLElement && target.dataset["postViewId"])
+            observer.observe(target)
         }
       }
 
