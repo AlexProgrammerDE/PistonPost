@@ -796,13 +796,6 @@
       }
     },
     {
-      "files": ["**/*.test.ts", "**/*.test.tsx"],
-      "rules": {
-        // Each test runs its own Effect program, so providing layers there is an entry point.
-        "effecttsgo/strict-effect-provide": "off"
-      }
-    },
-    {
       // Tests and their fixtures build plain Promises to drive Promise-based APIs.
       "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.testing.ts", "tests/**"],
       "rules": { "effecttsgo/new-promise": "off" }
