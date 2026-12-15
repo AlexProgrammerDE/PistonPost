@@ -1,9 +1,10 @@
 import { AxeBuilder } from "@axe-core/playwright"
-import { expect, test, type BrowserContext, type Dialog, type Page } from "@playwright/test"
+import type { BrowserContext, Dialog, Page } from "@playwright/test"
 import { Clock, Config, Effect, FileSystem, Option, Path } from "effect"
 
 import { generateN } from "../../src/lib/generate-n"
 import { runNodeTestPromise } from "../../src/tests/run-test-effect"
+import { expect, test } from "./fixtures/production-hosts"
 
 const CAPTCHA_TEST_TOKEN = "XXXX.DUMMY.TOKEN.XXXX"
 const TEST_PASSWORD = "PistonPost-Test-2026!"

@@ -282,3 +282,5 @@ bunx --bun drizzle-kit generate --custom --name <migration-name>
 - Load cookieless analytics, such as Ahrefs Web Analytics and Cloudflare Web Analytics, on every page for every visitor. Do not put them behind the consent banner or leave them off some pages.
 - Keep tracking that stores an identifier, such as PostHog with persistence, behind consent. When the visitor declines, stop it and delete what it stored.
 - Keep the privacy policy, cookie policy, and consent banner text in line with this rule.
+- Local development and tests must never call production endpoints. Put production analytics and telemetry settings, such as PostHog and the Better Auth identify URL, only in `.env.production`. Code must skip a service when its setting is missing.
+- End-to-end tests import `test` from `tests/e2e/fixtures/production-hosts.ts`, which fails a test that requests a production host.

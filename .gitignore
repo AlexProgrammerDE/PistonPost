@@ -5,7 +5,6 @@ dist-ssr
 *.local
 .env*
 .dev.vars*
-!.env
 !.env.production
 !**/.dev.vars.example
 .tanstack

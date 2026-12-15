@@ -10,9 +10,10 @@ import {
 } from "@/lib/integrations/analytics-events"
 import { jsonText } from "@/lib/json-text"
 
-const POSTHOG_KEY = import.meta.env.VITE_PUBLIC_POSTHOG_KEY?.trim()
-const POSTHOG_HOST =
-  import.meta.env.VITE_PUBLIC_POSTHOG_HOST?.trim() || "https://t.pistonmaster.net"
+// Only `.env.production` sets these, so local development and tests never reach production
+// analytics. PostHog stays off unless both are set.
+const POSTHOG_HOST = import.meta.env.VITE_PUBLIC_POSTHOG_HOST?.trim() || undefined
+const POSTHOG_KEY = POSTHOG_HOST ? import.meta.env.VITE_PUBLIC_POSTHOG_KEY?.trim() : undefined
 const POSTHOG_UI_HOST = "https://eu.posthog.com"
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
@@ -232,7 +233,7 @@ class PostHogError extends Schema.TaggedError<PostHogError, { readonly brand: un
 ) {}
 
 const initializePostHog = Effect.gen(function* () {
-  if (typeof window === "undefined" || !POSTHOG_KEY) return null
+  if (typeof window === "undefined" || !POSTHOG_KEY || !POSTHOG_HOST) return null
 
   // oxlint-disable-next-line unicorn/no-document-cookie -- Cookie Store is unavailable in the supported Safari versions.
   document.cookie = `${LEGACY_CONSENT_COOKIE_NAME}=; Max-Age=0; Path=/; SameSite=Lax`

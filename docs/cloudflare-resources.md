@@ -133,9 +133,10 @@ deployment preparation step can validate and inject it. The public key is config
 useless if it does not match the private key. Keep the VAPID subject set to the monitored support
 address.
 
-The Sentinel browser plugin uses Better Auth's global identify endpoint by default. When the Better
-Auth project has a project-scoped ingestion URL, set `VITE_PUBLIC_BETTER_AUTH_IDENTIFY_URL` in the
-tracked `.env` file and rebuild. This URL is public configuration, but it must belong to the
+The Sentinel browser plugin sends its identify calls to `VITE_PUBLIC_BETTER_AUTH_IDENTIFY_URL`, the
+Better Auth project's ingestion URL. Set it in the tracked `.env.production` file and rebuild. Builds
+without the URL leave the Sentinel browser plugin out, so local development and tests make no
+identify calls. This URL is public configuration, but it must belong to the
 PistonPost project. Do not copy another project's ingestion URL.
 
 Do not store secrets in text bindings, GitHub logs, command output, or shell history.
@@ -187,6 +188,8 @@ Keep non-secret production deployment values in the tracked `.env.production` fi
 - `PRODUCTION_TURNSTILE_SITE_KEY`: the public site key for the production Turnstile widget.
 - `PRODUCTION_VAPID_PUBLIC_KEY`: the public half of the production VAPID key pair.
 - `PRODUCTION_SMOKE_POST_SLUG`: an optional known public post checked after deployment.
+- `VITE_PUBLIC_POSTHOG_KEY` and `VITE_PUBLIC_POSTHOG_HOST`: the PostHog project token and proxy host.
+- `VITE_PUBLIC_BETTER_AUTH_IDENTIFY_URL`: the Better Auth project's Sentinel ingestion URL.
 
 The workflow loads this file into its environment after checkout. Do not put API tokens, Turnstile
 secrets, authentication secrets, webhook secrets, or Stream credentials in either tracked env file.

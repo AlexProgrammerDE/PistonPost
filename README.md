@@ -104,14 +104,15 @@ subscription cleanup without another Worker.
 
 Post views and aggregate operational events use Cloudflare Analytics Engine. PistonPost also supports
 PostHog page, product, and error analytics behind a cookie banner. The
-tracked `.env` file enables PostHog in development and production with its public project token and
-[managed reverse proxy](https://posthog.com/docs/advanced/proxy). Use `.env.local` when you need a
-personal override. PostHog's `cookieless_mode: "on_reject"` captures nothing until the visitor
+tracked `.env.production` file enables PostHog in production builds with its public project token and
+[managed reverse proxy](https://posthog.com/docs/advanced/proxy). Local development and tests leave
+PostHog off, so they never send events to the production project. Use `.env.local` with your own
+project when you need to test analytics locally. PostHog's `cookieless_mode: "on_reject"` captures nothing until the visitor
 answers, uses cookies after an acceptance, and switches to cookieless capture after a decline. The
 PostHog project must keep cookieless server hash mode enabled. Events carry anonymous route categories
 without dynamic post IDs, usernames, tag names, page titles, referrers, or query strings. Custom
 events go through the typed catalog in `src/lib/integrations/analytics-events.ts`. Update
-`.env` and redeploy when either public value changes.
+`.env.production` and redeploy when either public value changes.
 
 Production builds upload source maps to PistonPost's EU PostHog project (`225703`).
 Set `POSTHOG_PERSONAL_API_KEY` as a secret in the GitHub `production` environment.

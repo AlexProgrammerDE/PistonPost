@@ -1,8 +1,8 @@
 import { AxeBuilder } from "@axe-core/playwright"
-import { expect, test } from "@playwright/test"
 import { Effect } from "effect"
 
 import { runNodeTestPromise } from "../../src/tests/run-test-effect"
+import { expect, test } from "./fixtures/production-hosts"
 
 test.describe("public reading experience", () => {
   test("renders the public feed at desktop and mobile widths", ({ page }) =>

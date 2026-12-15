@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test"
 import { Effect } from "effect"
 
 import { runNodeTestPromise } from "../../src/tests/run-test-effect"
+import { expect, test } from "./fixtures/production-hosts"
 
 test.describe("authentication", () => {
   test("redirects protected settings before rendering and preserves the return path", ({ page }) =>

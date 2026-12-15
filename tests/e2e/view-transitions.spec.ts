@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test"
+import type { Page } from "@playwright/test"
 import { Effect } from "effect"
 
 import { runNodeTestPromise } from "../../src/tests/run-test-effect"
+import { expect, test } from "./fixtures/production-hosts"
 
 type TransitionOptions = {
   readonly types?: readonly string[]

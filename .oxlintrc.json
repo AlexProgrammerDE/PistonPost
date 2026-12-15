@@ -619,6 +619,24 @@
       }
     },
     {
+      "files": ["tests/e2e/**/*.ts"],
+      "excludeFiles": ["tests/e2e/fixtures/production-hosts.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@playwright/test",
+                "importNames": ["test"],
+                "message": "Import test from tests/e2e/fixtures/production-hosts.ts, which fails tests that request production hosts."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": [
         "src/server.ts",
         "src/server/**",

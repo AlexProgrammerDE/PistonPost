@@ -49,7 +49,10 @@ export function createPistonPostAuthClient(baseURL?: string) {
       multiSessionClient(),
       lastLoginMethodClient(),
       dashClient(),
-      sentinelClient(sentinelIdentifyUrl ? { identifyUrl: sentinelIdentifyUrl } : undefined),
+      // Sentinel sends a browser fingerprint to Better Auth's hosted service, and it falls back to
+      // the global production endpoint without a URL. Only `.env.production` sets the URL, so
+      // local development and tests leave Sentinel out.
+      ...(sentinelIdentifyUrl ? [sentinelClient({ identifyUrl: sentinelIdentifyUrl })] : []),
       signupAnalyticsClient,
     ],
   })
