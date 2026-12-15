@@ -1,13 +1,13 @@
 import { Database } from "bun:sqlite"
 import { describe, expect } from "bun:test"
 
+import * as NodeServices from "@effect/platform-node/NodeServices"
 import { eq, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/bun-sqlite"
 import { migrate } from "drizzle-orm/bun-sqlite/migrator"
 import { Effect, FileSystem, Path, Schema } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
-import { fileSystemLayer } from "@/tests/file-system-layer"
 
 import { createUser } from "./factories"
 import { contentReports, user } from "./schema"
@@ -219,6 +219,6 @@ describe("duplicate open report migration", () => {
           )
         }).toThrow()
       }),
-    { layer: fileSystemLayer },
+    { layer: NodeServices.layer },
   )
 })

@@ -1,12 +1,12 @@
 import { Database } from "bun:sqlite"
 import { describe, expect } from "bun:test"
 
+import * as NodeServices from "@effect/platform-node/NodeServices"
 import { drizzle } from "drizzle-orm/bun-sqlite"
 import { migrate } from "drizzle-orm/bun-sqlite/migrator"
 import { Effect, FileSystem, Path, Schema } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
-import { fileSystemLayer } from "@/tests/file-system-layer"
 
 const migrationsFolder = new URL("../../drizzle", import.meta.url).pathname
 const journalSchema = Schema.Struct({
@@ -88,6 +88,6 @@ describe("comment reply delete rule migration", () => {
           { id: "reply", parent_id: null },
         ])
       }),
-    { layer: fileSystemLayer },
+    { layer: NodeServices.layer },
   )
 })
