@@ -13,14 +13,18 @@ export type TrackablePost = {
 }
 
 type PostViewTrackingDependencies = {
-  readonly analytics: Pick<AnalyticsEngineDataset, "writeDataPoint">
+  readonly writeDataPoint: (
+    point: AnalyticsEngineDataPoint,
+  ) => Effect.Effect<void, PostViewTrackingError>
   readonly findPublishedPost: (
     postId: string,
   ) => Effect.Effect<TrackablePost | null, DatabaseError | OperationError, Database>
   readonly incrementViewCount: (
     postId: string,
   ) => Effect.Effect<number | null, DatabaseError | OperationError, Database>
-  readonly limiter: Pick<RateLimit, "limit">
+  readonly limit: (
+    key: string,
+  ) => Effect.Effect<{ readonly success: boolean }, PostViewTrackingError>
 }
 
 type RecordPostViewInput = {
@@ -57,11 +61,25 @@ function createRateLimitKey(kind: "open" | "view", address: string, postId: stri
   )
 }
 
-function limitRate(dependencies: PostViewTrackingDependencies, key: string) {
-  return Effect.tryPromise({
-    try: () => dependencies.limiter.limit({ key }),
-    catch: (cause) => trackingError("rate-limit", cause),
-  })
+/** Convert Worker binding failures before they reach the tracking workflow. */
+export function postViewBindings(
+  analytics: Pick<AnalyticsEngineDataset, "writeDataPoint">,
+  limiter: Pick<RateLimit, "limit">,
+) {
+  return {
+    limit: (key: string) =>
+      Effect.tryPromise({
+        try: () => limiter.limit({ key }),
+        catch: (cause) => trackingError("rate-limit", cause),
+      }),
+    writeDataPoint: (point: AnalyticsEngineDataPoint) =>
+      Effect.try({
+        try: () => {
+          analytics.writeDataPoint(point)
+        },
+        catch: (cause) => trackingError("analytics", cause),
+      }),
+  }
 }
 
 function writeAnalyticsEvent(
@@ -70,26 +88,23 @@ function writeAnalyticsEvent(
   event: "post.impression" | "post.open",
   surface: PostViewSurface,
 ) {
-  return Effect.try({
-    try: () => {
-      dependencies.analytics.writeDataPoint({
-        indexes: [post.id],
-        blobs: [event, post.id, post.type, post.visibility, surface],
-        doubles: [1],
-      })
-    },
-    catch: (cause) => trackingError("analytics", cause),
-  }).pipe(Effect.ignore)
+  return dependencies
+    .writeDataPoint({
+      indexes: [post.id],
+      blobs: [event, post.id, post.type, post.visibility, surface],
+      doubles: [1],
+    })
+    .pipe(Effect.ignore)
 }
 
 export const recordPostView = Effect.fn("PostView.record")(
   function* (dependencies: PostViewTrackingDependencies, input: RecordPostViewInput) {
     const viewKey = yield* createRateLimitKey("view", input.address, input.postId)
-    const viewRateLimit = yield* limitRate(dependencies, viewKey)
+    const viewRateLimit = yield* dependencies.limit(viewKey)
     const openRateLimit =
       input.surface === "detail"
         ? yield* createRateLimitKey("open", input.address, input.postId).pipe(
-            Effect.flatMap((key) => limitRate(dependencies, key)),
+            Effect.flatMap(dependencies.limit),
           )
         : null
     if (!viewRateLimit.success && !openRateLimit?.success) return null

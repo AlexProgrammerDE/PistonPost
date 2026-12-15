@@ -17,7 +17,7 @@ import { effectHandler } from "@/server/request-effect"
 import { findRequestSession, requestActor } from "@/server/request-session"
 
 import { findModeratedPostTombstone } from "./post-tombstone"
-import { recordPostView } from "./post-view-tracking"
+import { postViewBindings, recordPostView } from "./post-view-tracking"
 
 const feedInput = Schema.Struct({
   cursor: Schema.optional(Schema.String.check(Schema.isMaxLength(512))),
@@ -96,10 +96,9 @@ export const trackPostViews = createServerFn({ method: "POST" })
         const headers = getRequestHeaders()
         const address = headers.get("cf-connecting-ip") ?? "local"
         const dependencies = {
-          analytics: context.env.ANALYTICS,
+          ...postViewBindings(context.env.ANALYTICS, context.env.POST_VIEW_RATE_LIMITER),
           findPublishedPost: getPublishedPostTrackingContext,
           incrementViewCount: incrementPostViewCount,
-          limiter: context.env.POST_VIEW_RATE_LIMITER,
         }
         const postIds = Array.from(new Set(data.postIds))
         const results = yield* Effect.forEach(

@@ -4,7 +4,7 @@ import { Effect } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
-import { recordPostView, type TrackablePost } from "./post-view-tracking"
+import { postViewBindings, recordPostView, type TrackablePost } from "./post-view-tracking"
 
 const post: TrackablePost = {
   id: "post-1",
@@ -30,11 +30,22 @@ function setup(
     lookedUpPostIds,
     rateLimitKeys,
     dependencies: {
-      analytics: {
-        writeDataPoint(dataPoint?: AnalyticsEngineDataPoint) {
-          dataPoints.push(dataPoint)
+      ...postViewBindings(
+        {
+          writeDataPoint(dataPoint?: AnalyticsEngineDataPoint) {
+            dataPoints.push(dataPoint)
+          },
         },
-      },
+        {
+          limit: ({ key }) => {
+            rateLimitKeys.push(key)
+            const limited = key.startsWith("post-open:")
+              ? options.limitedOpens
+              : options.limitedViews
+            return Promise.resolve({ success: !limited })
+          },
+        },
+      ),
       findPublishedPost(postId: string) {
         lookedUpPostIds.push(postId)
         return Effect.succeed(options.publishedPost === undefined ? post : options.publishedPost)
@@ -42,13 +53,6 @@ function setup(
       incrementViewCount(postId: string) {
         incrementedPostIds.push(postId)
         return Effect.succeed(incrementedPostIds.length)
-      },
-      limiter: {
-        limit({ key }: RateLimitOptions) {
-          rateLimitKeys.push(key)
-          const limited = key.startsWith("post-open:") ? options.limitedOpens : options.limitedViews
-          return Promise.resolve({ success: !limited })
-        },
       },
     },
   }
@@ -126,10 +130,11 @@ describe("post view tracking", () => {
   effectTest("keeps a counted view when Analytics Engine is unavailable", () =>
     Effect.gen(function* () {
       const state = setup()
-      state.dependencies.analytics.writeDataPoint = () => {
-        // oxlint-disable-next-line effect-native/no-throw -- The Analytics Engine binding signals a synchronous write failure by throwing.
-        throw new Error("Analytics unavailable")
-      }
+      // A read-only sink rejects writes synchronously, like an unavailable binding.
+      Object.freeze(state.dataPoints)
+      const failure = yield* state.dependencies.writeDataPoint({ doubles: [1] }).pipe(Effect.flip)
+      expect(failure.operation).toBe("analytics")
+      expect(failure.cause).toBeInstanceOf(TypeError)
 
       const tracked = yield* recordPostView(state.dependencies, {
         address: "203.0.113.42",
