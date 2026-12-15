@@ -2,6 +2,7 @@
 
 import { Effect, Schema } from "effect"
 
+import { runEffectBoundary } from "../effect-boundary"
 import {
   imagePreparationStrategy,
   imageTranscodePlan,
@@ -190,8 +191,8 @@ const respond = (request: PrepareImageRequest) =>
 
 // The worker entry point: each request runs as one Effect.
 workerScope.addEventListener("message", (event: MessageEvent<PrepareImageRequest>) => {
-  // oxlint-disable-next-line eslint/no-restricted-properties -- Web Worker message listener is the entry point for each request.
-  Effect.runFork(respond(event.data))
+  // Nothing waits for the listener. `respond` posts the outcome, and a defect is dropped.
+  void runEffectBoundary(respond(event.data).pipe(Effect.ignoreCause))
 })
 
 export type ImagePreparationWorkerResponse = PrepareImageSuccess | PrepareImageFailure

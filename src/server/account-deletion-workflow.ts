@@ -10,6 +10,7 @@ import { Effect, FiberSet, Layer } from "effect"
 import { createD1Database } from "@/db/d1-database"
 import { Database } from "@/db/database-service"
 import * as schema from "@/db/schema"
+import { runEffectBoundary } from "@/lib/effect-boundary"
 
 import {
   accountDeletionStoreLayer,
@@ -20,7 +21,6 @@ import {
   type AccountDeletionParams,
 } from "./account-deletion-steps"
 import { accountMediaPurgeLayer } from "./account-media-purge"
-import { runServerBoundary } from "./effect-boundary"
 
 export class AccountDeletionWorkflow extends WorkflowEntrypoint<
   Cloudflare.Env,
@@ -45,7 +45,7 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<
   override run(event: Readonly<WorkflowEvent<AccountDeletionParams>>, step: WorkflowStep) {
     const input = event.payload
     const layer = this.services()
-    return runServerBoundary(
+    return runEffectBoundary(
       Effect.gen(function* () {
         const services = yield* Layer.build(layer)
         // WorkflowStep.do runs and retries a Promise-returning callback. Each attempt runs on this

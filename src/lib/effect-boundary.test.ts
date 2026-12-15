@@ -6,12 +6,12 @@ import { NotFoundError } from "@/domain/errors"
 import { effectTest } from "@/tests/effect-test"
 import { rejection } from "@/tests/rejection"
 
-import { runServerBoundary } from "./effect-boundary"
+import { runEffectBoundary } from "./effect-boundary"
 
-describe("server Effect boundary", () => {
+describe("Effect boundary", () => {
   effectTest("resolves with the program's value", () =>
     Effect.gen(function* () {
-      const value = yield* Effect.promise(() => runServerBoundary(Effect.succeed("done")))
+      const value = yield* Effect.promise(() => runEffectBoundary(Effect.succeed("done")))
       expect(value).toBe("done")
     }),
   )
@@ -20,7 +20,7 @@ describe("server Effect boundary", () => {
     Effect.gen(function* () {
       const failure = NotFoundError.make({ entity: "post", id: "post-1" })
 
-      const rejected = yield* failure.pipe(Effect.fail, runServerBoundary, rejection)
+      const rejected = yield* failure.pipe(Effect.fail, runEffectBoundary, rejection)
       expect(rejected).toBe(failure)
     }),
   )
@@ -29,7 +29,7 @@ describe("server Effect boundary", () => {
     Effect.gen(function* () {
       const defect = new Error("unexpected")
 
-      const rejected = yield* Effect.die(defect).pipe(runServerBoundary, rejection)
+      const rejected = yield* Effect.die(defect).pipe(runEffectBoundary, rejection)
       expect(rejected).toBe(defect)
     }),
   )
@@ -39,7 +39,7 @@ describe("server Effect boundary", () => {
       const request = yield* Scope.make()
       const signal = yield* Effect.abortSignal.pipe(Scope.provide(request))
       let finalized = false
-      const result = runServerBoundary(
+      const result = runEffectBoundary(
         Effect.never.pipe(
           Effect.ensuring(
             Effect.sync(() => {

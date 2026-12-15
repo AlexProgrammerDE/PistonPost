@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 /// <reference lib="webworker" />
 
+import { runEffectBoundary } from "../effect-boundary"
 import { stageSharedContent } from "./local-store"
 import { safeNotificationPayload } from "./notification"
 import { MAX_SHARED_BYTES, sharedContentSchema, truncateSharedTitle } from "./share-intake"
@@ -24,15 +25,6 @@ class WorkerError extends Schema.TaggedError<WorkerError, { readonly brand: uniq
 
 function attempt<A>(message: string, run: () => Promise<A>) {
   return Effect.tryPromise({ try: run, catch: (cause) => WorkerError.make({ message, cause }) })
-}
-
-/**
- * The service worker entry point. Each event that waits on work runs one program here, so the
- * browser keeps the worker alive until it settles.
- */
-function runWorkerEffect<A, E>(effect: Effect.Effect<A, E>) {
-  // oxlint-disable-next-line eslint/no-restricted-properties -- service worker event entry point; ExtendableEvent.waitUntil needs a Promise.
-  return Effect.runPromise(effect)
 }
 
 /** Fetches with the platform fetch, for requests that pass through the worker unchanged. */
@@ -92,11 +84,11 @@ const activate = Effect.gen(function* () {
 })
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(runWorkerEffect(install))
+  event.waitUntil(runEffectBoundary(install))
 })
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(runWorkerEffect(activate))
+  event.waitUntil(runEffectBoundary(activate))
 })
 
 const unsupportedShare = () => WorkerError.make({ message: "Unsupported share" })
@@ -191,14 +183,14 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url)
   if (url.origin !== self.location.origin) return
   if (url.pathname === "/share" && event.request.method === "POST") {
-    event.respondWith(runWorkerEffect(sharedContentResponse(event.request)))
+    event.respondWith(runEffectBoundary(sharedContentResponse(event.request)))
     return
   }
   if (event.request.method !== "GET") return
   if (OFFLINE_ASSETS.includes(url.pathname)) {
-    event.respondWith(runWorkerEffect(offlineAssetResponse(event.request, url.pathname)))
+    event.respondWith(runEffectBoundary(offlineAssetResponse(event.request, url.pathname)))
   } else if (event.request.mode === "navigate") {
-    event.respondWith(runWorkerEffect(navigationResponse(event)))
+    event.respondWith(runEffectBoundary(navigationResponse(event)))
   }
 })
 
@@ -223,7 +215,7 @@ self.addEventListener("push", (event) => {
   }
   const payload = safeNotificationPayload(data, self.location.origin)
   event.waitUntil(
-    runWorkerEffect(
+    runEffectBoundary(
       Effect.gen(function* () {
         yield* attempt("The notification could not be shown.", () =>
           self.registration.showNotification(payload.title, {
@@ -251,7 +243,7 @@ self.addEventListener("push", (event) => {
 // the server only accepts subscription changes from an authenticated page.
 self.addEventListener("pushsubscriptionchange", (event) => {
   event.waitUntil(
-    runWorkerEffect(
+    runEffectBoundary(
       Effect.gen(function* () {
         const applicationServerKey = event.oldSubscription?.options.applicationServerKey
         if (!applicationServerKey || event.newSubscription) return
@@ -271,7 +263,7 @@ self.addEventListener("notificationclick", (event) => {
   const payload = safeNotificationPayload(event.notification.data, self.location.origin)
   const target = new URL(payload.url, self.location.origin)
   event.waitUntil(
-    runWorkerEffect(
+    runEffectBoundary(
       Effect.gen(function* () {
         yield* clearBadge
         const clients = yield* windowClients

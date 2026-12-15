@@ -2,6 +2,7 @@ import { Effect, Option, Record, Schema } from "effect"
 import * as Predicate from "effect/Predicate"
 import type { CaptureResult, PostHog, PostHogConfig, Properties } from "posthog-js/dist/module.slim"
 
+import { runEffectBoundary } from "@/lib/effect-boundary"
 import {
   analyticsEventPropertyNames,
   type AnalyticsEventName,
@@ -286,9 +287,9 @@ const initializePostHog = Effect.gen(function* () {
 })
 
 /** PostHog starts loading once, at import, and every caller shares the result. A failed load leaves it null. */
-const postHogReady =
-  // oxlint-disable-next-line eslint/no-restricted-properties -- Module-load entry point: the SDK starts loading at import, and every caller shares this one Promise.
-  Effect.runPromise(initializePostHog.pipe(Effect.catchCause(() => Effect.succeed(null))))
+const postHogReady = runEffectBoundary(
+  initializePostHog.pipe(Effect.catchCause(() => Effect.succeed(null))),
+)
 
 const postHogClient = Effect.promise(() => postHogReady)
 
@@ -336,6 +337,7 @@ export function captureAnalyticsEvent<Name extends AnalyticsEventName>(
 ) {
   if (!POSTHOG_KEY || typeof window === "undefined") return
 
-  // oxlint-disable-next-line eslint/no-restricted-properties -- Fire-and-forget entry point: Better Auth fetch hooks, React event handlers and TanStack Query callbacks call this synchronously.
-  Effect.runFork(captureWhenReady(name, properties))
+  // Better Auth fetch hooks, React event handlers and TanStack Query callbacks call this
+  // synchronously and do not wait. A failed capture is dropped.
+  void runEffectBoundary(captureWhenReady(name, properties).pipe(Effect.ignoreCause))
 }

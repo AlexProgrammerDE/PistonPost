@@ -7,6 +7,7 @@ import { batch as databaseBatch, Database, query, withDatabase } from "@/db/data
 import * as schema from "@/db/schema"
 import { decodeEmailQueueJob, type EmailDeliveryJob } from "@/email/jobs"
 import { cloudflareEmailTransportLayer, deliverEmail, EmailRenderer } from "@/email/transport"
+import { runEffectBoundary } from "@/lib/effect-boundary"
 import { decodePushDeliveryJob, type PushDeliveryJob } from "@/push/jobs"
 import { PushTransport, webPushTransportLayer } from "@/push/transport"
 import { logError } from "@/server/error-log"
@@ -14,7 +15,6 @@ import { logError } from "@/server/error-log"
 import { missingProviderObject } from "./account-media-purge"
 import { mediaCacheTag } from "./cache-tags"
 import { deadLetterMetadata } from "./dead-letter"
-import { runServerBoundary } from "./effect-boundary"
 import { requireEmailBinding } from "./email-binding"
 import { readUnsubscribeKeyring } from "./email-config"
 import { EmailJobResolver, emailJobResolverLayer } from "./email-job-resolver"
@@ -526,7 +526,7 @@ const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
 
 /** Queue consumer entry point. Each batch runs as one Effect. */
 export function handleQueue(batch: MessageBatch, env: QueueEnv) {
-  return runServerBoundary(
+  return runEffectBoundary(
     batch.queue.endsWith("-dead-letter")
       ? handleDeadLetter(batch, env)
       : deliverQueueBatch(batch, env),

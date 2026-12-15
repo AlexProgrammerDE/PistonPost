@@ -1,9 +1,10 @@
 import handler from "@tanstack/react-start/server-entry"
 import { Effect } from "effect"
 
+import { runEffectBoundary } from "@/lib/effect-boundary"
+
 import { requestAllowed, routeClass } from "./request-rate-limit"
 import { applyResponseCachePolicy } from "./server/cache-policy"
-import { runServerBoundary } from "./server/effect-boundary"
 import { handleQueue } from "./server/email-queue"
 import { healthResponse } from "./server/health"
 import { handleScheduled } from "./server/maintenance"
@@ -113,7 +114,7 @@ const serveRequest = Effect.fn("Worker.fetch")(function* (
 /** The Worker fetch entry point. Each request runs as one Effect. */
 export function createWorkerFetch(handlerFetch: typeof handler.fetch) {
   return (request: Request, env: Cloudflare.Env, ctx: ExecutionContext) =>
-    runServerBoundary(serveRequest(handlerFetch, request, env, ctx))
+    runEffectBoundary(serveRequest(handlerFetch, request, env, ctx))
 }
 
 const workerFetch = createWorkerFetch(handler.fetch)

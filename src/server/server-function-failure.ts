@@ -7,6 +7,7 @@ import {
   NotFoundError,
 } from "@/domain/errors"
 import { UnsubscribeTokenError } from "@/email/unsubscribe"
+import { runEffectBoundary } from "@/lib/effect-boundary"
 import {
   parseServerFunctionError,
   serverFunctionErrorSchema,
@@ -17,8 +18,6 @@ import { randomUuid } from "@/lib/server-uuid"
 import { HUMAN_VERIFICATION_ERROR_MESSAGE } from "@/lib/turnstile"
 import { StreamDirectUploadError } from "@/server/stream-direct-upload"
 import { TurnstileVerificationError } from "@/server/turnstile"
-
-import { runServerBoundary } from "./effect-boundary"
 
 export class ServerFunctionFailure extends Schema.TaggedError<
   ServerFunctionFailure,
@@ -139,7 +138,7 @@ export function runServerEffect<Success, Failure>(
   effect: Effect.Effect<Success, Failure>,
   options?: { readonly signal?: AbortSignal },
 ) {
-  return runServerBoundary(
+  return runEffectBoundary(
     effect.pipe(Effect.catch((error) => Effect.flatMap(mapEffectFailure(error), Effect.fail))),
     options,
   )
@@ -155,7 +154,7 @@ export function runPublicServerFunctionChain<A>(
   report: (error: ServerFunctionError, failure: ServerFunctionFailure) => Effect.Effect<void>,
   passesThrough: (cause: unknown) => boolean,
 ) {
-  return runServerBoundary(
+  return runEffectBoundary(
     // A rejection of the chain is a defect here, which the boundary rethrows unchanged.
     Effect.promise(next).pipe(
       Effect.catchDefect((error) =>
@@ -179,6 +178,6 @@ export const waitUntilEffect = <A, E, R>(
 ) =>
   Effect.contextWith((services: Context.Context<R>) =>
     Effect.sync(() => {
-      executionContext.waitUntil(runServerBoundary(effect.pipe(Effect.provideContext(services))))
+      executionContext.waitUntil(runEffectBoundary(effect.pipe(Effect.provideContext(services))))
     }),
   )

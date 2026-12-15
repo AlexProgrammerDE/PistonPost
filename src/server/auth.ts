@@ -14,6 +14,7 @@ import {
   EmailTransport,
   reactEmailRenderer,
 } from "@/email/transport"
+import { runEffectBoundary } from "@/lib/effect-boundary"
 import { randomUuid } from "@/lib/server-uuid"
 import { securityPushJob, type PushDeliveryJob } from "@/push/jobs"
 import { logError } from "@/server/error-log"
@@ -21,7 +22,6 @@ import { logError } from "@/server/error-log"
 import type { AppRequestContext } from "../server"
 import { startAccountDeletion } from "./account-deletion-steps"
 import { isManagedUserAvatar } from "./avatar-policy"
-import { runServerBoundary } from "./effect-boundary"
 import { requireEmailBinding } from "./email-binding"
 import { EMAIL_CHANGE_AUDIT_ACTION, emailChangeAuditMetadata } from "./email-change-audit"
 import { bindingOperation } from "./operation"
@@ -57,7 +57,7 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
   const effectContext = yield* Effect.context<Database>()
   // Better Auth hooks and waitUntil take Promises, so they run with this request's services.
   const runAuthEffect = <A, E>(effect: Effect.Effect<A, E, Database>) =>
-    runServerBoundary(effect.pipe(Effect.provideContext(effectContext)))
+    runEffectBoundary(effect.pipe(Effect.provideContext(effectContext)))
 
   const { env, runtime } = context
   const { betterAuthBackgroundTasks } = yield* bindingOperation(

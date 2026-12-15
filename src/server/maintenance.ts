@@ -3,9 +3,9 @@ import { DateTime, Cause, Clock, Effect, Exit } from "effect"
 
 import { type Database, type DatabaseError, query, withDatabase } from "@/db/database-service"
 import * as schema from "@/db/schema"
+import { runEffectBoundary } from "@/lib/effect-boundary"
 
 import { missingProviderObject } from "./account-media-purge"
-import { runServerBoundary } from "./effect-boundary"
 import { redactExpiredPreviousEmails } from "./email-change-audit"
 import { mediaCleanupJob } from "./jobs"
 import { type MaintenanceError, runMaintenanceTasks } from "./maintenance-runner"
@@ -462,5 +462,5 @@ const runMaintenance = Effect.fn("Maintenance.runMaintenance")(function* (env: C
 })
 
 export function handleScheduled(_controller: ScheduledController, env: Cloudflare.Env) {
-  return runServerBoundary(runMaintenance(env))
+  return runEffectBoundary(runMaintenance(env))
 }
