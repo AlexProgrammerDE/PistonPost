@@ -645,25 +645,6 @@
       }
     },
     {
-      // Tests use native fixture APIs and exercise the platform boundaries directly.
-      "files": ["**/*.test.ts", "**/*.test.tsx"],
-      "rules": {
-        "effecttsgo/global-date": "off",
-        "effecttsgo/global-json": "off",
-        // Test bodies run inside Effect.gen through effectTest, so the fixtures sit in Effects.
-        "effecttsgo/global-date-in-effect": "off",
-        "effecttsgo/global-json-in-effect": "off",
-        "effecttsgo/prefer-schema-over-json": "off",
-        "effecttsgo/crypto-random-uuid-in-effect": "off",
-        "effecttsgo/global-timers": "off",
-        "effecttsgo/global-random": "off",
-        "effecttsgo/crypto-random-uuid": "off",
-        "effecttsgo/process-env": "off",
-        "effecttsgo/global-console": "off",
-        "effecttsgo/node-builtin-import": "off"
-      }
-    },
-    {
       // Vite targets Safari 16.4. Response.json() is available starting in Safari 17.
       "files": [
         "public/**/*.js",
