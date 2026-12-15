@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import { eq } from "drizzle-orm"
 import { DateTime, Effect, Record } from "effect"
@@ -315,7 +316,7 @@ describe("banned author visibility", () => {
           .leftJoin(posts, eq(posts.id, postMedia.postId))
           .where(eq(mediaAssets.id, "banned-video"))
           .get()
-        if (!row) throw new Error("The seeded media row is missing.")
+        assert.ok(row, "The seeded media row is missing.")
 
         const audience = mediaAudience({
           published: row.postStatus === "published",

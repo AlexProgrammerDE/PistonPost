@@ -1,4 +1,5 @@
 import { afterEach, describe, expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import { eq, sql } from "drizzle-orm"
 import { Effect, Layer } from "effect"
@@ -91,7 +92,7 @@ const signUpAndSignIn = Effect.fnUntraced(function* (
       }),
     ),
   )
-  if (!signUp.ok) throw new Error(`Sign-up failed with ${signUp.status.toString()}.`)
+  assert.ok(signUp.ok, `Sign-up failed with ${signUp.status.toString()}.`)
   database
     .update(schema.user)
     .set({ emailVerified: true })
@@ -111,7 +112,7 @@ const signUpAndSignIn = Effect.fnUntraced(function* (
 
 function lastEmailCode(emails: readonly AuthenticationEmail[], to: string) {
   const content = emails.findLast((email) => email.to === to)?.content
-  if (content?.template !== "email-otp") throw new Error(`No email code was sent to ${to}.`)
+  assert.ok(content?.template === "email-otp", `No email code was sent to ${to}.`)
   return content
 }
 
@@ -309,9 +310,10 @@ describe("request-scoped Better Auth", () => {
         ),
       )
       const verificationEmail = emails[0]?.content
-      if (verificationEmail?.template !== "email-otp") {
-        throw new Error("The verification email did not include an email OTP.")
-      }
+      assert.ok(
+        verificationEmail?.template === "email-otp",
+        "The verification email did not include an email OTP.",
+      )
 
       const verificationResponse = yield* Effect.promise(() =>
         auth.handler(
@@ -365,9 +367,10 @@ describe("request-scoped Better Auth", () => {
         ),
       )
       const signInEmail = emails[0]?.content
-      if (signInEmail?.template !== "email-otp") {
-        throw new Error("The email code sign-in did not dispatch an OTP.")
-      }
+      assert.ok(
+        signInEmail?.template === "email-otp",
+        "The email code sign-in did not dispatch an OTP.",
+      )
 
       expect(sendResponse.status).toBe(200)
       expect(signInEmail.purpose).toBe("sign-in")
@@ -419,9 +422,10 @@ describe("request-scoped Better Auth", () => {
         ),
       )
       const passwordResetEmail = emails[0]?.content
-      if (passwordResetEmail?.template !== "email-otp") {
-        throw new Error("Password recovery did not dispatch an email OTP.")
-      }
+      assert.ok(
+        passwordResetEmail?.template === "email-otp",
+        "Password recovery did not dispatch an email OTP.",
+      )
 
       const resetResponse = yield* Effect.promise(() =>
         auth.handler(
@@ -487,7 +491,7 @@ describe("request-scoped Better Auth", () => {
       )
       const enableBody: unknown = yield* Effect.promise(() => enableResponse.json())
       const totpUri = stringProperty(enableBody, "totpURI")
-      if (!totpUri) throw new Error("Two-factor enrollment did not return a TOTP URI.")
+      assert.ok(totpUri, "Two-factor enrollment did not return a TOTP URI.")
 
       expect(enableResponse.status).toBe(200)
       expect(new URL(totpUri).protocol).toBe("otpauth:")
@@ -527,9 +531,10 @@ describe("request-scoped Better Auth", () => {
         auth.handler(authRequest("/two-factor/send-otp", { trustDevice: false }, challengeCookie)),
       )
       const secondFactorEmail = emails[0]?.content
-      if (secondFactorEmail?.template !== "two-factor-otp") {
-        throw new Error("The two-factor challenge did not dispatch an email code.")
-      }
+      assert.ok(
+        secondFactorEmail?.template === "two-factor-otp",
+        "The two-factor challenge did not dispatch an email code.",
+      )
       const verifyOtpResponse = yield* Effect.promise(() =>
         auth.handler(
           authRequest(
@@ -741,15 +746,16 @@ describe("request-scoped Better Auth", () => {
       expect(emails[0]?.content.template).toBe("account-deletion")
 
       const deletionEmail = emails[0]?.content
-      if (deletionEmail?.template !== "account-deletion") {
-        throw new Error("The account deletion email did not include a confirmation link.")
-      }
+      assert.ok(
+        deletionEmail?.template === "account-deletion",
+        "The account deletion email did not include a confirmation link.",
+      )
 
       const authenticatedRedirect = new URL(deletionEmail.url)
       expect(authenticatedRedirect.pathname).toBe("/auth/redirect")
 
       const callbackPath = authenticatedRedirect.searchParams.get("redirectTo")
-      if (!callbackPath) throw new Error("The authenticated redirect did not include its callback.")
+      assert.ok(callbackPath, "The authenticated redirect did not include its callback.")
       expect(callbackPath).toStartWith("/api/auth/delete-user/callback?")
 
       const deletionResponse = yield* Effect.promise(() =>
@@ -783,7 +789,7 @@ describe("request-scoped Better Auth", () => {
         .from(schema.user)
         .where(eq(schema.user.email, "removed@example.com"))
         .get()
-      if (!removed) throw new Error("The removed user was not created.")
+      assert.ok(removed, "The removed user was not created.")
 
       const response = yield* Effect.promise(() =>
         auth.handler(authRequest("/admin/remove-user", { userId: removed.id }, adminCookie)),
@@ -898,9 +904,10 @@ describe("request-scoped Better Auth", () => {
         auth.handler(authRequest("/two-factor/send-otp", { trustDevice: false }, challengeCookie)),
       )
       const secondFactor = emails[0]?.content
-      if (secondFactor?.template !== "two-factor-otp") {
-        throw new Error("The two-factor challenge did not dispatch an email code.")
-      }
+      assert.ok(
+        secondFactor?.template === "two-factor-otp",
+        "The two-factor challenge did not dispatch an email code.",
+      )
       const verifyResponse = yield* Effect.promise(() =>
         auth.handler(
           authRequest(
@@ -1011,7 +1018,7 @@ describe("request-scoped Better Auth", () => {
         username: "Old",
       })
       const userId = database.select().from(schema.user).get()?.id
-      if (!userId) throw new Error("The user was not created.")
+      assert.ok(userId, "The user was not created.")
 
       expect(
         database.select().from(schema.profiles).where(eq(schema.profiles.userId, userId)).get(),
@@ -1146,7 +1153,7 @@ describe("request-scoped Better Auth", () => {
           .where(eq(schema.user.email, "member@example.com"))
           .get()
       const memberId = member()?.id
-      if (!memberId) throw new Error("The member was not created.")
+      assert.ok(memberId, "The member was not created.")
 
       const saved = yield* Effect.promise(() =>
         auth.handler(

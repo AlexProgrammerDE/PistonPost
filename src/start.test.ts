@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import { Effect, Schema } from "effect"
 
@@ -17,7 +18,7 @@ describe("server function payload check", () => {
     Effect.gen(function* () {
       const response = yield* checkPayload(new Request(`${endpoint}?payload=garbage`))
 
-      if (!response) throw new Error("Expected the malformed payload to be rejected.")
+      assert.ok(response, "Expected the malformed payload to be rejected.")
       expect(response.status).toBe(400)
       expect(response.headers.get("Cache-Control")).toBe("no-store")
       const body: unknown = yield* Effect.promise(() => response.json())

@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import { eq } from "drizzle-orm"
 import { Context, Effect, Layer } from "effect"
@@ -147,7 +148,7 @@ describe("native account deletion steps", () => {
         // D1 rejects statements with more than 100 bound parameters. Bun's SQLite allows more.
         const prepare = db.$client.prepare.bind(db.$client)
         db.$client.prepare = (query: string) => {
-          if ((query.match(/\?/gu)?.length ?? 0) > 100) throw new Error("too many SQL variables")
+          assert.ok((query.match(/\?/gu)?.length ?? 0) <= 100, "too many SQL variables")
           return prepare(query)
         }
         const purge = yield* Layer.build(

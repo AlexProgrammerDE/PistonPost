@@ -1,3 +1,5 @@
+import assert from "node:assert/strict"
+
 import { AxeBuilder } from "@axe-core/playwright"
 import type { BrowserContext, Dialog, Page } from "@playwright/test"
 import { Clock, Config, Effect, FileSystem, Option, Path } from "effect"
@@ -438,7 +440,7 @@ test.describe.serial("authenticated authoring", () => {
         )
         const avatarSource = yield* Effect.promise(() => avatar.getAttribute("src"))
         expect(avatarSource).not.toBeNull()
-        if (!avatarSource) throw new Error("The managed avatar URL was not rendered.")
+        assert.ok(avatarSource, "The managed avatar URL was not rendered.")
 
         const avatarUrl = new URL(avatarSource, page.url())
         avatarUrl.searchParams.set("width", "96")
@@ -985,7 +987,7 @@ https://youtu.be/dQw4w9WgXcQ`
           page.evaluateHandle(() => {
             const canvas = new OffscreenCanvas(2400, 1000)
             const drawing = canvas.getContext("2d")
-            if (!drawing) throw new Error("Canvas rendering is unavailable.")
+            if (!drawing) return Promise.reject(new Error("Canvas rendering is unavailable."))
             drawing.fillStyle = "#e8735a"
             drawing.fillRect(0, 0, 2400, 1000)
             return canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 })

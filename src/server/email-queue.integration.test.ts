@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock } from "bun:test"
+import assert from "node:assert/strict"
 
 import { eq } from "drizzle-orm"
 import { Effect, Exit, Layer } from "effect"
@@ -66,10 +67,10 @@ function queueBatch(queue: string, message: Message): MessageBatch {
     messages: [message],
     metadata: { metrics: { backlogCount: 1, backlogBytes: 0 } },
     retryAll: () => {
-      throw new Error("The consumer settles each message on its own.")
+      assert.fail("The consumer settles each message on its own.")
     },
     ackAll: () => {
-      throw new Error("The consumer settles each message on its own.")
+      assert.fail("The consumer settles each message on its own.")
     },
   }
 }

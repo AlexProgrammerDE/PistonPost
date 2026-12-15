@@ -25,7 +25,11 @@ import { Toggle } from "@/components/ui/toggle"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { batchFeedPostIds } from "@/lib/feed-heart-state"
 import { cachedFeedHeartStates, feedHeartStatesQueryOptions } from "@/lib/queries/social"
-import { socialActionMessage, saveHeartAtom } from "@/lib/social-panel-atoms"
+import {
+  socialActionMessage,
+  saveHeartAtom,
+  waitForSocialTransition,
+} from "@/lib/social-panel-atoms"
 import { commentCountLabel, heartCountLabel, optimisticHeartCount } from "@/lib/social-state"
 import { cn } from "@/lib/utils"
 
@@ -194,7 +198,7 @@ function FeedHeartControl({
     startTransition(() => {
       setOptimisticHasHeart(nextHasHeart)
       // React restores the confirmed state when this transition settles.
-      return mutation.mutateAsync(nextHasHeart).catch(() => undefined)
+      return waitForSocialTransition(mutation.mutateAsync(nextHasHeart))
     })
   }
 

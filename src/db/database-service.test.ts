@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm"
 import { Effect, Exit, Fiber, Layer } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { runTestPromise } from "@/tests/run-test-effect"
 
 import { batch, DatabaseError, query } from "./database-service"
 import { createUser } from "./factories"
@@ -77,10 +78,14 @@ describe("Database", () => {
         const settled = Promise.withResolvers<undefined>()
         let finished = false
         const fiber = yield* query("slow", () =>
-          settled.promise.then(() => {
-            finished = true
-            return finished
-          }),
+          runTestPromise(
+            Effect.promise(() => settled.promise).pipe(
+              Effect.map(() => {
+                finished = true
+                return finished
+              }),
+            ),
+          ),
         ).pipe(Effect.forkChild)
         yield* Effect.yieldNow
         const interruption = yield* Fiber.interrupt(fiber).pipe(Effect.forkChild)

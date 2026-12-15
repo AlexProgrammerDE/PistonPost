@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test"
+import assert from "node:assert/strict"
 
 import type { PublicAtomFeedRecord } from "@/db/atom-feed-read-model"
 import { utcDate } from "@/tests/test-time"
@@ -47,7 +48,7 @@ describe("Atom feed", () => {
 
   it("separates Markdown blocks and keeps the summary length limit", () => {
     const [first] = records
-    if (!first) throw new Error("Missing fixture")
+    assert.ok(first, "Missing fixture")
     const xml = buildAtomFeedXml("https://post.pistonmaster.net", [
       {
         ...first,

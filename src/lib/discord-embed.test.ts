@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import assert from "node:assert/strict"
 
 import { ComponentType } from "discord-api-types/v10"
 import { Effect } from "effect"
@@ -106,7 +107,7 @@ describe("Discord component embeds", () => {
       })),
     })
     expect(card).toBeDefined()
-    if (!card) throw new Error("Expected a component embed")
+    assert.ok(card, "Expected a component embed")
     expect(new TextEncoder().encode(serializeDiscordEmbed(card)).byteLength).toBeLessThanOrEqual(
       3000,
     )

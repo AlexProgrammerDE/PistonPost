@@ -30,11 +30,16 @@ function trackViewTransitions(page: Page) {
         root.dataset["viewTransitionCalls"] = String(calls)
         root.dataset["viewTransitionTypes"] = types.join(" ")
 
-        const updateCallbackDone = Promise.resolve().then(update)
+        // The browser invokes the update in a microtask, even for a synchronous callback.
+        const pending = Promise.withResolvers<Awaited<ReturnType<TransitionOptions["update"]>>>()
+        queueMicrotask(() => {
+          pending.resolve(Promise.try(update))
+        })
+        const updateCallbackDone = pending.promise
         return {
           ready: Promise.resolve(),
           updateCallbackDone,
-          finished: updateCallbackDone.then(() => undefined),
+          finished: updateCallbackDone,
           skipTransition() {},
         }
       },

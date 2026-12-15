@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import assert from "node:assert/strict"
 
 import { Result, Schema } from "effect"
 
@@ -154,7 +155,7 @@ describe("profile website", () => {
       expect(Result.isFailure(result)).toBe(true)
     }
     const result = decode("javascript:alert(1)")
-    if (!Result.isFailure(result)) throw new Error("Expected the scheme to be rejected.")
+    assert.ok(Result.isFailure(result), "Expected the scheme to be rejected.")
     expect(String(result.failure)).toContain("Use an http or https link")
   })
 })

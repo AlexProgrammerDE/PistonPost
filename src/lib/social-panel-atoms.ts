@@ -5,12 +5,18 @@ import { startTransition } from "react"
 import { toast } from "sonner"
 
 import { appRuntime } from "@/lib/atom-runtime"
+import { runEffectBoundary } from "@/lib/effect-boundary"
 import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
 import { applyConfirmedHeart, refreshAfterCommentChange } from "@/lib/queries/social"
 import { userFacingServerMessage } from "@/lib/server-function-error"
 import { randomUuid } from "@/lib/server-uuid"
 import type { getDiscussion } from "@/server/social"
 import { createComment, deleteComment, setHeart } from "@/server/social"
+
+/** Keep optimistic UI pending until the mutation settles. The mutation reports its own failure. */
+export function waitForSocialTransition(pending: Promise<unknown>) {
+  return runEffectBoundary(attempt(() => pending).pipe(Effect.ignore))
+}
 
 export type DiscussionComment = Awaited<ReturnType<typeof getDiscussion>>["comments"][number]
 export type CommentPage = DiscussionComment & { optimistic?: boolean }
@@ -147,7 +153,7 @@ export const submitCommentAtom = Atom.family((_postId: string) =>
               optimistic: true,
             })
             // The transition only waits for the request. Its failure is handled below.
-            return posted.catch(() => undefined)
+            return waitForSocialTransition(posted)
           })
           return posted
         }).pipe(

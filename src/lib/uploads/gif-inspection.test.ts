@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import assert from "node:assert/strict"
 
 import {
   MAX_GIF_ANIMATION_PIXELS,
@@ -63,7 +64,7 @@ describe("GIF inspection", () => {
 
     expect(still).not.toBeNull()
     expect(animation?.totalPixels).toBeGreaterThan(MAX_GIF_ANIMATION_PIXELS)
-    if (!still || !animation) throw new Error("The GIF fixtures must be structurally valid.")
+    assert.ok(still && animation, "The GIF fixtures must be structurally valid.")
     expect(isGifAnimationWithinPixelLimit(still)).toBeTrue()
     expect(isGifAnimationWithinPixelLimit(animation)).toBeFalse()
   })

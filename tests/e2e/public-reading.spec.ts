@@ -1,3 +1,5 @@
+import assert from "node:assert/strict"
+
 import { AxeBuilder } from "@axe-core/playwright"
 import { Effect } from "effect"
 
@@ -28,7 +30,7 @@ test.describe("public reading experience", () => {
         const separatorInsets = yield* Effect.promise(() =>
           sidebar.evaluate((element) => {
             const panel = element.querySelector('[data-slot="sidebar-inner"]')
-            if (!panel) throw new Error("Sidebar panel is missing")
+            if (!panel) return null
 
             const panelRect = panel.getBoundingClientRect()
 
@@ -45,6 +47,7 @@ test.describe("public reading experience", () => {
           }),
         )
 
+        assert.ok(separatorInsets, "Sidebar panel is missing")
         expect(separatorInsets).toHaveLength(2)
         for (const inset of separatorInsets) {
           expect(Math.abs(inset.left)).toBeLessThan(0.5)

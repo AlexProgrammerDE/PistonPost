@@ -127,6 +127,7 @@ describe("post view tracking", () => {
     Effect.gen(function* () {
       const state = setup()
       state.dependencies.analytics.writeDataPoint = () => {
+        // oxlint-disable-next-line effect-native/no-throw -- The Analytics Engine binding signals a synchronous write failure by throwing.
         throw new Error("Analytics unavailable")
       }
 

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import assert from "node:assert/strict"
 
 import { eq, sql as drizzleSql } from "drizzle-orm"
 import { Effect, Exit } from "effect"
@@ -387,7 +388,7 @@ describe("Stream reconciliation", () => {
       Effect.gen(function* () {
         const { db, videos, status } = yield* setupVideos(["clip"])
         const [video] = videos
-        if (!video) throw new Error("missing video")
+        assert.ok(video, "missing video")
         const lookup = streamLookup(() => {
           db.update(schema.mediaAssets)
             .set({ status: "deleted", deletedAt: utcDate(now) })

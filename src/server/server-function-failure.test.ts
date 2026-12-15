@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import { Effect, Schema, Result } from "effect"
 
@@ -106,9 +107,7 @@ effectTest("preserves composed application failures and hides operational causes
     expect(privateFailure).toMatchObject({
       error: { code: "INTERNAL_ERROR", message: "Something went wrong. Try again." },
     })
-    if (!isServerFunctionFailure(privateFailure)) {
-      throw new TypeError("Expected a ServerFunctionFailure.")
-    }
+    assert.ok(isServerFunctionFailure(privateFailure), "Expected a ServerFunctionFailure.")
     expect(jsonText(privateFailure.error)).not.toContain("private database detail")
   }),
 )

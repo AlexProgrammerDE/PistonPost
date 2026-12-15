@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite"
 import { describe, expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { eq, sql } from "drizzle-orm"
@@ -169,7 +170,7 @@ describe("duplicate open report migration", () => {
         const dedupe = journal.entries.find(({ tag }) =>
           tag.endsWith("dismiss-duplicate-open-reports"),
         )
-        if (!dedupe) throw new Error("The duplicate report migration is missing.")
+        assert.ok(dedupe, "The duplicate report migration is missing.")
         const earlierJournal = yield* Schema.encodeEffect(journalJson)({
           ...journal,
           entries: journal.entries.filter(({ idx }) => idx < dedupe.idx),

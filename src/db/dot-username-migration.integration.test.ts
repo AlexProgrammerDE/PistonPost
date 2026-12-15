@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite"
 import { describe, expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { drizzle } from "drizzle-orm/bun-sqlite"
@@ -67,7 +68,7 @@ describe("dot-only username migration", () => {
         const renameMigration = journal.entries.find(({ tag }) =>
           tag.endsWith("rename-dot-only-usernames"),
         )
-        if (!renameMigration) throw new Error("The dot-only username migration is missing.")
+        assert.ok(renameMigration, "The dot-only username migration is missing.")
         // Seed the schema production has before the rename runs.
         const earlierJournal = yield* Schema.encodeEffect(journalJson)({
           ...journal,

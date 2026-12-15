@@ -29,5 +29,6 @@ export function startQuery(query: () => Promise<unknown>) {
  * result only from a thrown `notFound()`, so this is the one place that throws it.
  */
 export function renderNotFound(): never {
+  // oxlint-disable-next-line effect-native/no-throw -- TanStack Router catches this signal synchronously during React render.
   throw notFound()
 }

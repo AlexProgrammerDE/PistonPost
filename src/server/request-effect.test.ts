@@ -1,5 +1,6 @@
 import { Database as SqliteClient } from "bun:sqlite"
 import { afterEach, describe, expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import { sql } from "drizzle-orm"
 import { Context, Deferred, Effect, Exit, Layer, Schema, Scope } from "effect"
@@ -31,7 +32,7 @@ const isServerFunctionFailure = Schema.is(ServerFunctionFailure)
 
 function expectServerFunctionFailure(value: unknown) {
   expect(value).toBeInstanceOf(ServerFunctionFailure)
-  if (!isServerFunctionFailure(value)) throw new TypeError("Expected a ServerFunctionFailure.")
+  assert.ok(isServerFunctionFailure(value), "Expected a ServerFunctionFailure.")
   return value
 }
 
@@ -155,9 +156,7 @@ describe("request database", () => {
       const signal = yield* Effect.abortSignal
       const failure = yield* rejection(
         runWithRequestServices(
-          query("request.broken", () => {
-            throw new Error("D1_ERROR")
-          }),
+          query("request.broken", (db) => db.all(sql`SELECT * FROM missing_table`)),
           requestContext(),
           signal,
         ),

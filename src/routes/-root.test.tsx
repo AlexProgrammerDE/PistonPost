@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import { QueryClient } from "@tanstack/react-query"
 import { Effect } from "effect"
@@ -41,7 +42,7 @@ function headContext(notFound: boolean): HeadContext {
 
 function rootHead(notFound: boolean) {
   const head = Route.options.head
-  if (!head) throw new Error("The root route must define head metadata.")
+  assert.ok(head, "The root route must define head metadata.")
   return head(headContext(notFound))
 }
 

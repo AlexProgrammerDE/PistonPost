@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock } from "bun:test"
+import assert from "node:assert/strict"
 
 import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -60,7 +61,7 @@ class FakePage {
 
   get script() {
     const [script] = this.scripts
-    if (!script) throw new Error("Expected the X script on the page.")
+    assert.ok(script, "Expected the X script on the page.")
     return script
   }
 }

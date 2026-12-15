@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test"
+import assert from "node:assert/strict"
 
 import { Effect, Number } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
@@ -93,7 +94,7 @@ describe("social card fallback fonts", () => {
   effectTest("retries a server error from the CDN before loading the font", () =>
     Effect.gen(function* () {
       const greek = fonts.find((font) => font.name === "Noto Sans Greek")
-      if (!greek) throw new Error("The Greek fallback is missing.")
+      assert.ok(greek, "The Greek fallback is missing.")
       const { data, respond } = loadFont(
         greek.key,
         new Response("warming up", { status: 503 }),

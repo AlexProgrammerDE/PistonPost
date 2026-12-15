@@ -67,6 +67,7 @@ import {
   submitCommentAtom,
   type CommentPage,
   type DiscussionComment,
+  waitForSocialTransition,
 } from "@/lib/social-panel-atoms"
 import { heartCountLabel, optimisticHeartCount } from "@/lib/social-state"
 import { threadComments } from "@/lib/thread-comments"
@@ -363,7 +364,7 @@ export function SocialPanel({
     startTransition(() => {
       setOptimisticHasHeart(nextHasHeart)
       // The mutation reports a failure. React restores the confirmed state when this settles.
-      return heartMutation.mutateAsync(nextHasHeart).catch(() => undefined)
+      return waitForSocialTransition(heartMutation.mutateAsync(nextHasHeart))
     })
   }
 

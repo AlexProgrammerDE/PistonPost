@@ -13,6 +13,7 @@
     "promise"
   ],
   "jsPlugins": [
+    "./lint/effect-native.mjs",
     "@shadcn/lint",
     "eslint-plugin-better-tailwindcss",
     { "name": "tanstack-router", "specifier": "@tanstack/eslint-plugin-router" },
@@ -36,6 +37,9 @@
     "pedantic": "error"
   },
   "rules": {
+    "effect-native/no-throw": "error",
+    "effect-native/no-try": "error",
+    "effect-native/no-promise-chain": "error",
     // Disabled or configured rules.
     "eslint/no-duplicate-imports": ["error", { "allowSeparateTypeImports": true }],
     "eslint/no-implicit-coercion": ["error", { "allow": ["!!"] }],

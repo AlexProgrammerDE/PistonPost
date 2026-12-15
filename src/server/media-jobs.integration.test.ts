@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import { eq } from "drizzle-orm"
 import { Clock, Effect } from "effect"
@@ -180,7 +181,7 @@ describe("media cleanup that found its media in use", () => {
         // A cleanup queued earlier, for example by a canceled upload, runs after the post went live.
         yield* outbox.ensure(job.idempotencyKey, job.type, job)
         const claim = yield* outbox.claim(job.idempotencyKey)
-        if (claim._tag !== "Claimed") throw new Error("The cleanup was not claimed.")
+        assert.ok(claim._tag === "Claimed", "The cleanup was not claimed.")
         yield* settleMediaCleanupInUse(job.idempotencyKey, claim.attempt)
 
         const invalidation = yield* cacheInvalidationJob("post")
@@ -218,7 +219,7 @@ describe("media cleanup that found its media in use", () => {
         const outbox = yield* makeOutboxRepository
         yield* outbox.ensure(job.idempotencyKey, job.type, job)
         const claim = yield* outbox.claim(job.idempotencyKey)
-        if (claim._tag !== "Claimed") throw new Error("The cleanup was not claimed.")
+        assert.ok(claim._tag === "Claimed", "The cleanup was not claimed.")
 
         yield* settleMediaCleanupInUse(job.idempotencyKey, claim.attempt + 1)
 
