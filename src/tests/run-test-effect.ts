@@ -2,7 +2,7 @@
 // their Effects to the test runner through this module, so the rest of the test code stays in
 // Effect.
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { Cause, Effect, Exit, Layer, type Scope } from "effect"
+import { Cause, Effect, type Exit, Layer, type Scope } from "effect"
 
 // Throw the original error when there is one, so the test runner prints its message and stack.
 function toError(cause: Cause.Cause<unknown>): Error {
@@ -11,18 +11,15 @@ function toError(cause: Cause.Cause<unknown>): Error {
   return new Error(Cause.pretty(cause), { cause })
 }
 
-/** Runs an Effect for a test runner. The Promise resolves with the Exit and never rejects. */
-export function runTestExit<A, E>(effect: Effect.Effect<A, E>): Promise<Exit.Exit<A, E>> {
+/** The single place where an Effect becomes a Promise for Bun, Playwright or a Promise fake. */
+function runForTestRunner<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
   // oxlint-disable-next-line eslint/no-restricted-properties -- Bun and Playwright wait only for Promises, so every Effect test body, hook and fake runs here.
-  return Effect.runPromiseExit(effect)
+  return Effect.runPromise(effect)
 }
 
-/** Resolves with the value of a successful Exit and rejects with the error of a failed one. */
-// oxlint-disable-next-line effecttsgo/async-function -- Bun, Playwright and the code under a Promise fake see a failure only when the Promise rejects.
-export async function exitValue<A>(exit: Promise<Exit.Exit<A, unknown>>): Promise<A> {
-  const result = await exit
-  if (Exit.isSuccess(result)) return result.value
-  throw toError(result.cause)
+/** Runs an Effect for a test runner. The Promise resolves with the Exit and never rejects. */
+export function runTestExit<A, E>(effect: Effect.Effect<A, E>): Promise<Exit.Exit<A, E>> {
+  return effect.pipe(Effect.exit, runForTestRunner)
 }
 
 /**
@@ -30,7 +27,15 @@ export async function exitValue<A>(exit: Promise<Exit.Exit<A, unknown>>): Promis
  * test body or a fake SDK method. A failure rejects with the original error.
  */
 export function runTestPromise<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
-  return effect.pipe(runTestExit, exitValue)
+  return effect.pipe(
+    Effect.catchCause((cause) => cause.pipe(toError, Effect.die)),
+    runForTestRunner,
+  )
+}
+
+/** Resolves with the value of a successful Exit and rejects with the error of a failed one. */
+export function exitValue<A, E>(exit: Promise<Exit.Exit<A, E>>): Promise<A> {
+  return Effect.promise(() => exit).pipe(Effect.flatten, runTestPromise)
 }
 
 /**
