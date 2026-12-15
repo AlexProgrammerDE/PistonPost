@@ -1,0 +1,15 @@
+import { DateTime, Effect } from "effect"
+
+/** A fixed fixture `Date`, for example `utcDate("2026-01-01T00:00:00.000Z")`. */
+export function utcDate(input: DateTime.DateTime.Input): Date {
+  return DateTime.toDateUtc(DateTime.makeUnsafe(input))
+}
+
+/** The current time as a `Date`. It reads the `Clock`, so `TestClock` controls it. */
+export const currentDate: Effect.Effect<Date> = Effect.map(DateTime.now, DateTime.toDateUtc)
+
+/**
+ * Waits one timer tick on the real clock, so pending promise callbacks and fibers on the
+ * default scheduler, such as atom effects, run first.
+ */
+export const settle: Effect.Effect<void> = Effect.sleep("1 millis")

@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
-import { Effect, Record } from "effect"
+import { DateTime, Effect, Record } from "effect"
 
 import { canViewMedia, mediaAudience } from "@/server/media-access"
 import { effectTest } from "@/tests/effect-test"
+import { currentDate, utcDate } from "@/tests/test-time"
 
 import { bannedAccount } from "./account-ban"
 import { listPublicAtomFeedRecords } from "./atom-feed-read-model"
@@ -31,26 +32,14 @@ import {
   user,
   userFollows,
 } from "./schema"
-import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
-
-let close: (() => void) | undefined
-
-afterEach(() => {
-  close?.()
-  close = undefined
-})
-
-const DAY_MS = 24 * 60 * 60 * 1000
+import { migratedTestDatabaseLayer, TestSqlite } from "./test-database"
 
 /**
  * Two established authors post in the same tag and comment on each other's posts. The
  * "banned" author is the one the tests ban and unban.
  */
-function seedDatabase() {
-  const database = createMigratedTestDatabase()
-  close = () => {
-    database.$client.close()
-  }
+const seedDatabase = Effect.gen(function* () {
+  const database = yield* TestSqlite
   database
     .insert(user)
     .values([
@@ -76,13 +65,13 @@ function seedDatabase() {
         authorId: "banned",
         type: "video",
         status: "published",
-        publishedAt: new Date("2026-01-03T00:00:00.000Z"),
+        publishedAt: utcDate("2026-01-03T00:00:00.000Z"),
       }),
       createPost({
         id: "author-post",
         authorId: "author",
         status: "published",
-        publishedAt: new Date("2026-01-02T00:00:00.000Z"),
+        publishedAt: utcDate("2026-01-02T00:00:00.000Z"),
       }),
     ])
     .run()
@@ -104,14 +93,14 @@ function seedDatabase() {
         postId: "author-post",
         authorId: "banned",
         content: "From the banned author",
-        createdAt: new Date("2026-01-04T00:00:00.000Z"),
+        createdAt: utcDate("2026-01-04T00:00:00.000Z"),
       },
       {
         id: "viewer-comment",
         postId: "author-post",
         authorId: "viewer",
         content: "From the viewer",
-        createdAt: new Date("2026-01-05T00:00:00.000Z"),
+        createdAt: utcDate("2026-01-05T00:00:00.000Z"),
       },
       {
         id: "comment-on-banned-post",
@@ -140,83 +129,75 @@ function seedDatabase() {
     .run()
   database.insert(userFollows).values({ followerId: "viewer", followedUserId: "banned" }).run()
   return database
-}
+})
 
-type TestDatabase = ReturnType<typeof seedDatabase>
-
-function ban(database: TestDatabase, banExpires: Date | null) {
-  database.update(user).set({ banned: true, banExpires }).where(eq(user.id, "banned")).run()
-}
-
-function publicView(database: TestDatabase) {
-  return Effect.gen(function* () {
-    const [
-      feed,
-      followingFeed,
-      tagFeed,
-      profileFeed,
-      post,
-      authorPost,
-      tracking,
-      profile,
-      artTag,
-      soloTag,
-      sitemapCounts,
-      sitemapPosts,
-      sitemapProfiles,
-      sitemapTags,
-      atom,
-    ] = yield* Effect.all(
-      [
-        listPublicPostReads({ cursor: null, limit: 12 }).pipe(
-          Effect.provide(testDatabaseLayer(database)),
-        ),
-
-        listPublicPostReads({ cursor: null, limit: 12, followingUserId: "viewer" }).pipe(
-          Effect.provide(testDatabaseLayer(database)),
-        ),
-        listPublicPostReads({ cursor: null, limit: 12, tag: "solo" }).pipe(
-          Effect.provide(testDatabaseLayer(database)),
-        ),
-        listPublicPostReads({ cursor: null, limit: 12, username: "banned" }).pipe(
-          Effect.provide(testDatabaseLayer(database)),
-        ),
-        getPublishedPostRead("banned-post").pipe(Effect.provide(testDatabaseLayer(database))),
-        getPublishedPostRead("author-post").pipe(Effect.provide(testDatabaseLayer(database))),
-        getPublishedPostTrackingContext("banned-post").pipe(
-          Effect.provide(testDatabaseLayer(database)),
-        ),
-        getPublicProfileRead("banned").pipe(Effect.provide(testDatabaseLayer(database))),
-        getPublicTagRead("art").pipe(Effect.provide(testDatabaseLayer(database))),
-        getPublicTagRead("solo").pipe(Effect.provide(testDatabaseLayer(database))),
-        getPublicSitemapCounts().pipe(Effect.provide(testDatabaseLayer(database))),
-        listPublicPostSitemapRecords(0, 50).pipe(Effect.provide(testDatabaseLayer(database))),
-        listPublicProfileSitemapRecords(0, 50).pipe(Effect.provide(testDatabaseLayer(database))),
-        listPublicTagSitemapRecords(0, 50).pipe(Effect.provide(testDatabaseLayer(database))),
-        listPublicAtomFeedRecords().pipe(Effect.provide(testDatabaseLayer(database))),
-      ],
-      { concurrency: "unbounded" },
-    )
-    return {
-      feed: feed.posts.map((item) => item.id),
-      feedCommentCounts: Record.fromEntries(feed.posts.map((item) => [item.id, item.commentCount])),
-      followingFeed: followingFeed.posts.map((item) => item.id),
-      tagFeed: tagFeed.posts.map((item) => item.id),
-      profileFeed: profileFeed.posts.map((item) => item.id),
-      post: post?.id ?? null,
-      authorPostComments: authorPost?.structuredComments.map((comment) => comment.id) ?? [],
-      tracking: tracking?.id ?? null,
-      profile: profile?.username ?? null,
-      artTag: artTag?.normalizedName ?? null,
-      soloTag: soloTag?.normalizedName ?? null,
-      sitemapCounts,
-      sitemapPosts: sitemapPosts.map((record) => record.id),
-      sitemapProfiles: sitemapProfiles.map((record) => record.username),
-      sitemapTags: sitemapTags.map((record) => record.tag).toSorted(),
-      atom: atom.map((record) => record.id),
-    }
+const ban = (banExpires: Date | null) =>
+  Effect.gen(function* () {
+    const database = yield* TestSqlite
+    database.update(user).set({ banned: true, banExpires }).where(eq(user.id, "banned")).run()
   })
-}
+
+/** The current time moved by whole days, for bans that end relative to the database clock. */
+const daysFromNow = (days: number) =>
+  Effect.map(DateTime.now, (now) => now.pipe(DateTime.add({ days }), DateTime.toDateUtc))
+
+const publicView = Effect.gen(function* () {
+  const [
+    feed,
+    followingFeed,
+    tagFeed,
+    profileFeed,
+    post,
+    authorPost,
+    tracking,
+    profile,
+    artTag,
+    soloTag,
+    sitemapCounts,
+    sitemapPosts,
+    sitemapProfiles,
+    sitemapTags,
+    atom,
+  ] = yield* Effect.all(
+    [
+      listPublicPostReads({ cursor: null, limit: 12 }),
+
+      listPublicPostReads({ cursor: null, limit: 12, followingUserId: "viewer" }),
+      listPublicPostReads({ cursor: null, limit: 12, tag: "solo" }),
+      listPublicPostReads({ cursor: null, limit: 12, username: "banned" }),
+      getPublishedPostRead("banned-post"),
+      getPublishedPostRead("author-post"),
+      getPublishedPostTrackingContext("banned-post"),
+      getPublicProfileRead("banned"),
+      getPublicTagRead("art"),
+      getPublicTagRead("solo"),
+      getPublicSitemapCounts(),
+      listPublicPostSitemapRecords(0, 50),
+      listPublicProfileSitemapRecords(0, 50),
+      listPublicTagSitemapRecords(0, 50),
+      listPublicAtomFeedRecords(),
+    ],
+    { concurrency: "unbounded" },
+  )
+  return {
+    feed: feed.posts.map((item) => item.id),
+    feedCommentCounts: Record.fromEntries(feed.posts.map((item) => [item.id, item.commentCount])),
+    followingFeed: followingFeed.posts.map((item) => item.id),
+    tagFeed: tagFeed.posts.map((item) => item.id),
+    profileFeed: profileFeed.posts.map((item) => item.id),
+    post: post?.id ?? null,
+    authorPostComments: authorPost?.structuredComments.map((comment) => comment.id) ?? [],
+    tracking: tracking?.id ?? null,
+    profile: profile?.username ?? null,
+    artTag: artTag?.normalizedName ?? null,
+    soloTag: soloTag?.normalizedName ?? null,
+    sitemapCounts,
+    sitemapPosts: sitemapPosts.map((record) => record.id),
+    sitemapProfiles: sitemapProfiles.map((record) => record.username),
+    sitemapTags: sitemapTags.map((record) => record.tag).toSorted(),
+    atom: atom.map((record) => record.id),
+  }
+})
 
 const visibleView = {
   feed: ["banned-post", "author-post"],
@@ -238,102 +219,126 @@ const visibleView = {
 }
 
 describe("banned author visibility", () => {
-  effectTest("shows an author's content when they are not banned", () =>
-    Effect.gen(function* () {
-      const database = seedDatabase()
+  effectTest(
+    "shows an author's content when they are not banned",
+    () =>
+      Effect.gen(function* () {
+        yield* seedDatabase
 
-      const view = yield* publicView(database)
-      expect(view).toEqual(visibleView)
-    }),
+        const view = yield* publicView
+        expect(view).toEqual(visibleView)
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 
-  effectTest("hides a banned author's posts, profile, and comments from every public read", () =>
-    Effect.gen(function* () {
-      const database = seedDatabase()
-      ban(database, null)
+  effectTest(
+    "hides a banned author's posts, profile, and comments from every public read",
+    () =>
+      Effect.gen(function* () {
+        yield* seedDatabase
+        yield* ban(null)
 
-      const view = yield* publicView(database)
-      expect(view).toEqual({
-        feed: ["author-post"],
-        feedCommentCounts: { "author-post": 1 },
-        followingFeed: [],
-        tagFeed: [],
-        profileFeed: [],
-        post: null,
-        authorPostComments: ["viewer-comment"],
-        tracking: null,
-        profile: null,
-        artTag: "art",
-        soloTag: null,
-        sitemapCounts: { posts: 1, profiles: 1, tags: 1 },
-        sitemapPosts: ["author-post"],
-        sitemapProfiles: ["author"],
-        sitemapTags: ["art"],
-        atom: ["author-post"],
-      })
-    }),
+        const view = yield* publicView
+        expect(view).toEqual({
+          feed: ["author-post"],
+          feedCommentCounts: { "author-post": 1 },
+          followingFeed: [],
+          tagFeed: [],
+          profileFeed: [],
+          post: null,
+          authorPostComments: ["viewer-comment"],
+          tracking: null,
+          profile: null,
+          artTag: "art",
+          soloTag: null,
+          sitemapCounts: { posts: 1, profiles: 1, tags: 1 },
+          sitemapPosts: ["author-post"],
+          sitemapProfiles: ["author"],
+          sitemapTags: ["art"],
+          atom: ["author-post"],
+        })
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 
-  effectTest("hides content during a timed ban and shows it again after the ban expires", () =>
-    Effect.gen(function* () {
-      const database = seedDatabase()
+  effectTest(
+    "hides content during a timed ban and shows it again after the ban expires",
+    () =>
+      Effect.gen(function* () {
+        yield* seedDatabase
 
-      ban(database, new Date(Date.now() + DAY_MS))
-      const duringBan = yield* publicView(database)
-      expect(duringBan.post).toBeNull()
+        const banEnd = yield* daysFromNow(1)
+        yield* ban(banEnd)
+        const duringBan = yield* publicView
+        expect(duringBan.post).toBeNull()
 
-      ban(database, new Date(Date.now() - DAY_MS))
-      const afterBan = yield* publicView(database)
-      expect(afterBan).toEqual(visibleView)
-    }),
+        const pastBanEnd = yield* daysFromNow(-1)
+        yield* ban(pastBanEnd)
+        const afterBan = yield* publicView
+        expect(afterBan).toEqual(visibleView)
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 
-  effectTest("shows content again after an unban", () =>
-    Effect.gen(function* () {
-      const database = seedDatabase()
-      ban(database, null)
-      database
-        .update(user)
-        .set({ banned: false, banExpires: null })
-        .where(eq(user.id, "banned"))
-        .run()
+  effectTest(
+    "shows content again after an unban",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* seedDatabase
+        yield* ban(null)
+        database
+          .update(user)
+          .set({ banned: false, banExpires: null })
+          .where(eq(user.id, "banned"))
+          .run()
 
-      const view = yield* publicView(database)
-      expect(view).toEqual(visibleView)
-    }),
+        const view = yield* publicView
+        expect(view).toEqual(visibleView)
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 
-  it("keeps a banned author's media for the owner and active administrators only", () => {
-    const database = seedDatabase()
-    ban(database, null)
-    const row = database
-      .select({
-        ownerId: mediaAssets.ownerId,
-        postStatus: posts.status,
-        authorBanned: bannedAccount(posts.authorId),
-      })
-      .from(mediaAssets)
-      .leftJoin(postMedia, eq(postMedia.mediaId, mediaAssets.id))
-      .leftJoin(posts, eq(posts.id, postMedia.postId))
-      .where(eq(mediaAssets.id, "banned-video"))
-      .get()
-    if (!row) throw new Error("The seeded media row is missing.")
+  effectTest(
+    "keeps a banned author's media for the owner and active administrators only",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* seedDatabase
+        yield* ban(null)
+        const row = database
+          .select({
+            ownerId: mediaAssets.ownerId,
+            postStatus: posts.status,
+            authorBanned: bannedAccount(posts.authorId),
+          })
+          .from(mediaAssets)
+          .leftJoin(postMedia, eq(postMedia.mediaId, mediaAssets.id))
+          .leftJoin(posts, eq(posts.id, postMedia.postId))
+          .where(eq(mediaAssets.id, "banned-video"))
+          .get()
+        if (!row) throw new Error("The seeded media row is missing.")
 
-    const audience = mediaAudience({
-      published: row.postStatus === "published",
-      authorBanned: row.authorBanned,
-    })
-    const viewers = database
-      .select({ id: user.id, role: user.role, banned: user.banned, banExpires: user.banExpires })
-      .from(user)
-      .all()
-    const now = new Date()
-    const access = Record.fromEntries(
-      viewers.map((viewer) => [viewer.id, canViewMedia(audience, row.ownerId, viewer, now)]),
-    )
+        const audience = mediaAudience({
+          published: row.postStatus === "published",
+          authorBanned: row.authorBanned,
+        })
+        const viewers = database
+          .select({
+            id: user.id,
+            role: user.role,
+            banned: user.banned,
+            banExpires: user.banExpires,
+          })
+          .from(user)
+          .all()
+        const now = yield* currentDate
+        const access = Record.fromEntries(
+          viewers.map((viewer) => [viewer.id, canViewMedia(audience, row.ownerId, viewer, now)]),
+        )
 
-    expect(audience).toBe("owner-or-admin")
-    expect(canViewMedia(audience, row.ownerId, null, now)).toBeFalse()
-    expect(access).toEqual({ banned: true, author: false, viewer: false, admin: true })
-  })
+        expect(audience).toBe("owner-or-admin")
+        expect(canViewMedia(audience, row.ownerId, null, now)).toBeFalse()
+        expect(access).toEqual({ banned: true, author: false, viewer: false, admin: true })
+      }),
+    { layer: migratedTestDatabaseLayer },
+  )
 })

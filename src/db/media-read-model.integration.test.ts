@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { utcDate } from "@/tests/test-time"
 
 import { createPost, createUser } from "./factories"
 import { imageDeliveryQuery, ownedMediaStatusQuery } from "./media-read-model"
@@ -20,9 +21,9 @@ describe("owned media status", () => {
           createUser({ id: "other", email: "other@example.com" }),
         ])
         .run()
-      const mediaIds = Array.from({ length: 150 }, () => crypto.randomUUID())
-      const otherId = crypto.randomUUID()
-      const unrequestedId = crypto.randomUUID()
+      const mediaIds = Array.from({ length: 150 }, (_, index) => `media-${index}`)
+      const otherId = "other-media"
+      const unrequestedId = "unrequested-media"
       database
         .insert(mediaAssets)
         .values(
@@ -65,7 +66,7 @@ describe("image delivery", () => {
           createUser({ id: "banned", email: "banned@example.com", banned: true }),
         ])
         .run()
-      const mediaId = crypto.randomUUID()
+      const mediaId = "media"
       database
         .insert(mediaAssets)
         .values({
@@ -95,7 +96,7 @@ describe("image delivery", () => {
     }
   }
 
-  const published = { status: "published", publishedAt: new Date(0) } as const
+  const published = { status: "published", publishedAt: utcDate(0) } as const
 
   test("uses a public post over a draft that holds the same image", async () => {
     expect(await deliveredPostId([{ id: "a-draft" }, { id: "b-public", ...published }])).toBe(

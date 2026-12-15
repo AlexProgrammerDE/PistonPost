@@ -1,9 +1,10 @@
 import { describe, expect } from "bun:test"
 
-import { Cause, Effect, Exit } from "effect"
+import { Cause, Clock, Effect, Exit } from "effect"
 
 import { cacheInvalidationJob } from "@/server/jobs"
 import { effectTest } from "@/tests/effect-test"
+import { utcDate } from "@/tests/test-time"
 
 import { createPost, createUser } from "./factories"
 import { postEditStatements } from "./post-edit-statements"
@@ -26,12 +27,12 @@ function seed(database: ReturnType<typeof createMigratedTestDatabase>) {
         id: "post",
         type: "images",
         status: "published",
-        publishedAt: new Date(),
+        publishedAt: utcDate("2026-01-01T00:00:00.000Z"),
         textContent: null,
       }),
     )
     .run()
-  const ids = Array.from({ length: 3 }, () => crypto.randomUUID())
+  const ids = ["media-1", "media-2", "media-3"]
   database
     .insert(mediaAssets)
     .values(
@@ -71,6 +72,7 @@ const save = (
 ) =>
   Effect.gen(function* () {
     const invalidate = yield* cacheInvalidationJob("post")
+    const now = yield* Clock.currentTimeMillis
     const statements = yield* postEditStatements(
       {
         id: "post",
@@ -83,7 +85,7 @@ const save = (
         images,
       },
       invalidate,
-      Date.now(),
+      now,
     )
     const changes = database.$client.transaction(() =>
       statements.map(({ sql, params }) => database.$client.query(sql).run(...params).changes),
@@ -265,8 +267,8 @@ describe("atomic post edits", () => {
   effectTest("saves a full 150-image gallery with bounded statement parameters", () =>
     Effect.gen(function* () {
       const { database } = yield* fixture
-      const images = Array.from({ length: 150 }, () => ({
-        id: crypto.randomUUID(),
+      const images = Array.from({ length: 150 }, (_, index) => ({
+        id: `gallery-image-${index}`,
         altText: "Cat",
       }))
       database
@@ -294,6 +296,7 @@ describe("atomic post edits", () => {
       expect(
         database.$client.query("select media_id from post_media order by ordinal").all(),
       ).toEqual(images.map(({ id }) => ({ media_id: id })))
+      const now = yield* Clock.currentTimeMillis
       const statements = yield* postEditStatements(
         {
           id: "post",
@@ -306,7 +309,7 @@ describe("atomic post edits", () => {
           images,
         },
         invalidate,
-        Date.now(),
+        now,
       )
       expect(statements.every(({ params }) => params.length < 20)).toBe(true)
     }),

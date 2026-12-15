@@ -1,14 +1,13 @@
 import { Database } from "bun:sqlite"
-import { describe, expect, it } from "bun:test"
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { describe, expect } from "bun:test"
 
 import { drizzle } from "drizzle-orm/bun-sqlite"
 import { migrate } from "drizzle-orm/bun-sqlite/migrator"
-import { Schema } from "effect"
+import { Effect, FileSystem, Path, Schema } from "effect"
 
 import { isValidUsername } from "@/domain/validation"
+import { effectTest } from "@/tests/effect-test"
+import { fileSystemLayer } from "@/tests/file-system-layer"
 
 const migrationsFolder = new URL("../../drizzle", import.meta.url).pathname
 const journalSchema = Schema.Struct({
@@ -25,6 +24,8 @@ const journalSchema = Schema.Struct({
   ),
 })
 
+const journalJson = Schema.fromJsonString(journalSchema)
+
 const renamedRow = Schema.Struct({
   user_id: Schema.String,
   username: Schema.String,
@@ -33,79 +34,96 @@ const renamedRow = Schema.Struct({
   display_username: Schema.NullOr(Schema.String),
 })
 
-describe("dot-only username migration", () => {
-  it("renames dot-only usernames in profiles and users and leaves other names alone", async () => {
-    const temporaryFolder = await mkdtemp(join(tmpdir(), "pistonpost-migrations-"))
+/** An in-memory SQLite client that closes when the test ends. */
+const openSqliteClient = Effect.acquireRelease(
+  Effect.sync(() => {
     const client = new Database(":memory:", { create: true, strict: true })
     client.run("PRAGMA foreign_keys = ON")
-    try {
-      await cp(migrationsFolder, temporaryFolder, { recursive: true })
-      const journalPath = join(temporaryFolder, "meta", "_journal.json")
-      const journalText = await readFile(journalPath, "utf8")
-      const journal = Schema.decodeUnknownSync(journalSchema, { errors: "all" })(
-        JSON.parse(journalText),
-      )
-      const renameMigration = journal.entries.find(({ tag }) =>
-        tag.endsWith("rename-dot-only-usernames"),
-      )
-      if (!renameMigration) throw new Error("The dot-only username migration is missing.")
-      // Seed the schema production has before the rename runs.
-      await writeFile(
-        journalPath,
-        JSON.stringify({
+    return client
+  }),
+  (client) =>
+    Effect.sync(() => {
+      client.close()
+    }),
+)
+
+describe("dot-only username migration", () => {
+  effectTest(
+    "renames dot-only usernames in profiles and users and leaves other names alone",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const temporaryFolder = yield* fs.makeTempDirectoryScoped({
+          prefix: "pistonpost-migrations-",
+        })
+        const client = yield* openSqliteClient
+        yield* fs.copy(migrationsFolder, temporaryFolder)
+        const journalPath = path.join(temporaryFolder, "meta", "_journal.json")
+        const journalText = yield* fs.readFileString(journalPath)
+        const journal = yield* Schema.decodeEffect(journalJson)(journalText, {
+          errors: "all",
+        })
+        const renameMigration = journal.entries.find(({ tag }) =>
+          tag.endsWith("rename-dot-only-usernames"),
+        )
+        if (!renameMigration) throw new Error("The dot-only username migration is missing.")
+        // Seed the schema production has before the rename runs.
+        const earlierJournal = yield* Schema.encodeEffect(journalJson)({
           ...journal,
           entries: journal.entries.filter(({ idx }) => idx < renameMigration.idx),
-        }),
-      )
+        })
+        yield* fs.writeFileString(journalPath, earlierJournal)
 
-      const database = drizzle(client)
-      migrate(database, { migrationsFolder: temporaryFolder })
-      client.run(
-        `INSERT INTO user (id, name, email, email_verified, username, display_username, created_at, updated_at)
-        VALUES ('dot', 'Dot', 'dot@example.com', 1, '.', '.', 1, 1),
-          ('dots', 'Dots', 'dots@example.com', 1, '..', '..', 1, 1),
-          ('alice', 'Alice', 'alice@example.com', 1, 'alice', 'Alice', 1, 1)`,
-      )
-      client.run(
-        `INSERT INTO profiles (user_id, username, normalized_username, created_at, updated_at)
-        VALUES ('dot', '.', '.', 1, 1), ('dots', '..', '..', 1, 1), ('alice', 'Alice', 'alice', 1, 1)`,
-      )
-
-      await writeFile(journalPath, journalText)
-      migrate(database, { migrationsFolder: temporaryFolder })
-
-      const rows = client
-        .query(
-          `SELECT profiles.user_id, profiles.username, profiles.normalized_username,
-            user.username AS user_username, user.display_username
-          FROM profiles JOIN user ON user.id = profiles.user_id
-          ORDER BY profiles.user_id`,
+        const database = drizzle(client)
+        migrate(database, { migrationsFolder: temporaryFolder })
+        client.run(
+          `INSERT INTO user (id, name, email, email_verified, username, display_username, created_at, updated_at)
+          VALUES ('dot', 'Dot', 'dot@example.com', 1, '.', '.', 1, 1),
+            ('dots', 'Dots', 'dots@example.com', 1, '..', '..', 1, 1),
+            ('alice', 'Alice', 'alice@example.com', 1, 'alice', 'Alice', 1, 1)`,
         )
-        .all()
-        .map((row) => Schema.decodeUnknownSync(renamedRow)(row))
+        client.run(
+          `INSERT INTO profiles (user_id, username, normalized_username, created_at, updated_at)
+          VALUES ('dot', '.', '.', 1, 1), ('dots', '..', '..', 1, 1), ('alice', 'Alice', 'alice', 1, 1)`,
+        )
 
-      const [alice, dot, dots] = rows
-      expect(alice).toEqual({
-        user_id: "alice",
-        username: "Alice",
-        normalized_username: "alice",
-        user_username: "alice",
-        display_username: "Alice",
-      })
-      for (const renamed of [dot, dots]) {
-        expect(renamed?.username).toMatch(/^user-[0-9a-f]{8}$/u)
-        expect(isValidUsername(renamed?.username ?? "")).toBe(true)
-        expect(renamed?.normalized_username).toBe(renamed?.username)
-        expect(renamed?.user_username).toBe(renamed?.username)
-        expect(renamed?.display_username).toBe(renamed?.username)
-      }
-      expect(dot?.username).not.toBe(dots?.username)
-      expect(
-        client.query("SELECT name FROM sqlite_master WHERE name = '__dot_username_renames'").all(),
-      ).toEqual([])
-    } finally {
-      client.close()
-      await rm(temporaryFolder, { recursive: true })
-    }
-  })
+        yield* fs.writeFileString(journalPath, journalText)
+        migrate(database, { migrationsFolder: temporaryFolder })
+
+        const rows = yield* Schema.decodeUnknownEffect(Schema.Array(renamedRow))(
+          client
+            .query(
+              `SELECT profiles.user_id, profiles.username, profiles.normalized_username,
+                user.username AS user_username, user.display_username
+              FROM profiles JOIN user ON user.id = profiles.user_id
+              ORDER BY profiles.user_id`,
+            )
+            .all(),
+        )
+
+        const [alice, dot, dots] = rows
+        expect(alice).toEqual({
+          user_id: "alice",
+          username: "Alice",
+          normalized_username: "alice",
+          user_username: "alice",
+          display_username: "Alice",
+        })
+        for (const renamed of [dot, dots]) {
+          expect(renamed?.username).toMatch(/^user-[0-9a-f]{8}$/u)
+          expect(isValidUsername(renamed?.username ?? "")).toBe(true)
+          expect(renamed?.normalized_username).toBe(renamed?.username)
+          expect(renamed?.user_username).toBe(renamed?.username)
+          expect(renamed?.display_username).toBe(renamed?.username)
+        }
+        expect(dot?.username).not.toBe(dots?.username)
+        expect(
+          client
+            .query("SELECT name FROM sqlite_master WHERE name = '__dot_username_renames'")
+            .all(),
+        ).toEqual([])
+      }),
+    { layer: fileSystemLayer },
+  )
 })

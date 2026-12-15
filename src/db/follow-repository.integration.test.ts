@@ -1,42 +1,33 @@
-import { afterEach, describe, expect } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
 import { createUser } from "./factories"
 import { followRepository } from "./follow-repository"
 import { profiles, tags, user } from "./schema"
-import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
-
-let close: (() => void) | undefined
-
-afterEach(() => {
-  close?.()
-  close = undefined
-})
+import { migratedTestDatabaseLayer, TestSqlite } from "./test-database"
 
 describe("follow repository", () => {
-  effectTest("sets and clears user and tag follows idempotently", () =>
-    Effect.gen(function* () {
-      const database = createMigratedTestDatabase()
-      close = () => {
-        database.$client.close()
-      }
-      database
-        .insert(user)
-        .values([
-          createUser({ id: "viewer", email: "viewer@example.com" }),
-          createUser({ id: "author", email: "author@example.com" }),
-        ])
-        .run()
-      database
-        .insert(profiles)
-        .values({ userId: "author", username: "Author", normalizedUsername: "author" })
-        .run()
-      database.insert(tags).values({ id: "art", displayName: "Art", normalizedName: "art" }).run()
-      yield* Effect.gen(function* () {
+  effectTest(
+    "sets and clears user and tag follows idempotently",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* TestSqlite
+        database
+          .insert(user)
+          .values([
+            createUser({ id: "viewer", email: "viewer@example.com" }),
+            createUser({ id: "author", email: "author@example.com" }),
+          ])
+          .run()
+        database
+          .insert(profiles)
+          .values({ userId: "author", username: "Author", normalizedUsername: "author" })
+          .run()
+        database.insert(tags).values({ id: "art", displayName: "Art", normalizedName: "art" }).run()
         const repository = followRepository
 
         const userFollow = yield* repository.findUserFollow("viewer", "author")
@@ -73,35 +64,34 @@ describe("follow repository", () => {
         expect(unfollowedUser?.following).toBe(false)
         const unfollowedTag = yield* repository.findTagFollow("viewer", "art")
         expect(unfollowedTag?.following).toBe(false)
-      }).pipe(Effect.provide(testDatabaseLayer(database)))
-    }),
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
-  effectTest("hides banned accounts from follow lookups until the ban expires", () =>
-    Effect.gen(function* () {
-      const database = createMigratedTestDatabase()
-      close = () => {
-        database.$client.close()
-      }
-      database
-        .insert(user)
-        .values([
-          createUser({ id: "viewer", email: "viewer@example.com" }),
-          createUser({ id: "banned", email: "banned@example.com", banned: true }),
-        ])
-        .run()
-      database
-        .insert(profiles)
-        .values({ userId: "banned", username: "Banned", normalizedUsername: "banned" })
-        .run()
-      yield* Effect.gen(function* () {
+  effectTest(
+    "hides banned accounts from follow lookups until the ban expires",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* TestSqlite
+        database
+          .insert(user)
+          .values([
+            createUser({ id: "viewer", email: "viewer@example.com" }),
+            createUser({ id: "banned", email: "banned@example.com", banned: true }),
+          ])
+          .run()
+        database
+          .insert(profiles)
+          .values({ userId: "banned", username: "Banned", normalizedUsername: "banned" })
+          .run()
         const repository = followRepository
 
         const bannedFollow = yield* repository.findUserFollow("viewer", "banned")
         expect(bannedFollow).toBeNull()
 
+        const now = yield* DateTime.now
         database
           .update(user)
-          .set({ banExpires: new Date(Date.now() - 60_000) })
+          .set({ banExpires: now.pipe(DateTime.subtract({ minutes: 1 }), DateTime.toDateUtc) })
           .where(eq(user.id, "banned"))
           .run()
 
@@ -110,7 +100,7 @@ describe("follow repository", () => {
           targetId: "banned",
           following: false,
         })
-      }).pipe(Effect.provide(testDatabaseLayer(database)))
-    }),
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 })

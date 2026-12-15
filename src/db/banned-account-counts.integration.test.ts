@@ -1,9 +1,10 @@
-import { afterEach, describe, expect } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { currentDate, utcDate } from "@/tests/test-time"
 
 import { createPost, createUser } from "./factories"
 import { listOwnedUnlistedPostReads } from "./owned-post-read-model"
@@ -14,14 +15,7 @@ import {
   listPublicPostReads,
 } from "./public-read-model"
 import { comments, posts, profiles, reactions, user, userFollows } from "./schema"
-import { createMigratedTestDatabase, testDatabaseLayer } from "./test-database"
-
-let close: (() => void) | undefined
-
-afterEach(() => {
-  close?.()
-  close = undefined
-})
+import { migratedTestDatabaseLayer, TestSqlite } from "./test-database"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -29,11 +23,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
  * The author has a public and an unlisted post. A fan and the account that the tests ban each
  * heart both posts, comment on the public post, and follow the author.
  */
-function seedDatabase() {
-  const database = createMigratedTestDatabase()
-  close = () => {
-    database.$client.close()
-  }
+const seedDatabase = Effect.gen(function* () {
+  const database = yield* TestSqlite
   database
     .insert(user)
     .values([
@@ -57,14 +48,14 @@ function seedDatabase() {
         id: "public-post",
         authorId: "author",
         status: "published",
-        publishedAt: new Date("2026-01-02T00:00:00.000Z"),
+        publishedAt: utcDate("2026-01-02T00:00:00.000Z"),
       }),
       createPost({
         id: "unlisted-post",
         authorId: "author",
         status: "published",
         visibility: "unlisted",
-        publishedAt: new Date("2026-01-03T00:00:00.000Z"),
+        publishedAt: utcDate("2026-01-03T00:00:00.000Z"),
       }),
     ])
     .run()
@@ -96,45 +87,41 @@ function seedDatabase() {
     ])
     .run()
   return database
-}
+})
 
-type TestDatabase = ReturnType<typeof seedDatabase>
+type TestDatabase = Effect.Success<typeof seedDatabase>
 
 function ban(database: TestDatabase, banExpires: Date | null) {
   database.update(user).set({ banned: true, banExpires }).where(eq(user.id, "banned")).run()
 }
 
-function counts(database: TestDatabase) {
-  return Effect.gen(function* () {
-    const [feed, detail, unlisted, publicHearts, profile] = yield* Effect.all(
-      [
-        listPublicPostReads({ cursor: null, limit: 12 }).pipe(
-          Effect.provide(testDatabaseLayer(database)),
-        ),
-        getPublishedPostRead("public-post").pipe(Effect.provide(testDatabaseLayer(database))),
+const counts = Effect.gen(function* () {
+  const [feed, detail, unlisted, publicHearts, profile] = yield* Effect.all(
+    [
+      listPublicPostReads({ cursor: null, limit: 12 }),
+      getPublishedPostRead("public-post"),
 
-        listOwnedUnlistedPostReads({
-          ownerId: "author",
-          username: "author",
-          cursor: null,
-          limit: 12,
-        }).pipe(Effect.provide(testDatabaseLayer(database))),
-        countPostHearts("public-post").pipe(Effect.provide(testDatabaseLayer(database))),
-        getPublicProfileRead("author").pipe(Effect.provide(testDatabaseLayer(database))),
-      ],
-      { concurrency: "unbounded" },
-    )
-    const feedPost = feed.posts.find((post) => post.id === "public-post")
-    return {
-      feedHearts: feedPost?.heartCount,
-      feedComments: feedPost?.commentCount,
-      detailHearts: detail?.heartCount,
-      unlistedHearts: unlisted.posts[0]?.heartCount,
-      publicHearts,
-      followers: profile?.followerCount,
-    }
-  })
-}
+      listOwnedUnlistedPostReads({
+        ownerId: "author",
+        username: "author",
+        cursor: null,
+        limit: 12,
+      }),
+      countPostHearts("public-post"),
+      getPublicProfileRead("author"),
+    ],
+    { concurrency: "unbounded" },
+  )
+  const feedPost = feed.posts.find((post) => post.id === "public-post")
+  return {
+    feedHearts: feedPost?.heartCount,
+    feedComments: feedPost?.commentCount,
+    detailHearts: detail?.heartCount,
+    unlistedHearts: unlisted.posts[0]?.heartCount,
+    publicHearts,
+    followers: profile?.followerCount,
+  }
+})
 
 const allCounted = {
   feedHearts: 2,
@@ -155,34 +142,45 @@ const bannedLeftOut = {
 }
 
 describe("counts with banned accounts", () => {
-  effectTest("counts every heart, comment, and follower when nobody is banned", () =>
-    Effect.gen(function* () {
-      const currentCounts = yield* counts(seedDatabase())
-      expect(currentCounts).toEqual(allCounted)
-    }),
+  effectTest(
+    "counts every heart, comment, and follower when nobody is banned",
+    () =>
+      Effect.gen(function* () {
+        yield* seedDatabase
+        const currentCounts = yield* counts
+        expect(currentCounts).toEqual(allCounted)
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 
-  effectTest("leaves out hearts, comments, and follows of a permanently banned account", () =>
-    Effect.gen(function* () {
-      const database = seedDatabase()
-      ban(database, null)
+  effectTest(
+    "leaves out hearts, comments, and follows of a permanently banned account",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* seedDatabase
+        ban(database, null)
 
-      const currentCounts = yield* counts(database)
-      expect(currentCounts).toEqual(bannedLeftOut)
-    }),
+        const currentCounts = yield* counts
+        expect(currentCounts).toEqual(bannedLeftOut)
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 
-  effectTest("leaves them out during a timed ban and counts them again after it expires", () =>
-    Effect.gen(function* () {
-      const database = seedDatabase()
+  effectTest(
+    "leaves them out during a timed ban and counts them again after it expires",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* seedDatabase
+        const now = (yield* currentDate).getTime()
 
-      ban(database, new Date(Date.now() + DAY_MS))
-      const duringBan = yield* counts(database)
-      expect(duringBan).toEqual(bannedLeftOut)
+        ban(database, utcDate(now + DAY_MS))
+        const duringBan = yield* counts
+        expect(duringBan).toEqual(bannedLeftOut)
 
-      ban(database, new Date(Date.now() - DAY_MS))
-      const afterBan = yield* counts(database)
-      expect(afterBan).toEqual(allCounted)
-    }),
+        ban(database, utcDate(now - DAY_MS))
+        const afterBan = yield* counts
+        expect(afterBan).toEqual(allCounted)
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 })

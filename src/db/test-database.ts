@@ -1,7 +1,7 @@
 import type { Database as SqliteClient } from "bun:sqlite"
 
 import { migrate } from "drizzle-orm/bun-sqlite/migrator"
-import { Effect } from "effect"
+import { Context, Effect, Layer } from "effect"
 
 import { createSqliteDatabase } from "./database"
 import { Database } from "./database-service"
@@ -40,3 +40,27 @@ export const scopedTestDatabase = <A extends { readonly database: TestDatabase }
   )
 
 type TestDatabase = ReturnType<typeof createMigratedTestDatabase>
+
+/** The test's own Drizzle client over bun:sqlite, for seeding and reading rows directly. */
+export class TestSqlite extends Context.Service<TestSqlite, TestDatabase>()(
+  "pistonpost/db/test-database/TestSqlite",
+) {}
+
+const testSqliteLayer = Layer.effect(
+  TestSqlite,
+  Effect.acquireRelease(Effect.sync(createMigratedTestDatabase), (database) =>
+    Effect.sync(() => {
+      database.$client.close()
+    }),
+  ),
+)
+
+/**
+ * A migrated database for one test: `TestSqlite` for fixtures and the `Database` service over the
+ * same connection. Pass it as the `layer` option of `effectTest`. It closes when the test ends.
+ */
+export const migratedTestDatabaseLayer = TestSqlite.pipe(
+  Effect.map(testDatabaseLayer),
+  Layer.unwrap,
+  Layer.provideMerge(testSqliteLayer),
+)

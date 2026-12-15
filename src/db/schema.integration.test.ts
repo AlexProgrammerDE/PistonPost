@@ -37,16 +37,14 @@ function database() {
 describe("domain schema", () => {
   it("enables foreign keys and creates the hot-path indexes", () => {
     const db = database()
-    const foreignKeys = db.$client.query("PRAGMA foreign_keys").get() as {
-      foreign_keys: number
-    }
-    const postIndexes = db.$client.query("PRAGMA index_list('posts')").all() as {
-      name: string
-    }[]
+    const foreignKeys = db.$client.query("PRAGMA foreign_keys").get()
+    const postIndexes = db.$client.query("PRAGMA index_list('posts')").all()
 
-    expect(foreignKeys.foreign_keys).toBe(1)
-    expect(postIndexes.map((index) => index.name)).toContain("posts_discovery_idx")
-    expect(postIndexes.map((index) => index.name)).toContain("posts_author_status_created_idx")
+    expect(foreignKeys).toEqual({ foreign_keys: 1 })
+    expect(postIndexes).toContainEqual(expect.objectContaining({ name: "posts_discovery_idx" }))
+    expect(postIndexes).toContainEqual(
+      expect.objectContaining({ name: "posts_author_status_created_idx" }),
+    )
   })
 
   it("removes retired migration bookkeeping tables", () => {
@@ -207,17 +205,18 @@ describe("domain schema", () => {
         message: "Here is what changed.",
       })
       .run()
+    const idOnlyPayload = {
+      version: 2,
+      type: "email.product",
+      idempotencyKey: "email.product:campaign:test-user",
+      recipientUserId: "test-user",
+      campaignId: "campaign",
+    } as const
     db.insert(outbox)
       .values({
         id: "email.product:campaign:test-user",
         kind: "email.product",
-        payload: {
-          version: 2,
-          type: "email.product",
-          idempotencyKey: "email.product:campaign:test-user",
-          recipientUserId: "test-user",
-          campaignId: "campaign",
-        },
+        payload: idOnlyPayload,
       })
       .run()
     db.insert(emailCampaignDeliveries)
@@ -229,7 +228,8 @@ describe("domain schema", () => {
       .run()
 
     const payload = db.select({ payload: outbox.payload }).from(outbox).get()?.payload
-    expect(JSON.stringify(payload)).not.toContain("@example.com")
+    // The stored job carries IDs only, never the recipient's email address.
+    expect(payload).toEqual(idOnlyPayload)
     expect(db.select().from(emailCampaignDeliveries).all()).toHaveLength(1)
     db.delete(outbox)
       .where(sql`true`)
