@@ -1,37 +1,57 @@
 import { expect, test } from "@playwright/test"
+import { Effect } from "effect"
 
-test("serves complete public metadata and discovery documents", async ({ page, request }) => {
-  await page.goto("/")
+import { runNodeTestPromise } from "../../src/tests/run-test-effect"
 
-  await expect(page).toHaveTitle("PistonPost")
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
-    "href",
-    "https://post.pistonmaster.net/",
-  )
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
-    "content",
-    "https://post.pistonmaster.net/og-default.png",
-  )
-  await expect(page.locator('meta[name="twitter:creator"]')).toHaveCount(0)
-  await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
-    "content",
-    "summary_large_image",
-  )
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
-    "content",
-    "index, follow, max-image-preview:large, max-video-preview:-1, max-snippet:-1",
-  )
-  const structuredData = await page.locator('script[type="application/ld+json"]').textContent()
-  expect(structuredData).toContain('"@type":"WebSite"')
+test("serves complete public metadata and discovery documents", ({ page, request }) =>
+  runNodeTestPromise(
+    Effect.gen(function* () {
+      yield* Effect.promise(() => page.goto("/"))
 
-  const image = await request.get("/og-default.png")
-  expect(image.ok()).toBe(true)
-  expect(image.headers()["content-type"]).toBe("image/png")
+      yield* Effect.promise(() => expect(page).toHaveTitle("PistonPost"))
+      yield* Effect.promise(() =>
+        expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+          "href",
+          "https://post.pistonmaster.net/",
+        ),
+      )
+      yield* Effect.promise(() =>
+        expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+          "content",
+          "https://post.pistonmaster.net/og-default.png",
+        ),
+      )
+      yield* Effect.promise(() =>
+        expect(page.locator('meta[name="twitter:creator"]')).toHaveCount(0),
+      )
+      yield* Effect.promise(() =>
+        expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+          "content",
+          "summary_large_image",
+        ),
+      )
+      yield* Effect.promise(() =>
+        expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+          "content",
+          "index, follow, max-image-preview:large, max-video-preview:-1, max-snippet:-1",
+        ),
+      )
+      const structuredData = yield* Effect.promise(() =>
+        page.locator('script[type="application/ld+json"]').textContent(),
+      )
+      expect(structuredData).toContain('"@type":"WebSite"')
 
-  const robots = await request.get("/robots.txt")
-  expect(await robots.text()).toBe("User-agent: *\nDisallow: /\n")
+      const image = yield* Effect.promise(() => request.get("/og-default.png"))
+      expect(image.ok()).toBe(true)
+      expect(image.headers()["content-type"]).toBe("image/png")
 
-  const sitemap = await request.get("/sitemap.xml")
-  expect(sitemap.headers()["content-type"]).toContain("application/xml")
-  expect(await sitemap.text()).toContain("<loc>http://localhost:3000/sitemaps/static/1</loc>")
-})
+      const robots = yield* Effect.promise(() => request.get("/robots.txt"))
+      const robotsText = yield* Effect.promise(() => robots.text())
+      expect(robotsText).toBe("User-agent: *\nDisallow: /\n")
+
+      const sitemap = yield* Effect.promise(() => request.get("/sitemap.xml"))
+      expect(sitemap.headers()["content-type"]).toContain("application/xml")
+      const sitemapText = yield* Effect.promise(() => sitemap.text())
+      expect(sitemapText).toContain("<loc>http://localhost:3000/sitemaps/static/1</loc>")
+    }),
+  ))

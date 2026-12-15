@@ -1,7 +1,8 @@
 // Bun and Playwright only wait for Promises. Test bodies, hooks and Promise-returning fakes hand
 // their Effects to the test runner through this module, so the rest of the test code stays in
 // Effect.
-import { Cause, Effect, Exit } from "effect"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { Cause, Effect, Exit, Layer, type Scope } from "effect"
 
 // Throw the original error when there is one, so the test runner prints its message and stack.
 function toError(cause: Cause.Cause<unknown>): Error {
@@ -30,4 +31,18 @@ export async function exitValue<A>(exit: Promise<Exit.Exit<A, unknown>>): Promis
  */
 export function runTestPromise<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
   return effect.pipe(runTestExit, exitValue)
+}
+
+/**
+ * Runs a Playwright test body. The body runs in a scope that closes when it ends and gets the
+ * Node platform services, such as `FileSystem` and `Path`.
+ */
+export function runNodeTestPromise<A, E>(
+  effect: Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>,
+): Promise<A> {
+  return Layer.build(NodeServices.layer).pipe(
+    Effect.flatMap((services) => Effect.provideContext(effect, services)),
+    Effect.scoped,
+    runTestPromise,
+  )
 }

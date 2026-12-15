@@ -1,10 +1,10 @@
 import { expect } from "bun:test"
 
-import { Effect, Exit } from "effect"
+import { Effect, Exit, FileSystem } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 import { rejection } from "@/tests/rejection"
-import { runTestExit, runTestPromise } from "@/tests/run-test-effect"
+import { runNodeTestPromise, runTestExit, runTestPromise } from "@/tests/run-test-effect"
 
 effectTest("resolves with the value of the Effect", () =>
   Effect.gen(function* () {
@@ -35,5 +35,22 @@ effectTest("resolves with the Exit of a failed Effect", () =>
   Effect.gen(function* () {
     const exit = yield* Effect.promise(() => runTestExit(Effect.fail("offline")))
     expect(exit).toStrictEqual(Exit.fail("offline"))
+  }),
+)
+
+effectTest("gives a Node test body the platform services and closes its scope", () =>
+  Effect.gen(function* () {
+    const events: string[] = []
+    const exists = yield* Effect.promise(() =>
+      runNodeTestPromise(
+        Effect.gen(function* () {
+          yield* Effect.addFinalizer(() => Effect.sync(() => events.push("released")))
+          const fs = yield* FileSystem.FileSystem
+          return yield* fs.exists(import.meta.filename)
+        }),
+      ),
+    )
+    expect(exists).toBe(true)
+    expect(events).toStrictEqual(["released"])
   }),
 )

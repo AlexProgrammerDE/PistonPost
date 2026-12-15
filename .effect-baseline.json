@@ -1,11 +1,1 @@
-{
-  "tests/e2e/auth.spec.ts#async-function": 5,
-  "tests/e2e/authoring.spec.ts#async-function": 28,
-  "tests/e2e/authoring.spec.ts#global-date": 3,
-  "tests/e2e/authoring.spec.ts#node-builtin-import": 2,
-  "tests/e2e/composer.spec.ts#async-function": 2,
-  "tests/e2e/public-reading.spec.ts#async-function": 3,
-  "tests/e2e/pwa.spec.ts#async-function": 5,
-  "tests/e2e/seo.spec.ts#async-function": 1,
-  "tests/e2e/view-transitions.spec.ts#async-function": 3
-}
+{}

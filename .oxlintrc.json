@@ -812,20 +812,10 @@
       "rules": { "effecttsgo/process-env": "off" }
     },
     {
-      // The Effect runtime rules from .oxlint-effect.json, with its coverage of application code. The
-      // standard pass then checks that each line exception for them still applies. The Effect pass
-      // checks tests against .effect-baseline.json while that backlog is cleared. Remove the test
-      // patterns here once the baseline is empty, because this pass has no baseline of its own.
-      "files": ["src/**/*.{ts,tsx}"],
-      "excludeFiles": [
-        "**/*.d.ts",
-        "**/*.gen.ts",
-        "**/*.test.*",
-        "**/*.spec.*",
-        "**/__tests__/**",
-        "**/fixtures/**",
-        "**/*.config.*"
-      ],
+      // The Effect runtime rules from .oxlint-effect.json, with its coverage of application and test
+      // code. The standard pass then checks that each line exception for them still applies.
+      "files": ["src/**/*.{ts,tsx}", "tests/**/*.ts"],
+      "excludeFiles": ["**/*.d.ts", "**/*.gen.ts", "**/*.config.*"],
       "rules": {
         "effecttsgo/async-function": "error",
         "eslint/no-restricted-properties": [
