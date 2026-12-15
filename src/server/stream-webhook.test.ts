@@ -3,7 +3,9 @@ import { describe, expect, it } from "bun:test"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 
+import { jsonText } from "@/lib/json-text"
 import { effectTest } from "@/tests/effect-test"
+import { utcDate } from "@/tests/test-time"
 
 import { decodeStreamWebhookPayload, verifyStreamWebhook } from "./stream-webhook"
 
@@ -22,6 +24,9 @@ async function signature(body: string, time: number, secret: string) {
   return `time=${time.toString()},sig1=${hex}`
 }
 
+// A fixed delivery time. The test clock is set to it before each verification.
+const deliveredAt = utcDate("2026-07-16T12:00:00.000Z").getTime()
+
 const verifyAt = Effect.fn("verifyAt")(function* (
   now: number,
   body: string,
@@ -36,12 +41,11 @@ describe("Stream webhook verification", () => {
     "accepts an intact, recent body",
     () =>
       Effect.gen(function* () {
-        const now = Date.now()
-        const time = Math.floor(now / 1000)
+        const time = Math.floor(deliveredAt / 1000)
         const body = '{"uid":"video-one","readyToStream":true}'
         const header = yield* Effect.promise(() => signature(body, time, "webhook-secret"))
 
-        const verified = yield* verifyAt(now, body, header)
+        const verified = yield* verifyAt(deliveredAt, body, header)
         expect(verified).toBeTrue()
       }),
     { testServices: true },
@@ -51,21 +55,20 @@ describe("Stream webhook verification", () => {
     "rejects changed bodies and stale timestamps",
     () =>
       Effect.gen(function* () {
-        const now = Date.now()
-        const staleTime = Math.floor((now - 10 * 60 * 1000) / 1000)
+        const staleTime = Math.floor((deliveredAt - 10 * 60 * 1000) / 1000)
         const body = '{"uid":"video-one"}'
         const currentHeader = yield* Effect.promise(() =>
-          signature(body, Math.floor(now / 1000), "webhook-secret"),
+          signature(body, Math.floor(deliveredAt / 1000), "webhook-secret"),
         )
         const staleHeader = yield* Effect.promise(() =>
           signature(body, staleTime, "webhook-secret"),
         )
 
-        const changed = yield* verifyAt(now, `${body}\n`, currentHeader)
+        const changed = yield* verifyAt(deliveredAt, `${body}\n`, currentHeader)
         expect(changed).toBeFalse()
-        const stale = yield* verifyAt(now, body, staleHeader)
+        const stale = yield* verifyAt(deliveredAt, body, staleHeader)
         expect(stale).toBeFalse()
-        const unsigned = yield* verifyAt(now, body, null)
+        const unsigned = yield* verifyAt(deliveredAt, body, null)
         expect(unsigned).toBeFalse()
       }),
     { testServices: true },
@@ -74,7 +77,7 @@ describe("Stream webhook verification", () => {
 
 describe("Stream webhook payload", () => {
   it("records duration, size, and dimensions from a ready video", () => {
-    const body = JSON.stringify({
+    const body = jsonText({
       uid: "video-one",
       readyToStream: true,
       status: { state: "ready" },
@@ -97,7 +100,7 @@ describe("Stream webhook payload", () => {
 
   it("accepts an error notification whose duration and dimensions are still unknown", () => {
     // Stream sends -1 for a duration or input dimension that it could not read.
-    const body = JSON.stringify({
+    const body = jsonText({
       uid: "video-one",
       readyToStream: false,
       status: { state: "error", errorReasonText: "The file is not a video." },
@@ -120,6 +123,6 @@ describe("Stream webhook payload", () => {
 
   it("rejects malformed bodies", () => {
     expect(decodeStreamWebhookPayload("{")).toBeNull()
-    expect(decodeStreamWebhookPayload(JSON.stringify({ uid: "", readyToStream: true }))).toBeNull()
+    expect(decodeStreamWebhookPayload(jsonText({ uid: "", readyToStream: true }))).toBeNull()
   })
 })

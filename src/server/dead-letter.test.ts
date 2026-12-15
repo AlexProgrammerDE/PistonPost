@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { jsonText } from "@/lib/json-text"
+
 import { deadLetterMetadata } from "./dead-letter"
 
 describe("dead-letter metadata", () => {
@@ -20,6 +22,6 @@ describe("dead-letter metadata", () => {
       originalType: "email.comment",
       attempts: 6,
     })
-    expect(JSON.stringify(metadata)).not.toContain("private@example.com")
+    expect(jsonText(metadata)).not.toContain("private@example.com")
   })
 })

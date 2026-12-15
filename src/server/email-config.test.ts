@@ -1,10 +1,12 @@
 import { describe, expect } from "bun:test"
 
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
 import { readUnsubscribeKeyring } from "./email-config"
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 function readFailure(value: string) {
   return readUnsubscribeKeyring(value).pipe(Effect.flip)
@@ -16,8 +18,8 @@ describe("email configuration", () => {
       const current = "current-email-signing-key-with-at-least-32-characters"
       const previous = "previous-email-signing-key-with-at-least-32-characters"
 
-      const keyring = yield* readUnsubscribeKeyring(
-        JSON.stringify({ current, previous: [previous, current] }),
+      const keyring = yield* encodeJson({ current, previous: [previous, current] }).pipe(
+        Effect.flatMap(readUnsubscribeKeyring),
       )
 
       expect(keyring).toEqual({ current, verificationKeys: [current, previous] })

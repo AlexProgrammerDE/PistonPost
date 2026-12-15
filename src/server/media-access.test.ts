@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test"
 
+import { utcDate } from "@/tests/test-time"
+
 import { canViewMedia, mediaAudience } from "./media-access"
 
-const now = new Date("2026-11-16T12:00:00Z")
+const now = utcDate("2026-11-16T12:00:00Z")
 const owner = { id: "owner", role: "user", banned: false }
 const admin = { id: "admin", role: "admin", banned: false }
 const stranger = { id: "stranger", role: "user", banned: false }
@@ -34,8 +36,8 @@ describe("media access", () => {
 
   test("treats an admin with an active ban as a stranger and an expired ban as active", () => {
     const audience = mediaAudience({ published: true, authorBanned: true })
-    const bannedAdmin = { ...admin, banned: true, banExpires: new Date("2026-11-17T00:00:00Z") }
-    const expiredAdmin = { ...admin, banned: true, banExpires: new Date("2026-11-15T00:00:00Z") }
+    const bannedAdmin = { ...admin, banned: true, banExpires: utcDate("2026-11-17T00:00:00Z") }
+    const expiredAdmin = { ...admin, banned: true, banExpires: utcDate("2026-11-15T00:00:00Z") }
     expect(canViewMedia(audience, "owner", bannedAdmin, now)).toBeFalse()
     expect(canViewMedia(audience, "owner", expiredAdmin, now)).toBeTrue()
   })

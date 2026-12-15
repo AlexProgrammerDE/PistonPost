@@ -2,7 +2,7 @@ import { Database as SqliteClient } from "bun:sqlite"
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { sql } from "drizzle-orm"
-import { Context, Deferred, Effect, Layer } from "effect"
+import { Context, Deferred, Effect, Layer, Schema } from "effect"
 
 import { createD1Database } from "@/db/d1-database"
 import { databaseClient, DatabaseError, query } from "@/db/database-service"
@@ -24,6 +24,14 @@ function requestContext() {
   const client = new SqliteClient(":memory:")
   clients.push(client)
   return { env: { DB: d1Binding(client) } }
+}
+
+const isServerFunctionFailure = Schema.is(ServerFunctionFailure)
+
+function expectServerFunctionFailure(value: unknown) {
+  expect(value).toBeInstanceOf(ServerFunctionFailure)
+  if (!isServerFunctionFailure(value)) throw new TypeError("Expected a ServerFunctionFailure.")
+  return value
 }
 
 class Greeting extends Context.Service<Greeting, string>()(
@@ -120,8 +128,7 @@ describe("request database", () => {
       requestContext(),
       new AbortController().signal,
     ).catch((error: unknown) => error)
-    expect(failure).toBeInstanceOf(ServerFunctionFailure)
-    expect((failure as ServerFunctionFailure).error).toStrictEqual({
+    expect(expectServerFunctionFailure(failure).error).toStrictEqual({
       code: "NOT_FOUND",
       message: "The post was not found.",
     })
@@ -135,8 +142,7 @@ describe("request database", () => {
       requestContext(),
       new AbortController().signal,
     ).catch((error: unknown) => error)
-    expect(failure).toBeInstanceOf(ServerFunctionFailure)
-    const publicFailure = failure as ServerFunctionFailure
+    const publicFailure = expectServerFunctionFailure(failure)
     expect(publicFailure.error.code).toBe("INTERNAL_ERROR")
     expect(publicFailure.cause).toBeInstanceOf(DatabaseError)
   })

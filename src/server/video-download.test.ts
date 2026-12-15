@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test"
 
 import { Effect, Result } from "effect"
+import { FetchHttpClient } from "effect/http"
 
 import { effectTest } from "@/tests/effect-test"
-import { fetchLayer } from "@/tests/fetch-layer"
+import { type TestFetch, withFetch } from "@/tests/fetch-layer"
 
 import {
   readyVideoDownloadUrl,
@@ -96,6 +97,9 @@ describe("Stream video downloads", () => {
 
 type FetchCall = { url: string; init: RequestInit | undefined }
 
+/** Sends the program's HTTP requests to a test fetch function. It needs `FetchHttpClient.layer`. */
+const httpClient = { layer: FetchHttpClient.layer }
+
 function stubFetch(response: () => Response) {
   const calls: FetchCall[] = []
   const fetch = (input: URL | RequestInfo, init?: RequestInit) => {
@@ -114,7 +118,7 @@ function sign({
   accountId = "account/one",
 }: {
   requireSignedURLs: boolean
-  fetch: (input: URL | RequestInfo, init?: RequestInit) => Promise<Response>
+  fetch: TestFetch
   accountId?: string | null
 }) {
   return signVideoDownloadUrl({
@@ -122,79 +126,102 @@ function sign({
     streamUid: "video-one",
     details: () => Promise.resolve({ requireSignedURLs }),
     credentials: Effect.succeed({ accountId, apiToken: "api-token" }),
-  }).pipe(Effect.result, Effect.provide(fetchLayer(fetch)))
+  }).pipe(Effect.result, withFetch(fetch))
 }
 
 describe("signed video downloads", () => {
-  effectTest("keeps the stored URL when the video does not require signed URLs", () =>
-    Effect.gen(function* () {
-      const stub = stubFetch(() => Response.json({}))
-      const result = yield* sign({ requireSignedURLs: false, fetch: stub.fetch })
+  effectTest(
+    "keeps the stored URL when the video does not require signed URLs",
+    () =>
+      Effect.gen(function* () {
+        const stub = stubFetch(() => Response.json({}))
+        const result = yield* sign({ requireSignedURLs: false, fetch: stub.fetch })
 
-      expect(Result.isSuccess(result) && result.success).toBe(downloadUrl)
-      expect(stub.calls).toHaveLength(0)
-    }),
+        expect(Result.isSuccess(result) && result.success).toBe(downloadUrl)
+        expect(stub.calls).toHaveLength(0)
+      }),
+    httpClient,
   )
 
-  effectTest("requests a downloadable token and puts it in place of the video ID", () =>
-    Effect.gen(function* () {
-      const stub = stubFetch(() =>
-        Response.json({ success: true, errors: [], messages: [], result: { token: "signed.jwt" } }),
-      )
-      const result = yield* sign({ requireSignedURLs: true, fetch: stub.fetch })
+  effectTest(
+    "requests a downloadable token and puts it in place of the video ID",
+    () =>
+      Effect.gen(function* () {
+        const stub = stubFetch(() =>
+          Response.json({
+            success: true,
+            errors: [],
+            messages: [],
+            result: { token: "signed.jwt" },
+          }),
+        )
+        const result = yield* sign({ requireSignedURLs: true, fetch: stub.fetch })
 
-      expect(Result.isSuccess(result) && result.success).toBe(
-        "https://customer-example.cloudflarestream.com/signed.jwt/downloads/default.mp4",
-      )
-      expect(stub.calls).toHaveLength(1)
-      const [call] = stub.calls
-      expect(call?.url).toBe(
-        "https://api.cloudflare.com/client/v4/accounts/account%2Fone/stream/video-one/token",
-      )
-      expect(call?.init?.method).toBe("POST")
-      expect(new Headers(call?.init?.headers).get("Authorization")).toBe("Bearer api-token")
-      expect(call?.init?.body).toBe('{"downloadable":true}')
-    }),
+        expect(Result.isSuccess(result) && result.success).toBe(
+          "https://customer-example.cloudflarestream.com/signed.jwt/downloads/default.mp4",
+        )
+        expect(stub.calls).toHaveLength(1)
+        const [call] = stub.calls
+        expect(call?.url).toBe(
+          "https://api.cloudflare.com/client/v4/accounts/account%2Fone/stream/video-one/token",
+        )
+        expect(call?.init?.method).toBe("POST")
+        expect(new Headers(call?.init?.headers).get("Authorization")).toBe("Bearer api-token")
+        expect(call?.init?.body).toBe('{"downloadable":true}')
+      }),
+    httpClient,
   )
 
-  effectTest("fails with the status when Stream rejects the token request", () =>
-    Effect.gen(function* () {
-      const stub = stubFetch(() => Response.json({ success: false }, { status: 403 }))
-      const result = yield* sign({ requireSignedURLs: true, fetch: stub.fetch })
+  effectTest(
+    "fails with the status when Stream rejects the token request",
+    () =>
+      Effect.gen(function* () {
+        const stub = stubFetch(() => Response.json({ success: false }, { status: 403 }))
+        const result = yield* sign({ requireSignedURLs: true, fetch: stub.fetch })
 
-      expect(Result.isFailure(result) && result.failure.operation).toBe("token")
-      expect(Result.isFailure(result) && result.failure.status).toBe(403)
-    }),
+        expect(Result.isFailure(result) && result.failure.operation).toBe("token")
+        expect(Result.isFailure(result) && result.failure.status).toBe(403)
+      }),
+    httpClient,
   )
 
-  effectTest("fails when Stream returns a body without a token", () =>
-    Effect.gen(function* () {
-      const stub = stubFetch(() => Response.json({ success: true, result: {} }))
-      const result = yield* sign({ requireSignedURLs: true, fetch: stub.fetch })
+  effectTest(
+    "fails when Stream returns a body without a token",
+    () =>
+      Effect.gen(function* () {
+        const stub = stubFetch(() => Response.json({ success: true, result: {} }))
+        const result = yield* sign({ requireSignedURLs: true, fetch: stub.fetch })
 
-      expect(Result.isFailure(result) && result.failure.operation).toBe("validate")
-    }),
+        expect(Result.isFailure(result) && result.failure.operation).toBe("validate")
+      }),
+    httpClient,
   )
 
-  effectTest("fails when the network request fails", () =>
-    Effect.gen(function* () {
-      const result = yield* sign({
-        requireSignedURLs: true,
-        fetch: () => Promise.reject(new TypeError("network down")),
-      })
+  effectTest(
+    "fails when the network request fails",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* sign({
+          requireSignedURLs: true,
+          fetch: () => Promise.reject(new TypeError("network down")),
+        })
 
-      expect(Result.isFailure(result) && result.failure.operation).toBe("token")
-      expect(Result.isFailure(result) && result.failure.status).toBeNull()
-    }),
+        expect(Result.isFailure(result) && result.failure.operation).toBe("token")
+        expect(Result.isFailure(result) && result.failure.status).toBeNull()
+      }),
+    httpClient,
   )
 
-  effectTest("fails without calling Stream when the API credentials are missing", () =>
-    Effect.gen(function* () {
-      const stub = stubFetch(() => Response.json({}))
-      const result = yield* sign({ requireSignedURLs: true, fetch: stub.fetch, accountId: null })
+  effectTest(
+    "fails without calling Stream when the API credentials are missing",
+    () =>
+      Effect.gen(function* () {
+        const stub = stubFetch(() => Response.json({}))
+        const result = yield* sign({ requireSignedURLs: true, fetch: stub.fetch, accountId: null })
 
-      expect(Result.isFailure(result) && result.failure.operation).toBe("configure")
-      expect(stub.calls).toHaveLength(0)
-    }),
+        expect(Result.isFailure(result) && result.failure.operation).toBe("configure")
+        expect(stub.calls).toHaveLength(0)
+      }),
+    httpClient,
   )
 })

@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
+import { utcDate } from "@/tests/test-time"
+
 import { requestValidatorsMatch } from "./http-cache"
 
 const url = "https://post.pistonmaster.net/media/image/asset-id/feed?v=1"
 const entityTag = '"source-feed-v1-width-768-auto"'
-const lastModified = new Date("2026-08-28T10:30:45.900Z")
+const lastModified = utcDate("2026-08-28T10:30:45.900Z")
 
 describe("HTTP cache validators", () => {
   test("matches strong, weak, listed, and wildcard entity tags", () => {

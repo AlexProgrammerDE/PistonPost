@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { Effect, Schema, Result } from "effect"
 
 import { InvalidCursorError, NotFoundError, RepositoryError } from "@/domain/errors"
+import { jsonText } from "@/lib/json-text"
 import { effectTest } from "@/tests/effect-test"
 
 import { bindingOperation, OperationError } from "./operation"
@@ -14,6 +15,10 @@ import {
   runServerEffect,
   ServerFunctionFailure,
 } from "./server-function-failure"
+
+const isServerFunctionFailure = Schema.is(ServerFunctionFailure)
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 async function rejectedValue(promise: Promise<unknown>) {
   return promise.then(() => null).catch((error: unknown) => error)
@@ -98,9 +103,10 @@ test("preserves composed application failures and hides operational causes", asy
   expect(privateFailure).toMatchObject({
     error: { code: "INTERNAL_ERROR", message: "Something went wrong. Try again." },
   })
-  expect(JSON.stringify((privateFailure as ServerFunctionFailure).error)).not.toContain(
-    "private database detail",
-  )
+  if (!isServerFunctionFailure(privateFailure)) {
+    throw new TypeError("Expected a ServerFunctionFailure.")
+  }
+  expect(jsonText(privateFailure.error)).not.toContain("private database detail")
 })
 
 effectTest("the public middleware envelope strips causes before error serialization", () =>
@@ -117,7 +123,8 @@ effectTest("the public middleware envelope strips causes before error serializat
       requestId: expect.any(String),
     })
     expect(new Set(Reflect.ownKeys(publicError))).toEqual(new Set(["code", "message", "requestId"]))
-    expect(JSON.stringify(publicError)).not.toContain("private")
+    const publicJson = yield* encodeJson(publicError)
+    expect(publicJson).not.toContain("private")
     const expected = conflictFailure("The draft changed in another session.")
     Object.assign(expected.error, { cause, debug: "private SQL text" })
     const conflict = yield* publicServerFunctionError(expected)

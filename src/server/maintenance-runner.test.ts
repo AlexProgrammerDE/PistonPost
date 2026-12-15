@@ -7,10 +7,6 @@ import { effectTest } from "@/tests/effect-test"
 import { MaintenanceError, runMaintenanceTasks } from "./maintenance-runner"
 import { bindingOperation } from "./operation"
 
-function bindingNotStarted() {
-  throw new Error("Binding was not started")
-}
-
 describe("scheduled maintenance lifetime", () => {
   effectTest("collects failures and defects after independent cleanup finishes", () =>
     Effect.gen(function* () {
@@ -58,7 +54,9 @@ describe("scheduled maintenance lifetime", () => {
     () =>
       Effect.gen(function* () {
         const started = yield* Deferred.make<undefined>()
-        let finish: () => void = bindingNotStarted
+        const finish = yield* Deferred.make<undefined>()
+        const services = yield* Effect.context()
+        const runPromise = Effect.runPromiseWith(services)
         let readerStopped = false
         let settled = false
         const result = yield* runMaintenanceTasks([
@@ -74,13 +72,10 @@ describe("scheduled maintenance lifetime", () => {
           },
           {
             name: "write",
-            run: bindingOperation(
-              "write",
-              () =>
-                new Promise<void>((resolve) => {
-                  finish = resolve
-                  Deferred.doneUnsafe(started, Effect.undefined)
-                }),
+            run: bindingOperation("write", () =>
+              runPromise(
+                started.pipe(Deferred.succeed(undefined), Effect.andThen(Deferred.await(finish))),
+              ),
             ),
           },
         ]).pipe(
@@ -97,7 +92,7 @@ describe("scheduled maintenance lifetime", () => {
         yield* Effect.yieldNow
         expect(readerStopped).toBe(true)
         expect(settled).toBe(false)
-        finish()
+        yield* Deferred.succeed(finish, undefined)
         const exit = yield* Fiber.await(result)
         expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true)
       }),
