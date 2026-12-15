@@ -765,11 +765,22 @@
     {
       "files": ["**/*.test.ts", "**/*.test.tsx"],
       "rules": {
+        // Tests assert on the `_tag` of Effect failures and results.
         "eslint/no-underscore-dangle": "off",
-        "typescript/no-unsafe-type-assertion": "off",
-        "unicorn/prefer-response-static-json": "error",
-        // bun-types declares asymmetric matchers such as expect.any() and
-        // expect.objectContaining() as `any` (AsymmetricMatcher = any).
+        "unicorn/prefer-response-static-json": "error"
+      }
+    },
+    {
+      // bun-types declares asymmetric matchers such as expect.any() and expect.arrayContaining()
+      // as `any` (AsymmetricMatcher = any). These tests pass them as expected values.
+      "files": [
+        "src/server/maintenance.integration.test.ts",
+        "src/server/outbox-repository.integration.test.ts",
+        "src/server/product-batch.integration.test.ts",
+        "src/server/queue-job.test.ts",
+        "src/server/server-function-failure.test.ts"
+      ],
+      "rules": {
         "typescript/no-unsafe-assignment": "off",
         "typescript/no-unsafe-argument": "off"
       }
