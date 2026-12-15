@@ -808,8 +808,9 @@
       }
     },
     {
-      // Tool configs read process.env synchronously when Vite or Playwright loads them.
-      "files": ["*.config.ts"],
+      // cf, Vite and Playwright load these configs in their own Node runtime and read process.env
+      // synchronously while they load, before any Effect runtime exists.
+      "files": ["cloudflare.config.ts", "playwright.config.ts", "vite.config.ts"],
       "rules": { "effecttsgo/process-env": "off" }
     },
     {
