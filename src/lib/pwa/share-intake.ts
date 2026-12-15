@@ -1,7 +1,9 @@
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
 import { IMAGE_UPLOAD_MIME_TYPES, MAX_IMAGE_UPLOAD_BYTES } from "@/lib/uploads/image-upload-policy"
+import { parseUrl } from "@/lib/url"
 
 export const MAX_SHARED_FILES = 20
 export const MAX_SHARED_BYTES = 50 * 1024 * 1024
@@ -48,11 +50,7 @@ export const sharedContentSchema = Schema.Struct({
     .check(
       Schema.makeFilter((value) => {
         if (!value) return true
-        try {
-          return ["http:", "https:"].includes(new URL(value).protocol)
-        } catch {
-          return false
-        }
+        return Option.exists(parseUrl(value), (url) => ["http:", "https:"].includes(url.protocol))
       }),
     )
     .pipe(Schema.withDecodingDefaultType(Effect.sync(() => "" as const))),

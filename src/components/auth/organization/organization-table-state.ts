@@ -18,6 +18,7 @@ import {
   type SortingState,
   type Updater,
 } from "@tanstack/react-table"
+import { Result } from "effect"
 import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { ORGANIZATION_TABLE_PAGE_SIZE } from "./organization-table"
@@ -36,13 +37,15 @@ function readColumnVisibility(
   stateKey: string,
   allowedColumnIds?: readonly string[],
 ): ColumnVisibilityState {
-  try {
-    const value =
-      adapters.storage?.read(`${TABLE_STATE_STORAGE_PREFIX}:${stateKey}:columns`) ?? null
-    return parseTableColumnVisibility(value, allowedColumnIds)
-  } catch {
-    return {}
-  }
+  return Result.getOrElse(
+    Result.try(() =>
+      parseTableColumnVisibility(
+        adapters.storage?.read(`${TABLE_STATE_STORAGE_PREFIX}:${stateKey}:columns`) ?? null,
+        allowedColumnIds,
+      ),
+    ),
+    () => ({}),
+  )
 }
 
 function writeUrlState(
@@ -196,14 +199,13 @@ export function useOrganizationTableState(
 
   useEffect(() => {
     if (!urlReady || !visibilityReady) return
-    try {
+    // Browsers can disable storage while still allowing the table to work.
+    Result.try(() => {
       adapters.storage?.write(
         `${TABLE_STATE_STORAGE_PREFIX}:${stateKey}:columns`,
         serializeTableColumnVisibility(columnVisibility),
       )
-    } catch {
-      // Browsers can disable storage while still allowing the table to work.
-    }
+    })
   }, [adapters, columnVisibility, stateKey, urlReady, visibilityReady])
 
   useEffect(() => {

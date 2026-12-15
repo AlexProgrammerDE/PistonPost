@@ -27,6 +27,7 @@ import {
   socialImagePath,
   truncateDescription,
 } from "@/lib/seo"
+import { parseUrl } from "@/lib/url"
 import { safeUserGeneratedUrl } from "@/lib/user-generated-link"
 import { activeSharedViewTransitionKind } from "@/lib/view-transitions"
 
@@ -267,14 +268,10 @@ function ProfileFeedContent({ normalizedUsername }: { readonly normalizedUsernam
 
 function safeWebsite(value: string | null) {
   if (!value) return null
-  try {
-    const safeUrl = safeUserGeneratedUrl(value)
-    if (!safeUrl) return null
-    const url = new URL(safeUrl)
-    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null
-  } catch {
-    return null
-  }
+  const safeUrl = safeUserGeneratedUrl(value)
+  if (!safeUrl) return null
+  const url = Option.getOrUndefined(parseUrl(safeUrl))
+  return url?.protocol === "https:" || url?.protocol === "http:" ? url.toString() : null
 }
 
 /** Keeps the profile name on screen and offers the newest posts when an older page fails. */

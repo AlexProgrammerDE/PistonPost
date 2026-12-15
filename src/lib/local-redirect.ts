@@ -1,4 +1,6 @@
-import { Schema, SchemaGetter } from "effect"
+import { Option, Schema, SchemaGetter } from "effect"
+
+import { parseUrl } from "./url"
 
 const LOCAL_REDIRECT_BASE_URL = new URL("https://pistonpost.invalid")
 const MAX_LOCAL_REDIRECT_LENGTH = 2048
@@ -18,24 +20,21 @@ function normalizeLocalRedirect(value: unknown, allowAuthRedirect: boolean): str
     return undefined
   }
 
-  try {
-    const destination = new URL(candidate, LOCAL_REDIRECT_BASE_URL)
-    if (destination.origin !== LOCAL_REDIRECT_BASE_URL.origin) return undefined
-    if (destination.pathname === "/auth" || destination.pathname.startsWith("/auth/")) {
-      if (!allowAuthRedirect || destination.pathname !== AUTH_REDIRECT_PATH) return undefined
+  const destination = Option.getOrUndefined(parseUrl(candidate, LOCAL_REDIRECT_BASE_URL))
+  if (!destination) return undefined
+  if (destination.origin !== LOCAL_REDIRECT_BASE_URL.origin) return undefined
+  if (destination.pathname === "/auth" || destination.pathname.startsWith("/auth/")) {
+    if (!allowAuthRedirect || destination.pathname !== AUTH_REDIRECT_PATH) return undefined
 
-      const nestedRedirect = destination.searchParams.get("redirectTo")
-      if (normalizeLocalRedirect(nestedRedirect, false) === undefined) return undefined
-    }
-
-    // Dot segments can collapse "/.//host" into "//host", which a browser reads
-    // as a protocol-relative URL to another origin.
-    if (destination.pathname.startsWith("//")) return undefined
-
-    return `${destination.pathname}${destination.search}${destination.hash}`
-  } catch {
-    return undefined
+    const nestedRedirect = destination.searchParams.get("redirectTo")
+    if (normalizeLocalRedirect(nestedRedirect, false) === undefined) return undefined
   }
+
+  // Dot segments can collapse "/.//host" into "//host", which a browser reads
+  // as a protocol-relative URL to another origin.
+  if (destination.pathname.startsWith("//")) return undefined
+
+  return `${destination.pathname}${destination.search}${destination.hash}`
 }
 
 export function safeLocalRedirect(value: unknown) {

@@ -1,3 +1,4 @@
+import { Option } from "effect"
 import type { Definition, Image, ImageReference } from "mdast"
 import { normalizeUri } from "micromark-util-sanitize-uri"
 import remarkDirective from "remark-directive"
@@ -7,6 +8,7 @@ import { unified } from "unified"
 import { visit } from "unist-util-visit"
 
 import { remarkPostDirectives } from "./markdown-directives"
+import { parseUrl } from "./url"
 
 const BLOCKED_IMAGE_HOSTNAMES = ["home.arpa", "internal", "local", "localhost"]
 const IPV4_HOST = /^(?:\d{1,3}\.){3}\d{1,3}$/u
@@ -56,12 +58,8 @@ const postMarkdownProcessor = unified()
   .freeze()
 
 function parseHttpUrl(value: string) {
-  try {
-    const url = new URL(value)
-    return url.protocol === "http:" || url.protocol === "https:" ? url : null
-  } catch {
-    return null
-  }
+  const url = Option.getOrUndefined(parseUrl(value))
+  return url?.protocol === "http:" || url?.protocol === "https:" ? url : null
 }
 
 export function isProxyableExternalImageUrl(value: string) {

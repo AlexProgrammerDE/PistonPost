@@ -1,4 +1,4 @@
-import { Effect, Option, Record, Schema } from "effect"
+import { Effect, Option, Record, Result, Schema } from "effect"
 import * as Predicate from "effect/Predicate"
 import type { CaptureResult, PostHog, PostHogConfig, Properties } from "posthog-js/dist/module.slim"
 
@@ -9,6 +9,7 @@ import {
   type AnalyticsEventProperties,
 } from "@/lib/integrations/analytics-events"
 import { jsonText } from "@/lib/json-text"
+import { parseUrl } from "@/lib/url"
 
 // Only `.env.production` sets these, so local development and tests never reach production
 // analytics. PostHog stays off unless both are set.
@@ -41,18 +42,15 @@ function browserSendsDoNotTrack() {
 export function readAnalyticsConsent(): AnalyticsConsent {
   if (!POSTHOG_KEY || typeof window === "undefined") return "pending"
   if (browserSendsDoNotTrack()) return "denied"
-  try {
-    const raw = globalThis.localStorage.getItem(postHogConsentKey(POSTHOG_KEY))
-    if (raw === null) return "pending"
-    const stored = decodeJson(raw)
-    // Malformed storage behaves like a first visit.
-    if (Option.isNone(stored)) return "pending"
-    const value = String(stored.value).toLowerCase()
-    if (value === "1" || value === "true" || value === "yes") return "granted"
-    if (value === "0" || value === "false" || value === "no") return "denied"
-  } catch {
-    /* Blocked or malformed storage behaves like a first visit. */
-  }
+  const key = postHogConsentKey(POSTHOG_KEY)
+  // Blocked or malformed storage behaves like a first visit.
+  const raw = Result.getOrNull(Result.try(() => globalThis.localStorage.getItem(key)))
+  if (raw === null) return "pending"
+  const stored = decodeJson(raw)
+  if (Option.isNone(stored)) return "pending"
+  const value = String(stored.value).toLowerCase()
+  if (value === "1" || value === "true" || value === "yes") return "granted"
+  if (value === "0" || value === "false" || value === "no") return "denied"
   return "pending"
 }
 
@@ -98,13 +96,12 @@ export function applyAnalyticsConsent(
     return
   }
   client.opt_out_capturing()
-  // Opting out clears PostHog's persistence but leaves the tab ID in session storage.
-  try {
+  // Opting out clears PostHog's persistence but leaves the tab ID in session storage. Blocked
+  // storage holds nothing to remove.
+  Result.try(() => {
     removePostHogStorage(globalThis.sessionStorage, token)
     removePostHogStorage(globalThis.localStorage, token)
-  } catch {
-    /* Blocked storage holds nothing to remove. */
-  }
+  })
 }
 
 const sensitivePropertyName =
@@ -143,12 +140,8 @@ const BUILD_ASSET_PATH = "/assets/"
  * route class, build assets keep their path, and other sites keep only their origin.
  */
 export function sanitizeAnalyticsUrl(value: string, location: AnalyticsLocation) {
-  let url: URL
-  try {
-    url = new URL(value, location.origin)
-  } catch {
-    return ""
-  }
+  const url = Option.getOrUndefined(parseUrl(value, location.origin))
+  if (!url) return ""
   if (url.origin !== location.origin) return url.protocol.startsWith("http") ? url.origin : ""
   if (url.pathname.startsWith(BUILD_ASSET_PATH)) return `${url.origin}${url.pathname}`
   return `${url.origin}/__route/${classifyAnalyticsPath(url.pathname)}`

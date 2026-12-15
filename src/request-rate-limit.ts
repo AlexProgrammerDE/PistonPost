@@ -1,5 +1,6 @@
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 
+import { decodeUriComponent } from "@/lib/url"
 import { clientNetworkKey } from "@/server/client-network"
 import { bindingOperation, OperationError } from "@/server/operation"
 
@@ -28,11 +29,7 @@ export function routeClass(pathname: string) {
 }
 
 function tryDecode(value: string) {
-  try {
-    return decodeURIComponent(value)
-  } catch {
-    return value
-  }
+  return Option.getOrElse(decodeUriComponent(value), () => value)
 }
 
 /** Reads the session cookie values in header order, decoded as Better Auth reads them. */

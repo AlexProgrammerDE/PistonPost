@@ -10,7 +10,7 @@ import { useAuth, useAuthPlugin, useCopyToClipboard } from "@better-auth-ui/reac
 import { useVerifyTotp } from "@better-auth-ui/react/plugins/two-factor"
 import { useAtomSet } from "@effect/atom-react"
 import { useMutation } from "@tanstack/react-query"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { Check, Copy, Mail, ShieldCheck, Smartphone } from "lucide-react"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
@@ -37,6 +37,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { authActionAtom, authCall, useAuthPromiseAction } from "@/lib/auth/auth-action-atom"
 import { twoFactorPlugin } from "@/lib/auth/two-factor-plugin"
 import { useTwoFactorPasswordRequirement } from "@/lib/auth/use-two-factor-password"
+import { parseUrl } from "@/lib/url"
 
 import {
   isAuthFormFieldInvalid,
@@ -96,11 +97,7 @@ export function EnableTwoFactorDialog({ open, onOpenChange }: EnableTwoFactorDia
   const setupKey = useMemo(() => {
     if (!totpUri) return null
 
-    try {
-      return new URL(totpUri).searchParams.get("secret")
-    } catch {
-      return null
-    }
+    return Option.getOrUndefined(parseUrl(totpUri))?.searchParams.get("secret") ?? null
   }, [totpUri])
 
   const copySetupKey = () => {

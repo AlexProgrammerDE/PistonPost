@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start"
 import { and, desc, eq, sql } from "drizzle-orm"
-import { DateTime, Schema, Effect } from "effect"
+import { DateTime, Schema, Effect, Option } from "effect"
 
 import { batch, query } from "@/db/database-service"
 import * as schema from "@/db/schema"
@@ -9,6 +9,7 @@ import { productUpdateMessage } from "@/email/messages"
 import { renderEmail } from "@/email/render-email"
 import { serverFunctionValidator } from "@/lib/server-function-error"
 import { randomUuid } from "@/lib/server-uuid"
+import { parseUrl } from "@/lib/url"
 import { effectHandler } from "@/server/request-effect"
 import { conflictFailure, notFoundFailure } from "@/server/server-function-failure"
 import { administratorServerFunctionMiddleware } from "@/server/server-function-middleware"
@@ -25,13 +26,11 @@ const campaignInput = Schema.Struct({
     if (Boolean(value.actionLabel) !== Boolean(value.actionUrl)) {
       return "Add both an action label and URL, or leave both empty."
     }
-    if (value.actionUrl) {
-      try {
-        const url = new URL(value.actionUrl)
-        if (url.protocol !== "https:") return "The action URL must be a valid HTTPS URL."
-      } catch {
-        return "The action URL must be a valid HTTPS URL."
-      }
+    if (
+      value.actionUrl &&
+      Option.getOrUndefined(parseUrl(value.actionUrl))?.protocol !== "https:"
+    ) {
+      return "The action URL must be a valid HTTPS URL."
     }
     return true
   }),

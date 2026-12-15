@@ -1,6 +1,8 @@
+import { Option } from "effect"
 import type { MouseEvent as ReactMouseEvent } from "react"
 
 import { settingsViews } from "@/lib/settings-views"
+import { decodeUriComponent } from "@/lib/url"
 
 const ACTIVE_TRANSITION_ATTRIBUTE = "data-view-transition-active"
 const POST_ROUTE_SEGMENT = "post"
@@ -42,11 +44,7 @@ function decodedRouteValue(pathname: string, routeSegment: string) {
   const parts = normalizedPathname(pathname).split("/")
   if (parts.length !== 3 || parts[1] !== routeSegment || !parts[2]) return null
 
-  try {
-    return decodeURIComponent(parts[2])
-  } catch {
-    return null
-  }
+  return Option.getOrNull(decodeUriComponent(parts[2]))
 }
 
 function pathMatchesSharedTarget(pathname: string, target: SharedViewTransitionTarget) {

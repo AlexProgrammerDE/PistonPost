@@ -1,4 +1,7 @@
+import { Option } from "effect"
+
 import { SITE_URL } from "./seo"
+import { parseUrl } from "./url"
 
 export const MAX_USER_GENERATED_URL_LENGTH = 2048
 
@@ -9,23 +12,20 @@ const siteUrl = new URL(SITE_URL)
 export function safeUserGeneratedUrl(value: string) {
   if (!value || value.length > MAX_USER_GENERATED_URL_LENGTH) return ""
 
-  try {
-    const url = new URL(value, siteUrl)
-    return url.protocol === "http:" || url.protocol === "https:" || url.protocol === "mailto:"
-      ? value
-      : ""
-  } catch {
-    return ""
-  }
+  return Option.match(parseUrl(value, siteUrl), {
+    onNone: () => "",
+    onSome: (url) =>
+      url.protocol === "http:" || url.protocol === "https:" || url.protocol === "mailto:"
+        ? value
+        : "",
+  })
 }
 
 export function isExternalUserGeneratedUrl(value: string) {
-  try {
-    const url = new URL(value, siteUrl)
-    return url.protocol === "mailto:" || url.origin !== siteUrl.origin
-  } catch {
-    return false
-  }
+  return Option.match(parseUrl(value, siteUrl), {
+    onNone: () => false,
+    onSome: (url) => url.protocol === "mailto:" || url.origin !== siteUrl.origin,
+  })
 }
 
 export function safeExternalUserGeneratedUrl(value: string) {
@@ -35,13 +35,13 @@ export function safeExternalUserGeneratedUrl(value: string) {
 }
 
 export function externalLinkDestination(value: string) {
-  try {
-    const url = new URL(value, siteUrl)
-    if (url.protocol === "mailto:") return "your email app"
-    return url.hostname.replace(/^www\./u, "") || "another site"
-  } catch {
-    return "another site"
-  }
+  return Option.match(parseUrl(value, siteUrl), {
+    onNone: () => "another site",
+    onSome: (url) =>
+      url.protocol === "mailto:"
+        ? "your email app"
+        : url.hostname.replace(/^www\./u, "") || "another site",
+  })
 }
 
 export function externalLinkWarningPath(value: string) {

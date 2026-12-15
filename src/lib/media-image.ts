@@ -1,4 +1,6 @@
-import { Number as EffectNumber } from "effect"
+import { Number as EffectNumber, Option } from "effect"
+
+import { decodeUriComponent } from "./url"
 
 export type MediaImageVariant = "avatar" | "feed" | "detail" | "thumbnail" | "og"
 export type ResponsiveMediaImageVariant = "avatar" | "feed" | "detail"
@@ -222,12 +224,8 @@ export function createManagedAvatarSources(
   if (!match?.[1]) return undefined
   const searchKeys = Array.from(url.searchParams.keys())
   if (searchKeys.some((key) => key !== "v")) return undefined
-  let mediaId: string
-  try {
-    mediaId = decodeURIComponent(match[1])
-  } catch {
-    return undefined
-  }
+  const mediaId = Option.getOrUndefined(decodeUriComponent(match[1]))
+  if (mediaId === undefined) return undefined
 
   return AVATAR_IMAGE_WIDTHS.map((width) => ({
     src: mediaImageUrl(mediaId, "avatar", width, animation),

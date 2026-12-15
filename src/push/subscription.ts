@@ -1,5 +1,7 @@
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { Hex } from "effect/encoding"
+
+import { parseUrl } from "@/lib/url"
 
 const base64UrlSchema = Schema.Trim.check(Schema.isMinLength(16))
   .check(Schema.isMaxLength(512))
@@ -16,21 +18,18 @@ function hasTrustedSuffix(hostname: string, suffix: string) {
 }
 
 export function isTrustedPushEndpoint(endpoint: string) {
-  try {
-    const url = new URL(endpoint)
-    const hostname = url.hostname.toLocaleLowerCase("en-US")
-    return (
-      url.protocol === "https:" &&
-      (url.port === "" || url.port === "443") &&
-      url.username === "" &&
-      url.password === "" &&
-      (trustedPushHostnames.has(hostname) ||
-        hasTrustedSuffix(hostname, "push.apple.com") ||
-        hasTrustedSuffix(hostname, "notify.windows.com"))
-    )
-  } catch {
-    return false
-  }
+  const url = Option.getOrUndefined(parseUrl(endpoint))
+  if (!url) return false
+  const hostname = url.hostname.toLocaleLowerCase("en-US")
+  return (
+    url.protocol === "https:" &&
+    (url.port === "" || url.port === "443") &&
+    url.username === "" &&
+    url.password === "" &&
+    (trustedPushHostnames.has(hostname) ||
+      hasTrustedSuffix(hostname, "push.apple.com") ||
+      hasTrustedSuffix(hostname, "notify.windows.com"))
+  )
 }
 
 export const pushSubscriptionInputSchema = Schema.Struct({

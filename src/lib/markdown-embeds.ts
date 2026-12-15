@@ -1,3 +1,7 @@
+import { Option } from "effect"
+
+import { parseUrl } from "./url"
+
 const DAILYMOTION_VIDEO_ID = /^[A-Za-z0-9]+$/u
 const TUMBLR_BLOG_NAME = /^[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)*$/u
 const TUMBLR_POST_ID = /^\d+$/u
@@ -186,12 +190,8 @@ function parseTumblr(url: URL): MarkdownEmbed | null {
 }
 
 export function parseMarkdownEmbed(value: string): MarkdownEmbed | null {
-  let url: URL
-  try {
-    url = new URL(value)
-  } catch {
-    return null
-  }
+  const url = Option.getOrUndefined(parseUrl(value))
+  if (!url) return null
   if (url.protocol !== "https:" || url.username || url.password || url.port) return null
 
   return (

@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Result } from "effect"
 import { FetchHttpClient } from "effect/http"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -207,12 +207,8 @@ const windowClients = attempt("The open pages could not be listed.", () =>
 )
 
 self.addEventListener("push", (event) => {
-  let data: unknown
-  try {
-    data = event.data?.json()
-  } catch {
-    data = null
-  }
+  // A payload that is not JSON shows the fallback notification.
+  const data = Result.getOrNull(Result.try((): unknown => event.data?.json()))
   const payload = safeNotificationPayload(data, self.location.origin)
   event.waitUntil(
     runEffectBoundary(

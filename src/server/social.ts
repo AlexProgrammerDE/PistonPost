@@ -36,18 +36,19 @@ function encodeCommentCursor(createdAt: Date, id: string) {
   )
 }
 
+const decodeBase64 = Option.liftThrowable((value: string) => atob(value))
+
 function decodeCommentCursor(cursor: string | undefined) {
   if (!cursor) return null
-  try {
-    const value = Schema.decodeOption(commentCursorSchema)(atob(cursor))
-    if (Option.isNone(value)) return null
-    return {
-      createdAt: DateTime.toDateUtc(DateTime.makeUnsafe(value.value.createdAt)),
-      id: value.value.id,
-    }
-  } catch {
-    return null
-  }
+  return decodeBase64(cursor).pipe(
+    Option.flatMap((json) => Schema.decodeOption(commentCursorSchema)(json)),
+    Option.flatMap(({ createdAt, id }) =>
+      DateTime.make(createdAt).pipe(
+        Option.map((dateTime) => ({ createdAt: DateTime.toDateUtc(dateTime), id })),
+      ),
+    ),
+    Option.getOrNull,
+  )
 }
 
 const optionalViewer = Effect.fn("optionalViewer")(function* (
