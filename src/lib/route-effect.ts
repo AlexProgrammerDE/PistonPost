@@ -1,4 +1,4 @@
-import type { Effect } from "effect"
+import { Effect } from "effect"
 
 import { runEffectBoundary } from "@/lib/effect-boundary"
 
@@ -9,4 +9,16 @@ import { runEffectBoundary } from "@/lib/effect-boundary"
  */
 export function runRouteEffect<A, E>(program: Effect.Effect<A, E>) {
   return runEffectBoundary(program)
+}
+
+/**
+ * Starts a query in a loader without waiting for it, so a slow list does not hold the page. The
+ * page shows the query's own pending and error states, so the loader ignores its failure.
+ */
+export function startQuery(query: () => Promise<unknown>) {
+  return Effect.promise(query).pipe(
+    Effect.ignoreCause,
+    Effect.forkDetach({ startImmediately: true }),
+    Effect.asVoid,
+  )
 }

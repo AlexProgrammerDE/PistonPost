@@ -42,6 +42,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import type { PublicPostRead } from "@/db/public-read-model"
 import { avatarInitials } from "@/lib/avatar-initials"
 import { isGalleryLayout, resolveGalleryLayout, type GalleryLayout } from "@/lib/gallery-layout"
+import { loadNamedComponent } from "@/lib/lazy-named"
 import { createMasonryLayout } from "@/lib/masonry-layout"
 import { GALLERY_THUMBNAIL_WIDTHS } from "@/lib/media-image"
 import { cn } from "@/lib/utils"
@@ -50,8 +51,10 @@ import {
   activeSharedViewTransitionKind,
 } from "@/lib/view-transitions"
 
-const loadImageLightbox = () =>
-  import("@/components/ImageLightbox").then((module) => ({ default: module.ImageLightbox }))
+const loadImageLightbox = loadNamedComponent(
+  () => import("@/components/ImageLightbox"),
+  (module) => module.ImageLightbox,
+)
 
 const ImageLightbox = lazy(loadImageLightbox)
 

@@ -80,12 +80,14 @@ import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard"
 import { MAX_IMAGES_PER_POST, MAX_POST_MARKDOWN_LENGTH } from "@/domain/validation"
 import { useComposerDraft } from "@/hooks/use-composer-draft"
 import { useAppForm } from "@/lib/forms/app-form"
+import { submitFormAtom } from "@/lib/forms/submit-form-atom"
+import { loadNamedComponent } from "@/lib/lazy-named"
 import {
+  abortMediaUploadAtom,
   defaultComposerValues as defaultValues,
   importSharedContentAtom,
   publishPostAtom,
   selectComposerFilesAtom,
-  submitComposerFormAtom,
   type ComposerMedia,
   type ComposerValues,
 } from "@/lib/post-composer-atoms"
@@ -96,7 +98,6 @@ import { releaseUploadPreviews, type UploadItem } from "@/lib/uploads/media-uplo
 import { createMediaUploadStore, type MediaUploadStore } from "@/lib/uploads/media-upload-store"
 import { MAX_VIDEO_UPLOAD_BYTES } from "@/lib/uploads/video-upload-policy"
 import { cn } from "@/lib/utils"
-import { abortMediaUpload } from "@/server/composer"
 
 const titleSchema = Schema.Trim.check(Schema.isMinLength(1, { message: "Add a title." })).check(
   Schema.isMaxLength(100, { message: "Use 100 characters or fewer." }),
@@ -110,10 +111,10 @@ const tagsSchema = Schema.String.pipe(Schema.Array, Schema.mutable)
   .check(Schema.isMinLength(1, { message: "Add at least one tag." }))
   .check(Schema.isMaxLength(5, { message: "Use at most five tags." }))
 
-const loadImageLightbox = () =>
-  import("@/components/ImageLightbox").then((module) => ({
-    default: module.ImageLightboxViewer,
-  }))
+const loadImageLightbox = loadNamedComponent(
+  () => import("@/components/ImageLightbox"),
+  (module) => module.ImageLightboxViewer,
+)
 
 const ComposerImageLightbox = lazy(loadImageLightbox)
 
@@ -192,7 +193,8 @@ export function PostComposer({
   const publishPost = useAtomSet(publishPostAtom, { mode: "promise" })
   const selectComposerFiles = useAtomSet(selectComposerFilesAtom)
   const importShared = useAtomSet(importSharedContentAtom, { mode: "promise" })
-  const submitComposerForm = useAtomSet(submitComposerFormAtom)
+  const submitForm = useAtomSet(submitFormAtom)
+  const abortUpload = useAtomSet(abortMediaUploadAtom)
   const media: ComposerMedia = {
     uploads: () => uploadStore.uploads.get(),
     dispatch,
@@ -310,7 +312,7 @@ export function PostComposer({
   function cancelUpload(item: UploadItem) {
     uploadControllers.current.get(item.clientId)?.abort()
     if (item.assetId) {
-      void abortMediaUpload({ data: { id: item.assetId } }).catch(() => undefined)
+      abortUpload(item.assetId)
     }
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
     dispatch({ type: "remove", clientId: item.clientId })
@@ -323,7 +325,7 @@ export function PostComposer({
         event.preventDefault()
         event.stopPropagation()
         const formElement = event.currentTarget
-        submitComposerForm({
+        submitForm({
           submit: () => form.handleSubmit(),
           isValid: () => form.state.isValid,
           focusFirstInvalidField: () => {

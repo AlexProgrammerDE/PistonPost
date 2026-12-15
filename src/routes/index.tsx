@@ -21,6 +21,7 @@ import {
 import { feedPageHref } from "@/lib/feed-pagination"
 import { readingPageClassName } from "@/lib/page-layout"
 import { feedQueryOptions } from "@/lib/queries/posts"
+import { runRouteEffect, startQuery } from "@/lib/route-effect"
 import { SITE_DESCRIPTION, SITE_NAME, absoluteUrl, createSeoHead } from "@/lib/seo"
 
 const feedSearchSchema = Schema.Struct({
@@ -32,9 +33,10 @@ const feedSearchSchema = Schema.Struct({
 export const Route = createFileRoute("/")({
   validateSearch: Schema.toStandardSchemaV1(feedSearchSchema, { parseOptions: { errors: "all" } }),
   loaderDeps: ({ search }) => ({ cursor: search.cursor }),
-  loader: ({ context, deps }) => {
-    void context.queryClient.infiniteQuery(feedQueryOptions({}, deps.cursor)).catch(() => undefined)
-  },
+  loader: ({ context, deps }) =>
+    runRouteEffect(
+      startQuery(() => context.queryClient.infiniteQuery(feedQueryOptions({}, deps.cursor))),
+    ),
   head: ({ match }) => {
     const cursor = match.search.cursor
     const path = feedPageHref("/", cursor)

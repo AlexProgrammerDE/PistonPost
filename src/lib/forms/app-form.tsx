@@ -2,7 +2,7 @@
 
 import { createFormHook, createFormHookContexts } from "@tanstack/react-form"
 import { Plus, Tag, type LucideIcon } from "lucide-react"
-import { lazy, Suspense, useState, type ComponentProps, type ReactNode } from "react"
+import { Suspense, useState, type ComponentProps, type ReactNode } from "react"
 
 import { CharacterCount } from "@/components/CharacterCount"
 import { Button } from "@/components/ui/button"
@@ -36,12 +36,14 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { lazyNamed } from "@/lib/lazy-named"
 import { cn } from "@/lib/utils"
 
 import { addTagInputValues } from "./tag-input-state"
 
-const MarkdownEditor = lazy(() =>
-  import("@/components/MarkdownEditor").then(({ MarkdownEditor: Editor }) => ({ default: Editor })),
+const MarkdownEditor = lazyNamed(
+  () => import("@/components/MarkdownEditor"),
+  (module) => module.MarkdownEditor,
 )
 
 const { fieldContext, formContext, useFieldContext, useFormContext } = createFormHookContexts()

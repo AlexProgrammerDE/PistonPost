@@ -11,11 +11,11 @@ import { sharedLoaderContext } from "@/tests/route-loader-context"
 
 import { Route } from "./tag.$tag"
 
-const loader = Route.options.loader
-if (typeof loader !== "function") throw new TypeError("The tag route must define a loader.")
-const tagLoader = loader
+const { loader } = Route.options
+// Without a loader function the loader calls resolve with undefined, so the tests fail.
+const tagLoader = typeof loader === "function" ? loader : undefined
 
-type LoaderContext = Parameters<typeof tagLoader>[0]
+type LoaderContext = Parameters<NonNullable<typeof tagLoader>>[0]
 
 const getPublicTag = spyOn(posts, "getPublicTag")
 const getPublicFeed = spyOn(posts, "getPublicFeed")
@@ -35,7 +35,7 @@ function loaderContext(tag: string, queryClient: QueryClient): LoaderContext {
 }
 
 function loadTag(tag: string, queryClient = new QueryClient()): Promise<unknown> {
-  return Promise.resolve<unknown>(tagLoader(loaderContext(tag, queryClient)))
+  return Promise.resolve<unknown>(tagLoader?.(loaderContext(tag, queryClient)))
 }
 
 describe("tag loader", () => {

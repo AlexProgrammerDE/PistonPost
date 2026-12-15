@@ -139,7 +139,12 @@ export function runServerEffect<Success, Failure>(
   options?: { readonly signal?: AbortSignal },
 ) {
   return runEffectBoundary(
-    effect.pipe(Effect.catch((error) => Effect.flatMap(mapEffectFailure(error), Effect.fail))),
+    effect.pipe(
+      Effect.matchEffect({
+        onFailure: (error) => Effect.flatMap(mapEffectFailure(error), Effect.fail),
+        onSuccess: Effect.succeed,
+      }),
+    ),
     options,
   )
 }

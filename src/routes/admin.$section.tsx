@@ -43,6 +43,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { adminActionAtom, adminActionMessage, adminSearchDelayAtom } from "@/lib/admin-action-atoms"
 import { adminTableSections, getAdminSection, type AdminSection } from "@/lib/admin-sections"
 import { adminRowsQueryOptions } from "@/lib/queries/admin"
+import { runRouteEffect, startQuery } from "@/lib/route-effect"
 import {
   DataTable,
   createAppColumnHelper,
@@ -359,19 +360,22 @@ function RowAction({ row, section }: { row: AdminRow; section: AdminSection }) {
 export const Route = createFileRoute("/admin/$section")({
   validateSearch: Schema.toStandardSchemaV1(searchSchema, { parseOptions: { errors: "all" } }),
   loaderDeps: ({ search }) => search,
-  loader: ({ context, params, deps }) => {
-    // An unknown section is a missing page, not a failed load.
-    const section = Schema.decodeUnknownOption(sectionSchema)(params.section)
-    if (Option.isNone(section)) throw notFound()
-    const input = {
-      section: section.value,
-      query: deps.q,
-      cursor: deps.cursor || undefined,
-      direction: deps.direction,
-    }
-    void context.queryClient.query(adminRowsQueryOptions(input)).catch(() => undefined)
-    return input
-  },
+  loader: ({ context, params, deps }) =>
+    runRouteEffect(
+      Effect.gen(function* () {
+        // An unknown section is a missing page, not a failed load.
+        const section = Schema.decodeUnknownOption(sectionSchema)(params.section)
+        if (Option.isNone(section)) return yield* Effect.fail(notFound())
+        const input = {
+          section: section.value,
+          query: deps.q,
+          cursor: deps.cursor || undefined,
+          direction: deps.direction,
+        }
+        yield* startQuery(() => context.queryClient.query(adminRowsQueryOptions(input)))
+        return input
+      }),
+    ),
   head: ({ params }) => ({
     meta: [{ title: `${getAdminSection(params.section)?.label ?? "Administration"} · PistonPost` }],
   }),

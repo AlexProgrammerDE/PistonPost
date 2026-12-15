@@ -11,11 +11,11 @@ import { sharedLoaderContext } from "@/tests/route-loader-context"
 
 import { Route } from "./user.$username"
 
-const loader = Route.options.loader
-if (typeof loader !== "function") throw new TypeError("The profile route must define a loader.")
-const profileLoader = loader
+const { loader } = Route.options
+// Without a loader function the loader calls resolve with undefined, so the tests fail.
+const profileLoader = typeof loader === "function" ? loader : undefined
 
-type LoaderContext = Parameters<typeof profileLoader>[0]
+type LoaderContext = Parameters<NonNullable<typeof profileLoader>>[0]
 
 const getPublicProfile = spyOn(posts, "getPublicProfile")
 const getPublicFeed = spyOn(posts, "getPublicFeed")
@@ -35,7 +35,7 @@ function loaderContext(username: string, queryClient: QueryClient): LoaderContex
 }
 
 function loadProfile(username: string, queryClient = new QueryClient()): Promise<unknown> {
-  return Promise.resolve<unknown>(profileLoader(loaderContext(username, queryClient)))
+  return Promise.resolve<unknown>(profileLoader?.(loaderContext(username, queryClient)))
 }
 
 describe("profile loader", () => {

@@ -31,7 +31,8 @@ function submitAction(form: AnyFormApi, action: Effect.Effect<unknown, AuthCallE
   return runAuthFormAction(form, () =>
     action.pipe(
       showInvalidPasswordOnField(form, "password", localization),
-      Effect.catch(({ cause }) => Effect.die(cause)),
+      Effect.mapError(({ cause }) => cause),
+      Effect.orDie,
       runTestPromise,
     ),
   )

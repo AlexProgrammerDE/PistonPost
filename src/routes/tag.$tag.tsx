@@ -1,20 +1,22 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router"
 import { Schema, Effect, Option } from "effect"
-import { lazy, Suspense } from "react"
+import { Suspense } from "react"
 
 import { FeedLoadError } from "@/components/FeedLoadError"
 import { FilteredFeed } from "@/components/filtered-feed"
 import { FeedItemsSkeleton, FeedPageSkeleton } from "@/components/LoadingStates"
 import { Skeleton } from "@/components/ui/skeleton"
 import { feedPageHref } from "@/lib/feed-pagination"
+import { lazyNamed } from "@/lib/lazy-named"
 import { readingPageClassName } from "@/lib/page-layout"
 import { feedQueryOptions, tagQueryOptions } from "@/lib/queries/posts"
-import { runRouteEffect } from "@/lib/route-effect"
+import { runRouteEffect, startQuery } from "@/lib/route-effect"
 import { absoluteUrl, createSeoHead } from "@/lib/seo"
 import { activeSharedViewTransitionKind } from "@/lib/view-transitions"
 
-const FollowButton = lazy(() =>
-  import("@/components/FollowButton").then((module) => ({ default: module.FollowButton })),
+const FollowButton = lazyNamed(
+  () => import("@/components/FollowButton"),
+  (module) => module.FollowButton,
 )
 
 const decodeTagParam = Schema.decodeUnknownOption(
@@ -44,9 +46,9 @@ export const Route = createFileRoute("/tag/$tag")({
         const tag = normalizeTagParam(params.tag)
         if (!tag) return yield* Effect.fail(notFound())
         // Start the feed without waiting for it, so the tag heading shows while posts load.
-        void context.queryClient
-          .infiniteQuery(feedQueryOptions({ tag }, deps.cursor))
-          .catch(() => undefined)
+        yield* startQuery(() =>
+          context.queryClient.infiniteQuery(feedQueryOptions({ tag }, deps.cursor)),
+        )
         const tagRead = yield* Effect.promise(() =>
           // oxlint-disable-next-line typescript/no-deprecated -- RouterQueryClient overrides ensureQueryData to stop loader retries; query() would skip that policy.
           context.queryClient.ensureQueryData(tagQueryOptions(tag)),

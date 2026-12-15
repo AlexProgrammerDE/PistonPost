@@ -1,18 +1,21 @@
-import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, spyOn } from "bun:test"
 
 import { QueryClient } from "@tanstack/react-query"
 import { isNotFound } from "@tanstack/react-router"
+import { Effect } from "effect"
 
 import * as tables from "@/server/tables"
+import { effectTest } from "@/tests/effect-test"
+import { rejection } from "@/tests/rejection"
 import { sharedLoaderContext } from "@/tests/route-loader-context"
 
 import { Route } from "./admin.$section"
 
-const loader = Route.options.loader
-if (typeof loader !== "function") throw new TypeError("The admin table route must define a loader.")
-const adminLoader = loader
+const { loader } = Route.options
+// Without a loader function the loader calls resolve with undefined, so the tests fail.
+const adminLoader = typeof loader === "function" ? loader : undefined
 
-type LoaderContext = Parameters<typeof adminLoader>[0]
+type LoaderContext = Parameters<NonNullable<typeof adminLoader>>[0]
 
 const getAdminRows = spyOn(tables, "getAdminRows")
 
@@ -39,13 +42,8 @@ function loaderContext(section: string, queryClient: QueryClient): LoaderContext
   }
 }
 
-function thrown(run: () => unknown) {
-  try {
-    run()
-  } catch (error) {
-    return error
-  }
-  throw new Error("Expected the admin table loader to throw.")
+function loadAdminTable(section: string, queryClient: QueryClient): Promise<unknown> {
+  return Promise.resolve<unknown>(adminLoader?.(loaderContext(section, queryClient)))
 }
 
 describe("admin table loader", () => {
@@ -58,23 +56,28 @@ describe("admin table loader", () => {
     getAdminRows.mockRestore()
   })
 
-  test.each(["unknown", "users", "Posts"])(
+  effectTest.each(["unknown", "users", "Posts"])(
     "treats the %s section as not found without a query",
-    (section) => {
-      const queryClient = new QueryClient()
-      expect(isNotFound(thrown(() => adminLoader(loaderContext(section, queryClient))))).toBe(true)
-      expect(queryClient.getQueryCache().getAll()).toEqual([])
-    },
+    (section) =>
+      Effect.gen(function* () {
+        const queryClient = new QueryClient()
+        const error = yield* rejection(loadAdminTable(section, queryClient))
+        expect(isNotFound(error)).toBe(true)
+        expect(queryClient.getQueryCache().getAll()).toEqual([])
+      }),
   )
 
-  test("starts the row query for a known section", () => {
-    const queryClient = new QueryClient()
-    expect(adminLoader(loaderContext("posts", queryClient))).toEqual({
-      section: "posts",
-      query: "",
-      cursor: undefined,
-      direction: "desc",
-    })
-    expect(queryClient.getQueryCache().getAll()).toHaveLength(1)
-  })
+  effectTest("starts the row query for a known section", () =>
+    Effect.gen(function* () {
+      const queryClient = new QueryClient()
+      const input = yield* Effect.promise(() => loadAdminTable("posts", queryClient))
+      expect(input).toEqual({
+        section: "posts",
+        query: "",
+        cursor: undefined,
+        direction: "desc",
+      })
+      expect(queryClient.getQueryCache().getAll()).toHaveLength(1)
+    }),
+  )
 })

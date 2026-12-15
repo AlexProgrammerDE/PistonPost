@@ -20,7 +20,7 @@ import {
 import { feedPageHref } from "@/lib/feed-pagination"
 import { readingPageClassName } from "@/lib/page-layout"
 import { followingFeedQueryOptions } from "@/lib/queries/posts"
-import { runRouteEffect } from "@/lib/route-effect"
+import { runRouteEffect, startQuery } from "@/lib/route-effect"
 import { getFollowingViewer } from "@/server/follows"
 
 const feedSearchSchema = Schema.Struct({
@@ -37,9 +37,9 @@ export const Route = createFileRoute("/following")({
       Effect.gen(function* () {
         const viewer = yield* Effect.promise(() => getFollowingViewer())
         if (viewer) {
-          void context.queryClient
-            .infiniteQuery(followingFeedQueryOptions(viewer.id, deps.cursor))
-            .catch(() => undefined)
+          yield* startQuery(() =>
+            context.queryClient.infiniteQuery(followingFeedQueryOptions(viewer.id, deps.cursor)),
+          )
         }
         return viewer
       }),

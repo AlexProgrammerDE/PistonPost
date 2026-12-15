@@ -1,12 +1,12 @@
-import { lazy, Suspense, useCallback, useRef, useState } from "react"
+import { Suspense, useCallback, useRef, useState } from "react"
 
 import { AppImage } from "@/components/AppImage"
+import { lazyNamed } from "@/lib/lazy-named"
 import { VIDEO_THUMBNAIL_CACHE_VERSION } from "@/lib/video-thumbnail"
 
-const LazyVidstackVideoPlayer = lazy(() =>
-  import("@/components/VidstackVideoPlayer").then(({ VidstackVideoPlayer }) => ({
-    default: VidstackVideoPlayer,
-  })),
+const LazyVidstackVideoPlayer = lazyNamed(
+  () => import("@/components/VidstackVideoPlayer"),
+  (module) => module.VidstackVideoPlayer,
 )
 
 function VideoPoster({ detail, mediaId }: { readonly detail: boolean; readonly mediaId: string }) {

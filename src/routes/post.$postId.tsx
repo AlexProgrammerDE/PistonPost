@@ -18,7 +18,7 @@ import { mediaPageClassName } from "@/lib/page-layout"
 import { trackPostDetailViewAtom } from "@/lib/post-detail-view-atom"
 import { postQueryOptions } from "@/lib/queries/posts"
 import { discussionQueryOptions } from "@/lib/queries/social"
-import { runRouteEffect } from "@/lib/route-effect"
+import { runRouteEffect, startQuery } from "@/lib/route-effect"
 import { createSeoHead } from "@/lib/seo"
 import { getModeratedPost } from "@/server/posts"
 
@@ -61,9 +61,7 @@ export const Route = createFileRoute("/post/$postId")({
           context.queryClient.ensureQueryData(postQueryOptions(postId)),
         )
         if (post) {
-          void context.queryClient
-            .infiniteQuery(discussionQueryOptions(postId))
-            .catch(() => undefined)
+          yield* startQuery(() => context.queryClient.infiniteQuery(discussionQueryOptions(postId)))
           return { kind: "post" as const, post }
         }
         // The tombstone depends on the session, so it stays out of the shared post query cache.

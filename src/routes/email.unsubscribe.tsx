@@ -9,13 +9,18 @@ import { CheckCircle2, MailX, TriangleAlert } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { runEffectBoundary } from "@/lib/effect-boundary"
 import type { AppRequestContext } from "@/server"
 import { unsubscribeFromEmail } from "@/server/email-preferences"
 
 const oneClickUnsubscribe = createServerOnlyFn(
   (arguments_: { request: Request; context: AppRequestContext }) =>
-    import("@/server/email-one-click").then(({ handleOneClickUnsubscribe }) =>
-      handleOneClickUnsubscribe(arguments_),
+    runEffectBoundary(
+      Effect.promise(() => import("@/server/email-one-click")).pipe(
+        Effect.flatMap(({ handleOneClickUnsubscribe }) =>
+          Effect.promise(() => handleOneClickUnsubscribe(arguments_)),
+        ),
+      ),
     ),
 )
 

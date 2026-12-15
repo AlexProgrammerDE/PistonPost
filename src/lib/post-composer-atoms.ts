@@ -33,6 +33,7 @@ import { prepareVideoForUpload } from "@/lib/uploads/video-thumbnail-selection"
 import { MAX_VIDEO_UPLOAD_BYTES } from "@/lib/uploads/video-upload-policy"
 import { DEFAULT_VIDEO_THUMBNAIL_TIMESTAMP_PCT } from "@/lib/video-thumbnail"
 import {
+  abortMediaUpload,
   createImageUploadIntents,
   createPostDraft,
   createVideoUploadIntent,
@@ -529,21 +530,13 @@ export const importSharedContentAtom = appRuntime
   .pipe(Atom.keepAlive)
 
 /**
- * Submits the form, then moves focus to the first invalid field so its error is visible. The post
- * itself runs in `publishPostAtom`.
+ * Releases the server-side upload of a removed attachment. The upload expires on its own, so a
+ * failed request changes nothing for the person writing the post.
  */
-export const submitComposerFormAtom = appRuntime.fn(
-  Effect.fn("PostComposer.submitForm")(function* ({
-    submit,
-    isValid,
-    focusFirstInvalidField,
-  }: {
-    readonly submit: () => Promise<void>
-    readonly isValid: () => boolean
-    readonly focusFirstInvalidField: () => void
-  }) {
-    yield* Effect.promise(submit)
-    if (isValid()) return
-    requestAnimationFrame(focusFirstInvalidField)
-  }),
-)
+export const abortMediaUploadAtom = appRuntime
+  .fn(
+    Effect.fn("PostComposer.abortMediaUpload")(function* (id: string) {
+      yield* Effect.promise(() => abortMediaUpload({ data: { id } })).pipe(Effect.ignoreCause)
+    }),
+  )
+  .pipe(Atom.keepAlive)

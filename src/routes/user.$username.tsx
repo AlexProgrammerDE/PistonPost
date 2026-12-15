@@ -2,7 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query"
 import { createFileRoute, Link, notFound } from "@tanstack/react-router"
 import { Schema, Effect, Option } from "effect"
 import { ExternalLink, MapPin } from "lucide-react"
-import { lazy, Suspense } from "react"
+import { Suspense } from "react"
 
 import { ContentReportDialog } from "@/components/ContentReportDialog"
 import { FeedLoadError } from "@/components/FeedLoadError"
@@ -16,10 +16,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { UserGeneratedLink, UserGeneratedLinkProvider } from "@/components/UserGeneratedLink"
 import { avatarInitials } from "@/lib/avatar-initials"
 import { feedPageHref } from "@/lib/feed-pagination"
+import { lazyNamed } from "@/lib/lazy-named"
 import { AVATAR_IMAGE_SIZE } from "@/lib/media-image"
 import { readingPageClassName } from "@/lib/page-layout"
 import { feedQueryOptions, profileQueryOptions } from "@/lib/queries/posts"
-import { runRouteEffect } from "@/lib/route-effect"
+import { runRouteEffect, startQuery } from "@/lib/route-effect"
 import {
   SITE_NAME,
   absoluteUrl,
@@ -31,8 +32,9 @@ import { parseUrl } from "@/lib/url"
 import { safeUserGeneratedUrl } from "@/lib/user-generated-link"
 import { activeSharedViewTransitionKind } from "@/lib/view-transitions"
 
-const FollowButton = lazy(() =>
-  import("@/components/FollowButton").then((module) => ({ default: module.FollowButton })),
+const FollowButton = lazyNamed(
+  () => import("@/components/FollowButton"),
+  (module) => module.FollowButton,
 )
 
 const decodeUsernameParam = Schema.decodeUnknownOption(
@@ -63,9 +65,9 @@ export const Route = createFileRoute("/user/$username")({
         if (!username) return yield* Effect.fail(notFound())
         // oxlint-disable-next-line typescript/no-deprecated -- RouterQueryClient overrides ensureQueryData to stop loader retries; query() would skip that policy.
         const profilePromise = context.queryClient.ensureQueryData(profileQueryOptions(username))
-        void context.queryClient
-          .infiniteQuery(feedQueryOptions({ username }, deps.cursor))
-          .catch(() => undefined)
+        yield* startQuery(() =>
+          context.queryClient.infiniteQuery(feedQueryOptions({ username }, deps.cursor)),
+        )
         const profile = yield* Effect.promise(() => profilePromise)
         if (!profile) return yield* Effect.fail(notFound())
         return profile

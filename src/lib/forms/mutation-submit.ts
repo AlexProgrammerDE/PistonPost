@@ -1,3 +1,7 @@
+import { Effect } from "effect"
+
+import { runEffectBoundary } from "@/lib/effect-boundary"
+
 /**
  * Runs a TanStack Query mutation from a TanStack Form `onSubmit`.
  *
@@ -10,7 +14,5 @@ export function submitMutation<TValue>(
   value: TValue,
 ): Promise<void> {
   // The mutation's onError callback reports the failure to the user.
-  return mutateAsync(value)
-    .then(() => undefined)
-    .catch(() => undefined)
+  return runEffectBoundary(Effect.promise(() => mutateAsync(value)).pipe(Effect.ignoreCause))
 }

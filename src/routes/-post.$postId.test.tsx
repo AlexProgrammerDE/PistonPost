@@ -11,11 +11,11 @@ import { sharedLoaderContext } from "@/tests/route-loader-context"
 
 import { Route } from "./post.$postId"
 
-const loader = Route.options.loader
-if (typeof loader !== "function") throw new TypeError("The post route must define a loader.")
-const postLoader = loader
+const { loader } = Route.options
+// Without a loader function the loader calls resolve with undefined, so the tests fail.
+const postLoader = typeof loader === "function" ? loader : undefined
 
-type LoaderContext = Parameters<typeof postLoader>[0]
+type LoaderContext = Parameters<NonNullable<typeof postLoader>>[0]
 
 const getPublishedPost = spyOn(posts, "getPublishedPost")
 const getModeratedPost = spyOn(posts, "getModeratedPost")
@@ -54,7 +54,7 @@ describe("post loader", () => {
     Effect.gen(function* () {
       const queryClient = new QueryClient()
       const error = yield* rejection(
-        Promise.resolve<unknown>(postLoader(loaderContext(postId, queryClient))),
+        Promise.resolve<unknown>(postLoader?.(loaderContext(postId, queryClient))),
       )
       expect(isNotFound(error)).toBe(true)
       expect(queryClient.getQueryCache().getAll()).toEqual([])

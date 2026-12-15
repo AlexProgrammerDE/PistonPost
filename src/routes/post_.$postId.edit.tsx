@@ -26,6 +26,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard"
 import { MAX_POST_MARKDOWN_LENGTH } from "@/domain/validation"
 import { useAppForm } from "@/lib/forms/app-form"
+import { submitFormAtom } from "@/lib/forms/submit-form-atom"
 import { mediaImageUrl } from "@/lib/media-image"
 import { loadOwned } from "@/lib/owned-route-failure"
 import { readingPageClassName } from "@/lib/page-layout"
@@ -96,6 +97,7 @@ function EditPost({ post }: { post: Awaited<ReturnType<typeof getOwnedPostForEdi
   const [deleting, setDeleting] = useState(false)
   const savePost = useAtomSet(savePostAtom, { mode: "promise" })
   const removePost = useAtomSet(removePostAtom)
+  const submitForm = useAtomSet(submitFormAtom)
   const allowNavigation = () => {
     allowNavigationRef.current = true
   }
@@ -149,13 +151,12 @@ function EditPost({ post }: { post: Awaited<ReturnType<typeof getOwnedPostForEdi
         onSubmit={(event) => {
           event.preventDefault()
           const formElement = event.currentTarget
-          void form.handleSubmit().then(() => {
-            if (!form.state.isValid) {
-              requestAnimationFrame(() => {
-                focusFirstInvalidField(formElement)
-              })
-            }
-            return undefined
+          submitForm({
+            submit: () => form.handleSubmit(),
+            isValid: () => form.state.isValid,
+            focusFirstInvalidField: () => {
+              focusFirstInvalidField(formElement)
+            },
           })
         }}
       >

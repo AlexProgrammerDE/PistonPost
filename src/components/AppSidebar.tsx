@@ -1,7 +1,7 @@
 import { Link, useLocation } from "@tanstack/react-router"
 import { DateTime } from "effect"
 import { Newspaper, SquarePen, UsersRound } from "lucide-react"
-import { lazy, Suspense, useEffect, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 
 import { ButtonLink } from "@/components/ButtonLink"
 import { InstallAppDialog, InstallAppMenuItem } from "@/components/InstallAppDialog"
@@ -21,11 +21,11 @@ import {
 } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { lazyNamed } from "@/lib/lazy-named"
 
-const SidebarAccountMenu = lazy(() =>
-  import("@/components/SidebarAccountMenu").then((module) => ({
-    default: module.SidebarAccountMenu,
-  })),
+const SidebarAccountMenu = lazyNamed(
+  () => import("@/components/SidebarAccountMenu"),
+  (module) => module.SidebarAccountMenu,
 )
 
 const navigationItems = [
