@@ -8,7 +8,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router"
-import { Schema, Effect, Option, Result } from "effect"
+import { Schema, Effect, Option } from "effect"
 import { Atom } from "effect/reactivity"
 import { Search } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
@@ -18,6 +18,7 @@ import { AdminLoadError, AdminPage, AdminPageHeader } from "@/components/AdminPa
 import { CharacterCount } from "@/components/CharacterCount"
 import { DateTime } from "@/components/DateTime"
 import { AdminTableSkeleton } from "@/components/LoadingStates"
+import { NotFoundPage } from "@/components/NotFoundPage"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
@@ -43,7 +44,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { adminActionAtom, adminActionMessage, adminSearchDelayAtom } from "@/lib/admin-action-atoms"
 import { adminTableSections, getAdminSection, type AdminSection } from "@/lib/admin-sections"
 import { adminRowsQueryOptions } from "@/lib/queries/admin"
-import { renderNotFound, runRouteEffect, startQuery } from "@/lib/route-effect"
+import { runRouteEffect, startQuery } from "@/lib/route-effect"
 import {
   DataTable,
   createAppColumnHelper,
@@ -56,7 +57,11 @@ import { resolveContentReport } from "@/server/reports"
 import type { getAdminRows } from "@/server/tables"
 import { cleanupAdminMedia, moderateEntity, retryAdminJob } from "@/server/tables"
 
-const sectionSchema = Schema.Literals(adminTableSections.map((section) => section.value))
+type TableDetails = (typeof adminTableSections)[number]
+function tableDetails(section: string) {
+  return adminTableSections.find((details) => details.value === section)
+}
+
 const MIN_MODERATION_REASON_LENGTH = 3
 const MAX_MODERATION_REASON_LENGTH = 500
 const searchSchema = Schema.Struct({
@@ -364,8 +369,8 @@ export const Route = createFileRoute("/admin/$section")({
     runRouteEffect(
       Effect.gen(function* () {
         // An unknown section is a missing page, not a failed load.
-        const section = Schema.decodeUnknownOption(sectionSchema)(params.section)
-        if (Option.isNone(section)) return yield* Effect.fail(notFound())
+        const section = tableDetails(params.section)
+        if (!section) return yield* Effect.fail(notFound())
         const input = {
           section: section.value,
           query: deps.q,
@@ -383,11 +388,9 @@ export const Route = createFileRoute("/admin/$section")({
   pendingComponent: AdminTablePending,
 })
 
-function AdminTableFrame({ section, children }: { section: AdminSection; children: ReactNode }) {
-  const details = getAdminSection(section)
-  if (!details) renderNotFound()
+function AdminTableFrame({ details, children }: { details: TableDetails; children: ReactNode }) {
   return (
-    <AdminPage current={section}>
+    <AdminPage current={details.value}>
       <AdminPageHeader title={details.label} description={details.description} />
       {children}
     </AdminPage>
@@ -396,10 +399,10 @@ function AdminTableFrame({ section, children }: { section: AdminSection; childre
 
 function AdminTablePending() {
   const { section } = Route.useParams()
-  const parsedSection = Schema.decodeUnknownOption(sectionSchema)(section)
-  if (Option.isNone(parsedSection)) return null
+  const details = tableDetails(section)
+  if (!details) return null
   return (
-    <AdminTableFrame section={parsedSection.value}>
+    <AdminTableFrame details={details}>
       <AdminTableSkeleton />
     </AdminTableFrame>
   )
@@ -414,12 +417,11 @@ function AdminTable() {
   // The server never waits for this query, so it always renders the skeleton. Rows that stream
   // in before hydration must wait, or the first client render would not match the server HTML.
   const hydrated = useHydrated()
-  const { section } = Route.useParams()
   const search = Route.useSearch()
-  const parsedSection = Schema.decodeUnknownResult(sectionSchema, { errors: "all" })(section)
-  if (!Result.isSuccess(parsedSection)) renderNotFound()
+  const details = tableDetails(input.section)
+  if (!details) return <NotFoundPage />
   return (
-    <AdminTableFrame section={parsedSection.success}>
+    <AdminTableFrame details={details}>
       {result.error ? (
         <AdminLoadError
           onRetry={() => {
@@ -432,10 +434,10 @@ function AdminTable() {
         <AdminTableSkeleton />
       ) : (
         <AdminTableView
-          key={parsedSection.success}
+          key={input.section}
           result={result.data}
           refreshing={result.isFetching}
-          section={parsedSection.success}
+          details={details}
           search={search}
         />
       )}
@@ -446,16 +448,15 @@ function AdminTable() {
 function AdminTableView({
   result,
   refreshing,
-  section,
+  details,
   search,
 }: {
   result: Awaited<ReturnType<typeof getAdminRows>>
   refreshing: boolean
-  section: AdminSection
+  details: TableDetails
   search: (typeof searchSchema)["Type"]
 }) {
-  const details = getAdminSection(section)
-  if (!details) renderNotFound()
+  const section = details.value
   const navigate = useNavigate()
   const delaySearch = useAtomSet(adminSearchDelayAtom)
   const trail = parseCursorTrail(search.trail)

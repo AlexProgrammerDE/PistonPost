@@ -1,4 +1,3 @@
-import { notFound } from "@tanstack/react-router"
 import { Effect } from "effect"
 
 import { runEffectBoundary } from "@/lib/effect-boundary"
@@ -22,13 +21,4 @@ export function startQuery(query: () => Promise<unknown>) {
     Effect.forkDetach({ startImmediately: true }),
     Effect.asVoid,
   )
-}
-
-/**
- * Shows the not-found page from a component. During render, TanStack Router reads a not-found
- * result only from a thrown `notFound()`, so this is the one place that throws it.
- */
-export function renderNotFound(): never {
-  // oxlint-disable-next-line effect-native/no-throw -- TanStack Router catches this signal synchronously during React render.
-  throw notFound()
 }

@@ -5,7 +5,7 @@ import { useAuth } from "@better-auth-ui/react"
 import { Struct } from "effect"
 import { type ComponentType, useEffect } from "react"
 
-import { renderNotFound } from "@/lib/route-effect"
+import { NotFoundPanel } from "@/components/NotFoundPage"
 
 import { AuthRedirect } from "./auth-redirect"
 import { AuthCallback, AuthError } from "./auth-result"
@@ -132,7 +132,7 @@ export function Auth({ className, path, socialLayout, socialPosition, view }: Au
   const AuthView = authView ? AUTH_VIEWS[authView] : undefined
 
   // Without a view or a known path there is nothing to show.
-  if (!AuthView) renderNotFound()
+  if (!AuthView) return <NotFoundPanel />
 
   return (
     <AuthView className={className} socialLayout={socialLayout} socialPosition={socialPosition} />

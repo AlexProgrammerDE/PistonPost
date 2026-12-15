@@ -1,9 +1,18 @@
 import { afterAll, beforeEach, describe, expect, spyOn } from "bun:test"
 
-import { QueryClient } from "@tanstack/react-query"
-import { isNotFound } from "@tanstack/react-router"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+  isNotFound,
+} from "@tanstack/react-router"
 import { Effect } from "effect"
+import { renderToString } from "react-dom/server"
 
+import { profileQueryOptions } from "@/lib/queries/posts"
 import * as posts from "@/server/posts"
 import { effectTest } from "@/tests/effect-test"
 import { rejection } from "@/tests/rejection"
@@ -74,3 +83,32 @@ describe("profile loader", () => {
       }),
   )
 })
+
+effectTest(
+  "a profile that disappears after loading shows the missing page instead of stale content",
+  () =>
+    Effect.gen(function* () {
+      const queryClient = new QueryClient()
+      const root = createRootRoute()
+      const route = createRoute({
+        getParentRoute: () => root,
+        path: "/user/$username",
+        component: Route.options.component,
+        validateSearch: Route.options.validateSearch,
+      })
+      const router = createRouter({
+        routeTree: root.addChildren([route]),
+        history: createMemoryHistory({ initialEntries: ["/user/Moss"] }),
+        context: { queryClient },
+      })
+      yield* Effect.promise(() => router.load())
+      queryClient.setQueryData(profileQueryOptions("moss").queryKey, null)
+      const html = renderToString(
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>,
+      )
+      expect(html).toContain("<h1>Page not found</h1>")
+      expect(html).toContain("Back to latest posts")
+    }),
+)

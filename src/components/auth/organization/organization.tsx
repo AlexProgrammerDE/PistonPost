@@ -15,9 +15,9 @@ import {
 } from "lucide-react"
 import { useEffect, useMemo } from "react"
 
+import { NotFoundPanel } from "@/components/NotFoundPage"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
-import { renderNotFound } from "@/lib/route-effect"
 import { cn } from "@/lib/utils"
 
 import { OrganizationPeople } from "./organization-people"
@@ -93,7 +93,7 @@ export function Organization({ className, hideNav, path, view }: OrganizationPro
   }, [extensionTabs, view, path, organizationViewPaths.organization, rolesEnabled])
 
   // Without a view or a known path there is nothing to show.
-  if (!currentView) renderNotFound()
+  if (!currentView) return <NotFoundPanel />
 
   if (!isPending && !activeOrganization) {
     return null

@@ -56,3 +56,21 @@ test("serves complete public metadata and discovery documents", ({ page, request
       expect(sitemapText).toContain("<loc>http://localhost:3000/sitemaps/static/1</loc>")
     }),
   ))
+
+test("unknown account views and missing profiles return a not-found document", ({ request }) =>
+  runNodeTestPromise(
+    Effect.gen(function* () {
+      for (const path of [
+        "/auth/unknown-view",
+        "/user/missingprofile9973",
+        `/user/${"a".repeat(33)}`,
+      ]) {
+        const response = yield* Effect.promise(() => request.get(path))
+        expect(response.status(), path).toBe(404)
+        const html = yield* readTestBody(() => response.text())
+        expect(html, path).toContain("Page not found")
+        expect(html, path).toContain("noindex, nofollow")
+        expect(html, path).toContain("Back to latest posts")
+      }
+    }),
+  ))

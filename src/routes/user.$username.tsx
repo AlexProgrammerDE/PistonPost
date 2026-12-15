@@ -8,6 +8,7 @@ import { ContentReportDialog } from "@/components/ContentReportDialog"
 import { FeedLoadError } from "@/components/FeedLoadError"
 import { FilteredFeed } from "@/components/filtered-feed"
 import { FeedItemsSkeleton, ProfilePageSkeleton } from "@/components/LoadingStates"
+import { NotFoundPage } from "@/components/NotFoundPage"
 import { OwnedUnlistedPosts } from "@/components/OwnedUnlistedPosts"
 import { ResponsiveAvatarImage } from "@/components/ResponsiveAvatarImage"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -20,7 +21,7 @@ import { lazyNamed } from "@/lib/lazy-named"
 import { AVATAR_IMAGE_SIZE } from "@/lib/media-image"
 import { readingPageClassName } from "@/lib/page-layout"
 import { feedQueryOptions, profileQueryOptions } from "@/lib/queries/posts"
-import { renderNotFound, runRouteEffect, startQuery } from "@/lib/route-effect"
+import { runRouteEffect, startQuery } from "@/lib/route-effect"
 import {
   SITE_NAME,
   absoluteUrl,
@@ -168,7 +169,7 @@ function ProfileFeed() {
   const { username } = Route.useParams()
   const normalizedUsername = normalizeProfileUsername(username)
   // The loader rejects invalid names, so this only guards a direct render.
-  if (!normalizedUsername) renderNotFound()
+  if (!normalizedUsername) return <NotFoundPage />
   return <ProfileFeedContent normalizedUsername={normalizedUsername} />
 }
 
@@ -176,7 +177,7 @@ function ProfileFeedContent({ normalizedUsername }: { readonly normalizedUsernam
   const { cursor } = Route.useSearch()
   const profile = useSuspenseQuery(profileQueryOptions(normalizedUsername)).data
   // A refetch can find the profile gone after the loader saw it, for example after a ban.
-  if (!profile) renderNotFound()
+  if (!profile) return <NotFoundPage />
   const website = safeWebsite(profile.website)
   const activeTransition = activeSharedViewTransitionKind({
     kind: "profile",

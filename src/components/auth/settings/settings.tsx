@@ -6,8 +6,8 @@ import { Record as EffectRecord } from "effect"
 import { Shield, User2 } from "lucide-react"
 import { useMemo } from "react"
 
+import { NotFoundPanel } from "@/components/NotFoundPage"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { renderNotFound } from "@/lib/route-effect"
 import { cn } from "@/lib/utils"
 
 import { AccountSettings } from "./account/account-settings"
@@ -49,7 +49,7 @@ export function Settings({ className, view, path, hideNav }: SettingsProps) {
   }, [view, path, viewPaths.settings, plugins])
 
   // Without a view or a known path there is nothing to show.
-  if (!currentView) renderNotFound()
+  if (!currentView) return <NotFoundPanel />
 
   return (
     <Tabs value={currentView} className={cn("w-full gap-4 md:gap-6", className)}>

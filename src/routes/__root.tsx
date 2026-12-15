@@ -1,20 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query"
-import { HeadContent, Link, Scripts, createRootRouteWithContext } from "@tanstack/react-router"
-import { ArrowLeft, FileQuestion } from "lucide-react"
+import { HeadContent, Scripts, createRootRouteWithContext } from "@tanstack/react-router"
 
 import { AppProviders } from "@/components/app-providers"
 import { AppShell } from "@/components/app-shell"
-import { ButtonLink } from "@/components/ButtonLink"
+import { NotFoundPage } from "@/components/NotFoundPage"
 import { RouteAnnouncer } from "@/components/RouteAnnouncer"
 import { RouteError } from "@/components/RouteError"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { SITE_DESCRIPTION, createSeoHead } from "@/lib/seo"
 import { getPublicRuntimeConfig } from "@/server/public-config"
 
@@ -79,27 +70,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
     ],
   }),
-  notFoundComponent: () => (
-    <main className="mx-auto grid min-h-[65svh] w-full max-w-3xl place-items-center px-4 py-16">
-      <Empty variant="outline" className="w-full max-w-xl">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <FileQuestion aria-hidden="true" />
-          </EmptyMedia>
-          <EmptyTitle>
-            <h1>Page not found</h1>
-          </EmptyTitle>
-          <EmptyDescription>The address may be wrong, or the page may have moved.</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <ButtonLink render={<Link to="/" />}>
-            <ArrowLeft aria-hidden="true" data-icon="inline-start" />
-            Back to latest posts
-          </ButtonLink>
-        </EmptyContent>
-      </Empty>
-    </main>
-  ),
+  notFoundComponent: NotFoundPage,
   errorComponent: RouteError,
   shellComponent: RootDocument,
 })
