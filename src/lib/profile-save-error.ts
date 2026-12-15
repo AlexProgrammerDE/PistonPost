@@ -1,4 +1,4 @@
-import { ServerFunctionClientError, userFacingServerMessage } from "@/lib/server-function-error"
+import { isServerFunctionClientError, userFacingServerMessage } from "@/lib/server-function-error"
 
 const profileSaveFallbackMessage =
   "Your profile could not be saved. Check the fields and try again."
@@ -15,7 +15,7 @@ export type ProfileSaveErrors = {
 }
 
 function fieldIssues(error: unknown) {
-  if (!(error instanceof ServerFunctionClientError)) return []
+  if (!isServerFunctionClientError(error)) return []
   const { details } = error
   if (details.code === "INVALID_INPUT") return details.issues
   if (details.code === "CONFLICT") return details.issues ?? []

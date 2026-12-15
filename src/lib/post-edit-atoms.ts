@@ -5,7 +5,7 @@ import { toast } from "sonner"
 
 import { appRuntime } from "@/lib/atom-runtime"
 import { refreshAfterPostChange } from "@/lib/queries/posts"
-import { ServerFunctionClientError } from "@/lib/server-function-error"
+import { isServerFunctionClientError } from "@/lib/server-function-error"
 import {
   PostEditImagesError,
   uploadPostEditImages,
@@ -39,7 +39,7 @@ const isUploadClientError = Schema.is(UploadClientError)
 
 function saveErrorMessage(error: unknown): string {
   const cause = isPostEditImagesError(error) ? error.cause : error
-  return cause instanceof ServerFunctionClientError || isUploadClientError(cause)
+  return isServerFunctionClientError(cause) || isUploadClientError(cause)
     ? cause.message
     : "The post could not be updated. Reload the page and try again."
 }

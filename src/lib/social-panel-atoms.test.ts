@@ -55,7 +55,10 @@ describe("social panel atoms", () => {
   effectTest("shows the comment at once and keeps the text when the server refuses it", () =>
     Effect.gen(function* () {
       createComment.mockRejectedValue(
-        new ServerFunctionClientError({ code: "FORBIDDEN", message: "Comments are closed." }),
+        ServerFunctionClientError.fromDetails({
+          code: "FORBIDDEN",
+          message: "Comments are closed.",
+        }),
       )
       const registry = AtomRegistry.make()
       const { added, onPosted, postComment } = submit(registry)

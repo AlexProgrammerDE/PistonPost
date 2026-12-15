@@ -6,7 +6,7 @@ import { profileSaveErrorMessage, profileSaveErrors } from "./profile-save-error
 
 describe("profile save errors", () => {
   test("shows the server reason for a taken username", () => {
-    const error = new ServerFunctionClientError({
+    const error = ServerFunctionClientError.fromDetails({
       code: "CONFLICT",
       message: "That username is already in use.",
     })
@@ -15,7 +15,7 @@ describe("profile save errors", () => {
   })
 
   test("hides internal and unknown failures behind a generic message", () => {
-    const internal = new ServerFunctionClientError({
+    const internal = ServerFunctionClientError.fromDetails({
       code: "INTERNAL_ERROR",
       message: "Something went wrong. Try again.",
       requestId: "8f14e45f-ceea-467f-a0e6-8c5b0b1c7e4d",
@@ -31,7 +31,7 @@ describe("profile save field errors", () => {
   const fieldNames = ["name", "username", "website"]
 
   test("puts each validation issue on its field", () => {
-    const error = new ServerFunctionClientError({
+    const error = ServerFunctionClientError.fromDetails({
       code: "INVALID_INPUT",
       message: "Check the submitted values.",
       issues: [
@@ -51,7 +51,7 @@ describe("profile save field errors", () => {
   })
 
   test("keeps the form message for issues outside the form", () => {
-    const error = new ServerFunctionClientError({
+    const error = ServerFunctionClientError.fromDetails({
       code: "INVALID_INPUT",
       message: "Check the submitted values.",
       issues: [
@@ -67,7 +67,7 @@ describe("profile save field errors", () => {
   })
 
   test("puts a taken username on the username field", () => {
-    const error = new ServerFunctionClientError({
+    const error = ServerFunctionClientError.fromDetails({
       code: "CONFLICT",
       message: "That username is already in use.",
       issues: [{ path: "username", message: "That username is already in use." }],
@@ -80,7 +80,7 @@ describe("profile save field errors", () => {
   })
 
   test("shows other failures on the form", () => {
-    const error = new ServerFunctionClientError({
+    const error = ServerFunctionClientError.fromDetails({
       code: "CONFLICT",
       message: "That username is already in use.",
     })

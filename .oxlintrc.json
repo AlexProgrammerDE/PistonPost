@@ -691,6 +691,7 @@
         "src/lib/pwa/native-share.ts",
         "src/lib/pwa/push-sw.ts",
         "src/lib/pwa/registration.ts",
+        "src/lib/server-function-error.ts",
         "src/lib/social-card-fonts.ts",
         "src/lib/social-panel-atoms.ts",
         "src/lib/turnstile-challenge-atom.ts",

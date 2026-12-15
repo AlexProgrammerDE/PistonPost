@@ -40,7 +40,7 @@ describe("loadOwned", () => {
   ])("shows not found for a %s item, from the server or the browser", (_case, details) =>
     Effect.gen(function* () {
       const serverFailure = yield* failureOf(details)
-      const browserFailure = yield* failureOf(new ServerFunctionClientError(details))
+      const browserFailure = yield* failureOf(ServerFunctionClientError.fromDetails(details))
       expect(isNotFound(serverFailure)).toBe(true)
       expect(isNotFound(browserFailure)).toBe(true)
     }),

@@ -58,12 +58,12 @@ describe("server function error contract", () => {
 
 describe("query retry policy", () => {
   test("does not retry declared client errors", () => {
-    const invalidCursor = new ServerFunctionClientError({
+    const invalidCursor = ServerFunctionClientError.fromDetails({
       code: "INVALID_INPUT",
       message: "The pagination cursor is invalid.",
       issues: [],
     })
-    const rateLimited = new ServerFunctionClientError({
+    const rateLimited = ServerFunctionClientError.fromDetails({
       code: "RATE_LIMITED",
       message: "Wait before trying again.",
       retryAfterSeconds: 30,
@@ -74,7 +74,7 @@ describe("query retry policy", () => {
   })
 
   test("retries internal and network errors up to three times", () => {
-    const internal = new ServerFunctionClientError({
+    const internal = ServerFunctionClientError.fromDetails({
       code: "INTERNAL_ERROR",
       message: "Something went wrong. Try again.",
       requestId: "0a8f4c1e-6d2b-4f3a-9b7c-5e1d2c3b4a59",
@@ -88,7 +88,7 @@ describe("query retry policy", () => {
 
 describe("user-facing server messages", () => {
   test("shows declared messages, such as a rate limit, to the user", () => {
-    const rateLimited = new ServerFunctionClientError({
+    const rateLimited = ServerFunctionClientError.fromDetails({
       code: "RATE_LIMITED",
       message: "You're commenting too fast. Wait a minute and try again.",
       retryAfterSeconds: 60,
@@ -99,7 +99,7 @@ describe("user-facing server messages", () => {
   })
 
   test("leaves internal failures and network errors to the caller's fallback", () => {
-    const internal = new ServerFunctionClientError({
+    const internal = ServerFunctionClientError.fromDetails({
       code: "INTERNAL_ERROR",
       message: "Something went wrong. Try again.",
       requestId: "0a8f4c1e-6d2b-4f3a-9b7c-5e1d2c3b4a59",

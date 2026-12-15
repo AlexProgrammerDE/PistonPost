@@ -10,7 +10,7 @@ import { UnsubscribeTokenError } from "@/email/unsubscribe"
 import {
   parseServerFunctionError,
   serverFunctionErrorSchema,
-  ServerFunctionClientError,
+  isServerFunctionClientError,
   type ServerFunctionError,
 } from "@/lib/server-function-error"
 import { randomUuid } from "@/lib/server-uuid"
@@ -75,7 +75,7 @@ function schemaIssues(error: Schema.SchemaError): ServerFunctionErrorIssues {
 
 export function normalizeServerFunctionFailure(cause: unknown) {
   if (Schema.is(ServerFunctionFailure)(cause)) return Effect.succeed(cause)
-  if (cause instanceof ServerFunctionClientError) {
+  if (isServerFunctionClientError(cause)) {
     return Effect.succeed(failure(cause.details, cause))
   }
   const wireError = parseServerFunctionError(cause)

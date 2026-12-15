@@ -56,26 +56,31 @@ export function serverFunctionErrorStatus(error: ServerFunctionError) {
   return serverFunctionErrorStatuses[error.code]
 }
 
-// oxlint-disable-next-line effecttsgo/extends-native-error -- This error crosses a browser Promise boundary outside Effect.
-export class ServerFunctionClientError extends Error {
-  readonly code: ServerFunctionError["code"]
-  readonly details: ServerFunctionError
+/** A failed server function, as the browser sees it after the client middleware decoded it. */
+export class ServerFunctionClientError extends Schema.TaggedError<
+  ServerFunctionClientError,
+  { readonly brand: unique symbol }
+>()("ServerFunctionClientError", {
+  details: serverFunctionErrorSchema,
+  message: Schema.String,
+}) {
+  static fromDetails(details: ServerFunctionError) {
+    return ServerFunctionClientError.make({ details, message: details.message })
+  }
 
-  constructor(details: ServerFunctionError) {
-    super(details.message)
-    this.name = "ServerFunctionClientError"
-    this.code = details.code
-    this.details = details
+  get code(): ServerFunctionError["code"] {
+    return this.details.code
   }
 }
+
+export const isServerFunctionClientError = Schema.is(ServerFunctionClientError)
 
 /**
  * The message a server function declared for people to read, or undefined for internal failures and
  * errors that never reached the server. Callers show their own fallback in that case.
  */
 export function userFacingServerMessage(error: unknown) {
-  if (!(error instanceof ServerFunctionClientError) || error.code === "INTERNAL_ERROR")
-    return undefined
+  if (!isServerFunctionClientError(error) || error.code === "INTERNAL_ERROR") return undefined
   return error.message
 }
 
@@ -90,13 +95,13 @@ export function parseServerFunctionError(value: unknown) {
  * public error object.
  */
 export function serverFunctionErrorCode(error: unknown) {
-  if (error instanceof ServerFunctionClientError) return error.code
+  if (isServerFunctionClientError(error)) return error.code
   return parseServerFunctionError(error)?.code
 }
 
 export function toServerFunctionClientError(value: unknown) {
   const parsed = parseServerFunctionError(value)
-  return parsed ? new ServerFunctionClientError(parsed) : null
+  return parsed ? ServerFunctionClientError.fromDetails(parsed) : null
 }
 
 export function serverFunctionValidator<Schema extends Schema.ConstraintDecoder<unknown>>(
@@ -114,6 +119,6 @@ const MAX_QUERY_RETRIES = 3
  * invalid cursor, fail the same way every time, and rate limits should not be retried right away.
  */
 export function shouldRetryQuery(failureCount: number, error: unknown) {
-  if (error instanceof ServerFunctionClientError && error.code !== "INTERNAL_ERROR") return false
+  if (isServerFunctionClientError(error) && error.code !== "INTERNAL_ERROR") return false
   return failureCount < MAX_QUERY_RETRIES
 }

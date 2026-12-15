@@ -90,7 +90,7 @@ describe("post edit atoms", () => {
   effectTest("shows the server message and clears the upload progress when a save fails", () =>
     Effect.gen(function* () {
       updatePost.mockRejectedValue(
-        new ServerFunctionClientError({ code: "CONFLICT", message: "This post changed." }),
+        ServerFunctionClientError.fromDetails({ code: "CONFLICT", message: "This post changed." }),
       )
       const registry = AtomRegistry.make()
       const current = page()
