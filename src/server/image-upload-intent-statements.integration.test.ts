@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
@@ -29,8 +29,10 @@ function fixture() {
   return database
 }
 
+const slotsSchema = Schema.Struct({ nextOrdinal: Schema.Int })
+
 function addAsset(database: Database, ordinal: number, status: AssetStatus) {
-  const id = crypto.randomUUID()
+  const id = `media-${ordinal}`
   database
     .insert(schema.mediaAssets)
     .values({
@@ -76,8 +78,8 @@ describe("image upload intent slots", () => {
       const database = fixture()
       addAsset(database, 0, "failed")
       addAsset(database, 1, "ready")
-      const result = slots(database) as { nextOrdinal: number }
-      const added = crypto.randomUUID()
+      const result = yield* Schema.decodeUnknownEffect(slotsSchema)(slots(database))
+      const added = "media-added"
       const r2Key = `users/test-user/images/${added}/checksum`
       database
         .insert(schema.mediaAssets)
@@ -98,7 +100,7 @@ describe("image upload intent slots", () => {
         {
           assetId: added,
           r2Key,
-          finalizeToken: crypto.randomUUID(),
+          finalizeToken: "finalize-token",
           mimeType: "image/png",
           byteSize: 10,
           width: 64,

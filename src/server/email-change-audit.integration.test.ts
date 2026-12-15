@@ -5,6 +5,7 @@ import { Record } from "effect"
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
+import { utcDate } from "@/tests/test-time"
 
 import {
   EMAIL_CHANGE_AUDIT_ACTION,
@@ -35,7 +36,7 @@ describe("email change audit retention", () => {
       entityType: "user",
       entityId: "user",
       metadata: { previousEmail: "old@example.com", source: "test" },
-      createdAt: new Date(now - age),
+      createdAt: utcDate(now - age),
     })
     database
       .insert(schema.auditEvents)

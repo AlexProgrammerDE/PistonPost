@@ -1,10 +1,10 @@
-import { afterEach, describe, expect } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { Effect } from "effect"
 
 import { createUser } from "@/db/factories"
 import { emailPreferenceChanges, user, userSettings } from "@/db/schema"
-import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
+import { migratedTestDatabaseLayer, TestSqlite } from "@/db/test-database"
 import { signUnsubscribeToken } from "@/email/unsubscribe"
 import { effectTest } from "@/tests/effect-test"
 
@@ -13,31 +13,18 @@ import { applyUnsubscribeToken } from "./email-preference-service"
 
 const secret = "test-only-unsubscribe-secret-at-least-32-characters"
 const rotatedSecret = "test-only-current-unsubscribe-secret-at-least-32-characters"
-let close: (() => void) | undefined
-
-afterEach(() => {
-  close?.()
-  close = undefined
-})
 
 describe("email unsubscribe preferences", () => {
   effectTest(
     "accepts a retained signing key, disables only its category, and records the change",
     () =>
       Effect.gen(function* () {
-        const database = createMigratedTestDatabase()
-        close = () => {
-          database.$client.close()
-        }
+        const database = yield* TestSqlite
         database.insert(user).values(createUser()).run()
         database.insert(userSettings).values({ userId: "test-user" }).run()
         const token = yield* signUnsubscribeToken("test-user", "comment-email", secret)
 
-        const preference = yield* applyUnsubscribeToken(
-          token,
-          [rotatedSecret, secret],
-          "one-click",
-        ).pipe(Effect.provide(testDatabaseLayer(database)))
+        const preference = yield* applyUnsubscribeToken(token, [rotatedSecret, secret], "one-click")
 
         expect(preference).toBe("comment-email")
         expect(database.select().from(userSettings).get()).toMatchObject({
@@ -52,23 +39,22 @@ describe("email unsubscribe preferences", () => {
           source: "one-click",
         })
       }),
+    { layer: migratedTestDatabaseLayer },
   )
 
-  effectTest("treats an unsubscribe for a deleted account as complete", () =>
-    Effect.gen(function* () {
-      const database = createMigratedTestDatabase()
-      close = () => {
-        database.$client.close()
-      }
-      const token = yield* signUnsubscribeToken("deleted-user", "reply-email", secret)
+  effectTest(
+    "treats an unsubscribe for a deleted account as complete",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* TestSqlite
+        const token = yield* signUnsubscribeToken("deleted-user", "reply-email", secret)
 
-      const result = yield* applyUnsubscribeToken(token, [secret], "one-click").pipe(
-        Effect.provide(testDatabaseLayer(database)),
-      )
+        const result = yield* applyUnsubscribeToken(token, [secret], "one-click")
 
-      expect(result).toBe("reply-email")
-      expect(database.select().from(emailPreferenceChanges).all()).toHaveLength(0)
-    }),
+        expect(result).toBe("reply-email")
+        expect(database.select().from(emailPreferenceChanges).all()).toHaveLength(0)
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 })
 

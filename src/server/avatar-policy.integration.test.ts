@@ -1,27 +1,20 @@
-import { afterEach, describe, expect } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { Effect } from "effect"
 
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
+import { migratedTestDatabaseLayer, TestSqlite } from "@/db/test-database"
 import { mediaImageUrl } from "@/lib/media-image"
 import { effectTest } from "@/tests/effect-test"
 
 import { isManagedUserAvatar } from "./avatar-policy"
 
-const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
+const mediaId = "00000000-0000-4000-8000-000000000001"
 
-afterEach(() => {
-  for (const database of databases) database.$client.close()
-  databases.length = 0
-})
-
-function setupAvatar(status: "pending" | "ready" = "ready") {
-  const database = createMigratedTestDatabase()
+const setupAvatar = Effect.fn(function* (status: "pending" | "ready" = "ready") {
+  const database = yield* TestSqlite
   const user = createUser()
-  const mediaId = crypto.randomUUID()
-  databases.push(database)
 
   database.insert(schema.user).values(user).run()
   database
@@ -50,47 +43,45 @@ function setupAvatar(status: "pending" | "ready" = "ready") {
     })
     .run()
 
-  return { database, userId: user.id, mediaId }
-}
+  return user.id
+})
 
 describe("managed avatar policy", () => {
-  effectTest("accepts only the user's active, ready Cloudflare-backed avatar", () =>
-    Effect.gen(function* () {
-      const { database, userId, mediaId } = setupAvatar()
+  effectTest(
+    "accepts only the user's active, ready Cloudflare-backed avatar",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* setupAvatar()
 
-      const ownAvatar = yield* isManagedUserAvatar(userId, mediaImageUrl(mediaId, "avatar")).pipe(
-        Effect.provide(testDatabaseLayer(database)),
-      )
-      expect(ownAvatar).toBeTrue()
-      const tracker = yield* isManagedUserAvatar(userId, "https://tracker.example/pixel.png").pipe(
-        Effect.provide(testDatabaseLayer(database)),
-      )
-      expect(tracker).toBeFalse()
-      const dataUrl = yield* isManagedUserAvatar(userId, "data:image/png;base64,AAAA").pipe(
-        Effect.provide(testDatabaseLayer(database)),
-      )
-      expect(dataUrl).toBeFalse()
-      const resized = yield* isManagedUserAvatar(
-        userId,
-        `${mediaImageUrl(mediaId, "avatar")}&width=32`,
-      ).pipe(Effect.provide(testDatabaseLayer(database)))
-      expect(resized).toBeFalse()
-      const otherUser = yield* isManagedUserAvatar(
-        "another-user",
-        mediaImageUrl(mediaId, "avatar"),
-      ).pipe(Effect.provide(testDatabaseLayer(database)))
-      expect(otherUser).toBeFalse()
-    }),
+        const ownAvatar = yield* isManagedUserAvatar(userId, mediaImageUrl(mediaId, "avatar"))
+        expect(ownAvatar).toBeTrue()
+        const tracker = yield* isManagedUserAvatar(userId, "https://tracker.example/pixel.png")
+        expect(tracker).toBeFalse()
+        const dataUrl = yield* isManagedUserAvatar(userId, "data:image/png;base64,AAAA")
+        expect(dataUrl).toBeFalse()
+        const resized = yield* isManagedUserAvatar(
+          userId,
+          `${mediaImageUrl(mediaId, "avatar")}&width=32`,
+        )
+        expect(resized).toBeFalse()
+        const otherUser = yield* isManagedUserAvatar(
+          "another-user",
+          mediaImageUrl(mediaId, "avatar"),
+        )
+        expect(otherUser).toBeFalse()
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 
-  effectTest("rejects an avatar until its upload is ready", () =>
-    Effect.gen(function* () {
-      const { database, userId, mediaId } = setupAvatar("pending")
+  effectTest(
+    "rejects an avatar until its upload is ready",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* setupAvatar("pending")
 
-      const managed = yield* isManagedUserAvatar(userId, mediaImageUrl(mediaId, "avatar")).pipe(
-        Effect.provide(testDatabaseLayer(database)),
-      )
-      expect(managed).toBeFalse()
-    }),
+        const managed = yield* isManagedUserAvatar(userId, mediaImageUrl(mediaId, "avatar"))
+        expect(managed).toBeFalse()
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 })

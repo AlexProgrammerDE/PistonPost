@@ -6,13 +6,19 @@ import { Effect, Exit, Layer } from "effect"
 import { createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { d1Binding } from "@/db/test-d1-binding"
-import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
+import {
+  createMigratedTestDatabase,
+  migratedTestDatabaseLayer,
+  TestSqlite,
+} from "@/db/test-database"
 import { productEmailJob } from "@/email/jobs"
 import { commentPushJob } from "@/push/jobs"
 import { PushTransport } from "@/push/transport"
 import { effectTest } from "@/tests/effect-test"
+import { currentDate, utcDate } from "@/tests/test-time"
 
 import { FEED_CACHE_TAG } from "./cache-tags"
+import type { QueueEnv } from "./email-queue"
 import { outboxRepositoryLayer } from "./outbox-repository"
 import { PushJobResolver } from "./push-job-resolver"
 
@@ -28,6 +34,46 @@ void mock.module("cloudflare:workers", () => ({
 }))
 const { deliverPushJob, handleQueue } = await import("./email-queue")
 
+type TestDatabase = ReturnType<typeof createMigratedTestDatabase>
+
+function unused(binding: string) {
+  return () => Promise.reject(new Error(`${binding} is not used in these tests.`))
+}
+
+function testEnv(database: TestDatabase): QueueEnv {
+  return {
+    DB: d1Binding(database.$client),
+    ANALYTICS: { writeDataPoint: () => undefined },
+    EMAIL: { send: unused("Email") },
+    MEDIA: { delete: unused("R2") },
+    STREAM: { video: () => ({ delete: unused("Stream"), update: unused("Stream") }) },
+    JOBS: { sendBatch: unused("The jobs queue") },
+    PUBLIC_APP_URL: "https://pistonpost.test",
+    AUTH_EMAIL_FROM: "PistonPost Staging <auth@transactional.pistonmaster.net>",
+    MARKETING_EMAIL_FROM: "PistonPost Updates <updates@transactional.pistonmaster.net>",
+    NOTIFICATIONS_EMAIL_FROM: "PistonPost Staging <notifications@transactional.pistonmaster.net>",
+    SUPPORT_EMAIL: "support@pistonmaster.net",
+    EMAIL_UNSUBSCRIBE_SECRET: "test-unsubscribe-secret-with-enough-length",
+    VAPID_PRIVATE_KEY: "test-vapid-private-key",
+    VAPID_PUBLIC_KEY: "test-vapid-public-key",
+    VAPID_SUBJECT: "mailto:support@pistonmaster.net",
+  }
+}
+
+function queueBatch(queue: string, message: Message): MessageBatch {
+  return {
+    queue,
+    messages: [message],
+    metadata: { metrics: { backlogCount: 1, backlogBytes: 0 } },
+    retryAll: () => {
+      throw new Error("The consumer settles each message on its own.")
+    },
+    ackAll: () => {
+      throw new Error("The consumer settles each message on its own.")
+    },
+  }
+}
+
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
 afterEach(() => {
   for (const database of databases.splice(0)) database.$client.close()
@@ -38,39 +84,33 @@ afterEach(() => {
 function setup() {
   const database = createMigratedTestDatabase()
   databases.push(database)
-  const env = {
-    DB: d1Binding(database.$client),
-    ANALYTICS: { writeDataPoint: () => undefined },
-    EMAIL: { send: () => Promise.reject(new Error("Email is not used in these tests.")) },
-  } as unknown as Cloudflare.Env
-  return { database, env }
+  return { database, env: testEnv(database) }
 }
 
 function queueMessage(body: unknown) {
   const acks: string[] = []
   const retryDelays: (number | undefined)[] = []
-  return {
-    acks,
-    retryDelays,
-    message: {
-      id: "message-1",
-      timestamp: new Date(),
-      body,
-      attempts: 5,
-      ack: () => acks.push("ack"),
-      retry: (options?: QueueRetryOptions) => {
-        acks.push("retry")
-        retryDelays.push(options?.delaySeconds)
-      },
-    } as unknown as Message,
+  const message: Message = {
+    id: "message-1",
+    timestamp: utcDate("2026-11-01T00:00:00.000Z"),
+    body,
+    attempts: 5,
+    ack: () => {
+      acks.push("ack")
+    },
+    retry: (options?: QueueRetryOptions) => {
+      acks.push("retry")
+      retryDelays.push(options?.delaySeconds)
+    },
   }
+  return { acks, retryDelays, message }
 }
 
-function outboxRow(database: ReturnType<typeof setup>["database"], id: string) {
+function outboxRow(database: TestDatabase, id: string) {
   return database.select().from(schema.outbox).where(eq(schema.outbox.id, id)).get()
 }
 
-function seedCampaignDelivery(database: ReturnType<typeof setup>["database"]) {
+function seedCampaignDelivery(database: TestDatabase) {
   const job = productEmailJob("recipient", "campaign")
   database
     .insert(schema.user)
@@ -98,7 +138,7 @@ function seedCampaignDelivery(database: ReturnType<typeof setup>["database"]) {
   return job
 }
 
-function deliveryStatus(database: ReturnType<typeof setup>["database"], id: string) {
+function deliveryStatus(database: TestDatabase, id: string) {
   return database
     .select({ status: schema.emailCampaignDeliveries.status })
     .from(schema.emailCampaignDeliveries)
@@ -117,7 +157,7 @@ describe("job consumer", () => {
     const { database, env } = setup()
     const { acks, message } = queueMessage(cacheJob)
 
-    await handleQueue({ queue: "jobs", messages: [message] } as unknown as MessageBatch, env)
+    await handleQueue(queueBatch("jobs", message), env)
 
     expect(acks).toEqual(["ack"])
     expect(purgedTags).toEqual([[FEED_CACHE_TAG]])
@@ -129,7 +169,7 @@ describe("job consumer", () => {
     purgeSucceeds = false
     const { acks, message, retryDelays } = queueMessage(cacheJob)
 
-    await handleQueue({ queue: "jobs", messages: [message] } as unknown as MessageBatch, env)
+    await handleQueue(queueBatch("jobs", message), env)
 
     expect(acks).toEqual(["retry"])
     expect(retryDelays).toEqual([30])
@@ -142,7 +182,7 @@ describe("job consumer", () => {
     const { env } = setup()
     const { acks, message, retryDelays } = queueMessage({ version: 1, type: "unknown" })
 
-    await handleQueue({ queue: "jobs", messages: [message] } as unknown as MessageBatch, env)
+    await handleQueue(queueBatch("jobs", message), env)
 
     expect(acks).toEqual(["retry"])
     expect(retryDelays).toEqual([30])
@@ -153,7 +193,7 @@ describe("dead-letter consumer", () => {
   test("keeps a campaign delivery that was already sent", async () => {
     const { database, env } = setup()
     const job = seedCampaignDelivery(database)
-    const completedAt = new Date("2026-11-01T00:00:00.000Z")
+    const completedAt = utcDate("2026-11-01T00:00:00.000Z")
     database
       .update(schema.outbox)
       .set({ processedAt: completedAt, completedReason: "provider-accepted" })
@@ -166,10 +206,7 @@ describe("dead-letter consumer", () => {
       .run()
     const { acks, message } = queueMessage(job)
 
-    await handleQueue(
-      { queue: "jobs-dead-letter", messages: [message] } as unknown as MessageBatch,
-      env,
-    )
+    await handleQueue(queueBatch("jobs-dead-letter", message), env)
 
     expect(acks).toEqual(["ack"])
     expect(deliveryStatus(database, job.idempotencyKey)).toBe("sent")
@@ -187,10 +224,7 @@ describe("dead-letter consumer", () => {
     const job = seedCampaignDelivery(database)
     const { acks, message } = queueMessage(job)
 
-    await handleQueue(
-      { queue: "jobs-dead-letter", messages: [message] } as unknown as MessageBatch,
-      env,
-    )
+    await handleQueue(queueBatch("jobs-dead-letter", message), env)
 
     expect(acks).toEqual(["ack"])
     expect(deliveryStatus(database, job.idempotencyKey)).toBe("dead-lettered")
@@ -205,11 +239,32 @@ describe("dead-letter consumer", () => {
 })
 
 describe("push delivery", () => {
+  const send = mock(() => Effect.void)
+  const services = Layer.mergeAll(
+    outboxRepositoryLayer,
+    Layer.succeed(PushJobResolver, {
+      resolve: () =>
+        Effect.succeed({
+          _tag: "Ready",
+          target: {
+            endpoint: "https://fcm.googleapis.com/fcm/send/author",
+            expirationTime: null,
+            keys: { p256dh: "p", auth: "a" },
+          },
+          payload: { title: "Comment", body: "Hi", url: "/", tag: "comment" },
+        } as const),
+    }),
+    Layer.succeed(PushTransport, { send }),
+  ).pipe(Layer.provideMerge(migratedTestDatabaseLayer))
+
   effectTest(
     "does not send a push again when marking the subscription fails after the provider accepted it",
     () =>
       Effect.gen(function* () {
-        const { database, env } = setup()
+        const database = yield* TestSqlite
+        const env = testEnv(database)
+        const now = (yield* currentDate).getTime()
+        send.mockClear()
         const job = commentPushJob(
           { recipientUserId: "author", subscriptionId: "author-push" },
           "c1",
@@ -224,9 +279,9 @@ describe("push delivery", () => {
             id: "author-session",
             userId: "author",
             token: "author-token",
-            createdAt: new Date(),
-            updatedAt: new Date(),
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+            createdAt: utcDate(now),
+            updatedAt: utcDate(now),
+            expiresAt: utcDate(now + 60 * 60 * 1000),
           })
           .run()
         database
@@ -245,42 +300,19 @@ describe("push delivery", () => {
         database.$client.run(
           "create trigger fail_push_success before update on push_subscriptions begin select raise(abort, 'write failed'); end",
         )
-        let sends = 0
-        const services = Layer.mergeAll(
-          outboxRepositoryLayer,
-          Layer.succeed(PushJobResolver, {
-            resolve: () =>
-              Effect.succeed({
-                _tag: "Ready",
-                target: {
-                  endpoint: "https://fcm.googleapis.com/fcm/send/author",
-                  expirationTime: null,
-                  keys: { p256dh: "p", auth: "a" },
-                },
-                payload: { title: "Comment", body: "Hi", url: "/", tag: "comment" },
-              } as const),
-          }),
-          Layer.succeed(PushTransport, {
-            send: () =>
-              Effect.sync(() => {
-                sends += 1
-              }),
-          }),
-        ).pipe(Layer.provideMerge(testDatabaseLayer(database)))
-        const deliver = () => Effect.exit(deliverPushJob(job, env).pipe(Effect.provide(services)))
 
-        const first = yield* deliver()
+        const first = yield* Effect.exit(deliverPushJob(job, env))
         // A queue retry of the same message must not reach the provider again.
         database
           .update(schema.outbox)
-          .set({ availableAt: new Date(0) })
+          .set({ availableAt: utcDate(0) })
           .where(eq(schema.outbox.id, job.idempotencyKey))
           .run()
-        const second = yield* deliver()
+        const second = yield* Effect.exit(deliverPushJob(job, env))
 
         expect(Exit.isSuccess(first)).toBe(true)
         expect(Exit.isSuccess(second)).toBe(true)
-        expect(sends).toBe(1)
+        expect(send).toHaveBeenCalledTimes(1)
         const outbox = database
           .select()
           .from(schema.outbox)
@@ -288,5 +320,6 @@ describe("push delivery", () => {
           .get()
         expect(outbox?.completedReason).toBe("provider-accepted")
       }),
+    { layer: services },
   )
 })

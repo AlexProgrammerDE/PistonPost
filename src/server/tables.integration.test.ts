@@ -7,6 +7,7 @@ import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
+import { utcDate } from "@/tests/test-time"
 
 import { cacheInvalidationJob, mediaCleanupJob, videoAccessJob } from "./jobs"
 import {
@@ -16,6 +17,11 @@ import {
   moderationStatements,
   retryJobStatements,
 } from "./tables"
+
+// The statements take the current time as a parameter, so the tests pin it.
+const now = utcDate("2026-06-01T12:00:00.000Z")
+const nowMillis = now.getTime()
+const minuteFromNow = utcDate(nowMillis + 60_000)
 
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
 afterEach(() => {
@@ -63,27 +69,25 @@ function seedJob(db: Database, values: Partial<typeof schema.outbox.$inferInsert
       campaignId: "campaign",
       recipientUserId: "test-user",
       status: "dead-lettered",
-      completedAt: new Date(),
+      completedAt: now,
     })
     .run()
 }
 
-function retry(db: Database, now = Date.now()) {
-  const auditId = crypto.randomUUID()
-  return retryJobStatements({ id: "job", actorId: "admin", auditId }, now).pipe(
+function retry(db: Database) {
+  return retryJobStatements({ id: "job", actorId: "admin", auditId: "audit-1" }, nowMillis).pipe(
     Effect.map((statements) => run(db, statements)),
   )
 }
 
 function seedPost(db: Database, status: "published" | "moderated") {
   db.insert(schema.posts)
-    .values(createPost({ id: "post", type: "video", status, publishedAt: new Date() }))
+    .values(createPost({ id: "post", type: "video", status, publishedAt: now }))
     .run()
 }
 
 function moderate(db: Database, action: "hide" | "restore") {
-  const eventId = crypto.randomUUID()
-  const now = Date.now()
+  const eventId = "moderation-event-1"
   return cacheInvalidationJob("post").pipe(
     Effect.flatMap((invalidation) => {
       const jobs = [invalidation, videoAccessJob("post", eventId)] as const
@@ -99,7 +103,7 @@ function moderate(db: Database, action: "hide" | "restore") {
           nextStatus: action === "hide" ? "moderated" : "published",
         },
         jobs,
-        now,
+        nowMillis,
       ).pipe(Effect.map((statements) => ({ jobs, changes: run(db, statements) })))
     }),
   )
@@ -109,7 +113,7 @@ describe("administrator job retry", () => {
   effectTest("resets a dead-lettered job, its delivery receipt, and records the retry", () =>
     Effect.gen(function* () {
       const db = setup()
-      seedJob(db, { deadLetteredAt: new Date(), lastError: "Queue retries exhausted." })
+      seedJob(db, { deadLetteredAt: now, lastError: "Queue retries exhausted." })
       const changes = yield* retry(db)
       expect(changes.at(-1)).toBe(1)
       expect(outboxRow(db, "job")).toMatchObject({ deadLetteredAt: null, lastError: null })
@@ -128,8 +132,8 @@ describe("administrator job retry", () => {
   effectTest("leaves a job that a worker holds or that already finished untouched", () =>
     Effect.gen(function* () {
       for (const values of [
-        { leaseExpiresAt: new Date(Date.now() + 60_000) },
-        { processedAt: new Date(), completedReason: "provider-accepted" },
+        { leaseExpiresAt: minuteFromNow },
+        { processedAt: now, completedReason: "provider-accepted" },
       ]) {
         const db = setup()
         seedJob(db, values)
@@ -146,7 +150,7 @@ describe("administrator job retry", () => {
   effectTest("recovers a job whose worker lease expired", () =>
     Effect.gen(function* () {
       const db = setup()
-      seedJob(db, { leaseExpiresAt: new Date(Date.now() - 1000), attempts: 2 })
+      seedJob(db, { leaseExpiresAt: utcDate(nowMillis - 1000), attempts: 2 })
       const changes = yield* retry(db)
       expect(changes.at(-1)).toBe(1)
       expect(outboxRow(db, "job")).toMatchObject({ leaseExpiresAt: null, attempts: 2 })
@@ -158,8 +162,8 @@ describe("administrator media cleanup", () => {
   const mediaId = "0b0d6c35-7f1c-4a55-9d4d-2f4b1c1e9a10"
   const job = mediaCleanupJob(mediaId)
   const cleanup = (db: Database) => {
-    const auditId = crypto.randomUUID()
-    return adminMediaCleanupStatements({ mediaId, actorId: "admin", auditId }, Date.now()).pipe(
+    const auditId = "audit-1"
+    return adminMediaCleanupStatements({ mediaId, actorId: "admin", auditId }, nowMillis).pipe(
       Effect.map((statements) => run(db, statements)),
     )
   }
@@ -186,7 +190,7 @@ describe("administrator media cleanup", () => {
           kind: job.type,
           payload: job,
           attempts: 5,
-          deadLetteredAt: new Date(),
+          deadLetteredAt: now,
           completedReason: "dead-lettered",
         })
         .run()
@@ -210,7 +214,7 @@ describe("administrator media cleanup", () => {
           kind: job.type,
           payload: job,
           attempts: 1,
-          leaseExpiresAt: new Date(Date.now() + 60_000),
+          leaseExpiresAt: minuteFromNow,
         })
         .run()
       const changes = yield* cleanup(db)

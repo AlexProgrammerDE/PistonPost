@@ -1,11 +1,12 @@
 import { afterEach, describe, expect } from "bun:test"
 
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { createMigratedTestDatabase } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
+import { utcDate } from "@/tests/test-time"
 
 import { cacheInvalidationJob, mediaCleanupJob } from "./jobs"
 import {
@@ -13,6 +14,11 @@ import {
   postPublishStatements,
   type Statement,
 } from "./post-lifecycle-statements"
+
+// The statements take the current time as a parameter, so the tests pin it.
+const now = utcDate("2026-06-01T12:00:00.000Z")
+const fixtureMediaId = "0b0d6c35-7f1c-4a55-9d4d-2f4b1c1e9a10"
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
 afterEach(() => {
@@ -36,15 +42,14 @@ function fixture(status: "draft" | "published" = "published") {
       createPost({
         id: "post",
         status,
-        publishedAt: status === "published" ? new Date() : null,
+        publishedAt: status === "published" ? now : null,
       }),
     )
     .run()
-  const mediaId = crypto.randomUUID()
   database
     .insert(schema.mediaAssets)
     .values({
-      id: mediaId,
+      id: fixtureMediaId,
       ownerId: "test-user",
       kind: "image",
       provider: "r2",
@@ -54,13 +59,16 @@ function fixture(status: "draft" | "published" = "published") {
       byteSize: 10,
     })
     .run()
-  database.insert(schema.postMedia).values({ postId: "post", mediaId, ordinal: 0 }).run()
+  database
+    .insert(schema.postMedia)
+    .values({ postId: "post", mediaId: fixtureMediaId, ordinal: 0 })
+    .run()
   database
     .insert(schema.comments)
-    .values({ id: crypto.randomUUID(), postId: "post", authorId: "other", content: "Nice" })
+    .values({ id: "comment", postId: "post", authorId: "other", content: "Nice" })
     .run()
   database.insert(schema.reactions).values({ postId: "post", userId: "other" }).run()
-  return { database, mediaId }
+  return { database, mediaId: fixtureMediaId }
 }
 
 function run(database: ReturnType<typeof createMigratedTestDatabase>, statements: Statement[]) {
@@ -84,7 +92,7 @@ function deletePost(
     mediaIds,
     audit: audit
       ? {
-          id: crypto.randomUUID(),
+          id: "audit-1",
           actorId,
           action: "post.delete",
           entityType: "post",
@@ -93,9 +101,8 @@ function deletePost(
         }
       : null,
   }
-  const now = Date.now()
   return cacheInvalidationJob("post").pipe(
-    Effect.flatMap((invalidation) => postDeleteStatements(post, invalidation, now)),
+    Effect.flatMap((invalidation) => postDeleteStatements(post, invalidation, now.getTime())),
     Effect.map((statements) => run(database, statements).at(-1)),
   )
 }
@@ -104,6 +111,11 @@ describe("atomic post deletion", () => {
   effectTest("deletes the post with its comments, hearts, tags, and queued cleanup", () =>
     Effect.gen(function* () {
       const { database, mediaId } = fixture()
+      const cleanupPayload = yield* encodeJson({
+        type: "media.cleanup",
+        idempotencyKey: `media.cleanup:${mediaId}`,
+        mediaId,
+      })
       const changes = yield* deletePost(database, { mediaIds: [mediaId] })
       expect(changes).toBe(1)
       expect(
@@ -117,11 +129,7 @@ describe("atomic post deletion", () => {
           .get(`media.cleanup:${mediaId}`),
       ).toEqual({
         kind: "media.cleanup",
-        payload: JSON.stringify({
-          type: "media.cleanup",
-          idempotencyKey: `media.cleanup:${mediaId}`,
-          mediaId,
-        }),
+        payload: cleanupPayload,
       })
       expect(
         count(database, "select count(*) as count from outbox where kind = 'cache.invalidate'"),
@@ -133,6 +141,7 @@ describe("atomic post deletion", () => {
   effectTest("records an audit event when an admin deletes another user's post", () =>
     Effect.gen(function* () {
       const { database } = fixture()
+      const metadata = yield* encodeJson({ authorId: "test-user" })
       const changes = yield* deletePost(database, { actorId: "admin", audit: true })
       expect(changes).toBe(1)
       expect(
@@ -144,7 +153,7 @@ describe("atomic post deletion", () => {
         action: "post.delete",
         entity_type: "post",
         entity_id: "post",
-        metadata: JSON.stringify({ authorId: "test-user" }),
+        metadata,
       })
     }),
   )
@@ -181,10 +190,9 @@ function publish(
   database: ReturnType<typeof createMigratedTestDatabase>,
   { authorId = "test-user", version = 1 } = {},
 ) {
-  const now = Date.now()
   return cacheInvalidationJob("post").pipe(
     Effect.flatMap((invalidation) =>
-      postPublishStatements({ id: "post", version, authorId }, invalidation, now),
+      postPublishStatements({ id: "post", version, authorId }, invalidation, now.getTime()),
     ),
     Effect.map((statements) => run(database, statements).at(-1)),
   )

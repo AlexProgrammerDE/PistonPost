@@ -1,11 +1,11 @@
-import { afterEach, describe, expect } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
 import { Effect, Layer } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
+import { migratedTestDatabaseLayer, TestSqlite } from "@/db/test-database"
 import {
   commentEmailJob,
   replyEmailJob,
@@ -13,18 +13,18 @@ import {
   type EmailDeliveryJob,
 } from "@/email/jobs"
 import { effectTest } from "@/tests/effect-test"
+import { currentDate, utcDate } from "@/tests/test-time"
 
 import { EmailJobResolver, emailJobResolverLayer } from "./email-job-resolver"
 
-const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
+const layer = emailJobResolverLayer({
+  baseURL: "https://pistonpost.test",
+  unsubscribeSecret: Effect.succeed("test-unsubscribe-secret-with-enough-length"),
+}).pipe(Layer.provideMerge(migratedTestDatabaseLayer))
 
-afterEach(() => {
-  for (const database of databases.splice(0)) database.$client.close()
-})
-
-function setup() {
-  const database = createMigratedTestDatabase()
-  databases.push(database)
+const setup = Effect.gen(function* () {
+  const database = yield* TestSqlite
+  const now = yield* currentDate
   database
     .insert(schema.user)
     .values([
@@ -39,7 +39,7 @@ function setup() {
         id: "post",
         authorId: "author",
         status: "published",
-        publishedAt: new Date(),
+        publishedAt: now,
       }),
     )
     .run()
@@ -57,15 +57,8 @@ function setup() {
       },
     ])
     .run()
-  const layer = emailJobResolverLayer({
-    baseURL: "https://pistonpost.test",
-    unsubscribeSecret: Effect.succeed("test-unsubscribe-secret-with-enough-length"),
-  }).pipe(Layer.provide(testDatabaseLayer(database)))
-  const resolve = (job: EmailDeliveryJob) =>
-    Effect.gen(function* () {
-      const resolver = yield* EmailJobResolver
-      return yield* resolver.resolve(job)
-    }).pipe(Effect.provide(layer))
+  const resolver = yield* EmailJobResolver
+  const resolve = (job: EmailDeliveryJob) => resolver.resolve(job)
   const ban = (banExpires: Date | null) => {
     database
       .update(schema.user)
@@ -74,13 +67,10 @@ function setup() {
       .run()
   }
   return { database, resolve, ban }
-}
+})
 
 /** Records an email change the way the auth route does after Better Auth swapped the address. */
-function changeEmail(
-  database: ReturnType<typeof setup>["database"],
-  metadata: Record<string, string>,
-) {
+function changeEmail(database: TestSqlite["Service"], metadata: Record<string, string>) {
   database
     .update(schema.user)
     .set({ email: "new-author@example.com" })
@@ -100,91 +90,111 @@ function changeEmail(
 }
 
 describe("email job resolver", () => {
-  effectTest("sends comment and reply emails from an account in good standing", () =>
-    Effect.gen(function* () {
-      const { resolve } = setup()
+  effectTest(
+    "sends comment and reply emails from an account in good standing",
+    () =>
+      Effect.gen(function* () {
+        const { resolve } = yield* setup
 
-      const comment = yield* resolve(commentEmailJob("author", "comment"))
-      expect(comment).toMatchObject({
-        _tag: "Ready",
-        to: "author@example.com",
-      })
-      const reply = yield* resolve(replyEmailJob("author", "reply"))
-      expect(reply).toMatchObject({
-        _tag: "Ready",
-        to: "author@example.com",
-      })
-    }),
+        const comment = yield* resolve(commentEmailJob("author", "comment"))
+        expect(comment).toMatchObject({
+          _tag: "Ready",
+          to: "author@example.com",
+        })
+        const reply = yield* resolve(replyEmailJob("author", "reply"))
+        expect(reply).toMatchObject({
+          _tag: "Ready",
+          to: "author@example.com",
+        })
+      }),
+    { layer },
   )
 
-  effectTest("skips comment and reply emails once the commenter is banned", () =>
-    Effect.gen(function* () {
-      const { resolve, ban } = setup()
-      ban(null)
+  effectTest(
+    "skips comment and reply emails once the commenter is banned",
+    () =>
+      Effect.gen(function* () {
+        const { resolve, ban } = yield* setup
+        ban(null)
 
-      const comment = yield* resolve(commentEmailJob("author", "comment"))
-      expect(comment).toEqual({
-        _tag: "Skip",
-        reason: "content-unavailable",
-      })
-      const reply = yield* resolve(replyEmailJob("author", "reply"))
-      expect(reply).toEqual({
-        _tag: "Skip",
-        reason: "content-unavailable",
-      })
-    }),
+        const comment = yield* resolve(commentEmailJob("author", "comment"))
+        expect(comment).toEqual({
+          _tag: "Skip",
+          reason: "content-unavailable",
+        })
+        const reply = yield* resolve(replyEmailJob("author", "reply"))
+        expect(reply).toEqual({
+          _tag: "Skip",
+          reason: "content-unavailable",
+        })
+      }),
+    { layer },
   )
 
-  effectTest("sends again after the commenter's ban expires", () =>
-    Effect.gen(function* () {
-      const { resolve, ban } = setup()
-      ban(new Date(Date.now() - 60_000))
+  effectTest(
+    "sends again after the commenter's ban expires",
+    () =>
+      Effect.gen(function* () {
+        const { resolve, ban } = yield* setup
+        const now = yield* currentDate
+        ban(utcDate(now.getTime() - 60_000))
 
-      const comment = yield* resolve(commentEmailJob("author", "comment"))
-      expect(comment).toMatchObject({ _tag: "Ready" })
-    }),
+        const comment = yield* resolve(commentEmailJob("author", "comment"))
+        expect(comment).toMatchObject({ _tag: "Ready" })
+      }),
+    { layer },
   )
 
-  effectTest("warns the replaced address and confirms the new address after an email change", () =>
-    Effect.gen(function* () {
-      const { database, resolve } = setup()
-      changeEmail(database, { previousEmail: "author@example.com" })
+  effectTest(
+    "warns the replaced address and confirms the new address after an email change",
+    () =>
+      Effect.gen(function* () {
+        const { database, resolve } = yield* setup
+        changeEmail(database, { previousEmail: "author@example.com" })
 
-      const previous = yield* resolve(securityEmailJob("author", "email-change", "previous-email"))
-      const current = yield* resolve(securityEmailJob("author", "email-change"))
+        const previous = yield* resolve(
+          securityEmailJob("author", "email-change", "previous-email"),
+        )
+        const current = yield* resolve(securityEmailJob("author", "email-change"))
 
-      expect(previous).toMatchObject({
-        _tag: "Ready",
-        to: "author@example.com",
-        channel: "authentication",
-        content: { template: "email-changed", heading: "Your email address changed" },
-      })
-      expect(current).toMatchObject({
-        _tag: "Ready",
-        to: "new-author@example.com",
-        content: { template: "email-changed", heading: "This is now your PistonPost email" },
-      })
-    }),
+        expect(previous).toMatchObject({
+          _tag: "Ready",
+          to: "author@example.com",
+          channel: "authentication",
+          content: { template: "email-changed", heading: "Your email address changed" },
+        })
+        expect(current).toMatchObject({
+          _tag: "Ready",
+          to: "new-author@example.com",
+          content: { template: "email-changed", heading: "This is now your PistonPost email" },
+        })
+      }),
+    { layer },
   )
 
-  effectTest("skips the previous-address warning once maintenance removed the address", () =>
-    Effect.gen(function* () {
-      const { database, resolve } = setup()
-      changeEmail(database, {})
+  effectTest(
+    "skips the previous-address warning once maintenance removed the address",
+    () =>
+      Effect.gen(function* () {
+        const { database, resolve } = yield* setup
+        changeEmail(database, {})
 
-      const previous = yield* resolve(securityEmailJob("author", "email-change", "previous-email"))
-      expect(previous).toEqual({
-        _tag: "Skip",
-        reason: "previous-email-unavailable",
-      })
-    }),
+        const previous = yield* resolve(
+          securityEmailJob("author", "email-change", "previous-email"),
+        )
+        expect(previous).toEqual({
+          _tag: "Skip",
+          reason: "previous-email-unavailable",
+        })
+      }),
+    { layer },
   )
 
   effectTest(
     "skips the previous-address warning when the account switched back to that address",
     () =>
       Effect.gen(function* () {
-        const { database, resolve } = setup()
+        const { database, resolve } = yield* setup
         changeEmail(database, { previousEmail: "NEW-author@example.com" })
 
         const previous = yield* resolve(
@@ -195,5 +205,6 @@ describe("email job resolver", () => {
           reason: "previous-email-in-use",
         })
       }),
+    { layer },
   )
 })

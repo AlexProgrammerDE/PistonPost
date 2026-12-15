@@ -31,6 +31,28 @@ import {
 import { PushJobResolver, pushJobResolverLayer } from "./push-job-resolver"
 import { QueueDeliveryError, queueFailure, withOutboxClaim } from "./queue-job"
 
+/** The bindings and variables that the queue consumer uses. */
+export type QueueEnv = Pick<
+  Cloudflare.Env,
+  | "ANALYTICS"
+  | "AUTH_EMAIL_FROM"
+  | "DB"
+  | "EMAIL"
+  | "EMAIL_UNSUBSCRIBE_SECRET"
+  | "MARKETING_EMAIL_FROM"
+  | "NOTIFICATIONS_EMAIL_FROM"
+  | "PUBLIC_APP_URL"
+  | "SUPPORT_EMAIL"
+  | "VAPID_PRIVATE_KEY"
+  | "VAPID_PUBLIC_KEY"
+  | "VAPID_SUBJECT"
+> &
+  Readonly<{
+    MEDIA: Pick<R2Bucket, "delete">
+    STREAM: { video: (id: string) => Pick<StreamVideoHandle, "delete" | "update"> }
+    JOBS: Pick<Cloudflare.Env["JOBS"], "sendBatch">
+  }>
+
 /** Fails with the caller's operation name, so the outbox records which purge failed. */
 const purgeCacheTags = Effect.fn("Queue.purgeCacheTags")(function* (
   operation: string,
@@ -58,7 +80,7 @@ const readSecret = Effect.fn("Queue.readSecret")(function* (
 
 const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
   job: InternalJob,
-  env: Cloudflare.Env,
+  env: QueueEnv,
 ) {
   return yield* withOutboxClaim(job, (claim) =>
     Effect.gen(function* () {
@@ -144,7 +166,7 @@ const deliverInternalJob = Effect.fn("Queue.deliverInternalJob")(function* (
 
 const deliverEmailJob = Effect.fn("Queue.deliverEmailJob")(function* (
   job: EmailDeliveryJob,
-  env: Cloudflare.Env,
+  env: QueueEnv,
 ) {
   return yield* withOutboxClaim(job, (claim) =>
     Effect.gen(function* () {
@@ -222,7 +244,7 @@ const deliverEmailJob = Effect.fn("Queue.deliverEmailJob")(function* (
 
 export const deliverPushJob = Effect.fn("Queue.deliverPushJob")(function* (
   job: PushDeliveryJob,
-  env: Cloudflare.Env,
+  env: QueueEnv,
 ) {
   return yield* withOutboxClaim(job, (claim) =>
     Effect.gen(function* () {
@@ -301,10 +323,7 @@ export const deliverPushJob = Effect.fn("Queue.deliverPushJob")(function* (
   )
 })
 
-const processQueueBody = Effect.fn("Queue.processBody")(function* (
-  body: unknown,
-  env: Cloudflare.Env,
-) {
+const processQueueBody = Effect.fn("Queue.processBody")(function* (body: unknown, env: QueueEnv) {
   const internal = Schema.decodeUnknownResult(internalJobSchema, { errors: "all" })(body)
   if (Result.isSuccess(internal)) {
     yield* deliverInternalJob(internal.success, env)
@@ -366,7 +385,7 @@ function isLegacyEmailJob(body: unknown) {
 
 const handleDeadLetter = Effect.fn("handleDeadLetter")(function* (
   batch: MessageBatch,
-  env: Cloudflare.Env,
+  env: QueueEnv,
 ) {
   yield* Effect.forEach(
     batch.messages,
@@ -444,7 +463,7 @@ const handleDeadLetter = Effect.fn("handleDeadLetter")(function* (
 
 const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
   batch: MessageBatch,
-  env: Cloudflare.Env,
+  env: QueueEnv,
 ) {
   // Messages in one batch share one secret read. A failed read fails every push in the batch.
   const vapidPrivateKey = yield* Effect.cached(
@@ -506,7 +525,7 @@ const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
 })
 
 /** Queue consumer entry point. Each batch runs as one Effect. */
-export function handleQueue(batch: MessageBatch, env: Cloudflare.Env) {
+export function handleQueue(batch: MessageBatch, env: QueueEnv) {
   return runServerBoundary(
     batch.queue.endsWith("-dead-letter")
       ? handleDeadLetter(batch, env)

@@ -33,7 +33,7 @@ function fixture(kind: "image" | "avatar") {
     .insert(schema.posts)
     .values(createPost({ id: "post", type: "images", textContent: null }))
     .run()
-  const assetId = crypto.randomUUID()
+  const assetId = "00000000-0000-4000-8000-000000000001"
   database
     .insert(schema.mediaAssets)
     .values({
@@ -66,11 +66,11 @@ function runFinalize(
   )
 }
 
-function finalized(assetId: string, r2Key: string) {
+function finalized(assetId: string, r2Key: string, finalizeToken = "finalize-token") {
   return {
     assetId,
     r2Key,
-    finalizeToken: crypto.randomUUID(),
+    finalizeToken,
     mimeType: "image/png",
     byteSize: 10,
     width: 64,
@@ -85,7 +85,7 @@ function avatarTarget(assetId: string) {
     kind: "avatar" as const,
     userId: "test-user",
     image: `/media/image/${assetId}/avatar`,
-    auditEventId: crypto.randomUUID(),
+    auditEventId: `audit-${assetId}`,
   }
 }
 
@@ -175,7 +175,7 @@ describe("image upload finalization", () => {
     Effect.gen(function* () {
       const { database, assetId, r2Key } = fixture("avatar")
       run(database, [reserveImageUploadKeyStatement(assetId, r2Key)])
-      const previousAvatarId = crypto.randomUUID()
+      const previousAvatarId = "00000000-0000-4000-8000-000000000004"
       database.$client.run("update profiles set avatar_media_id = ? where user_id = 'test-user'", [
         previousAvatarId,
       ])
@@ -185,7 +185,11 @@ describe("image upload finalization", () => {
         image: `/media/image/${assetId}/avatar`,
         auditEventId,
       })
-      const firstChanges = yield* runFinalize(database, finalized(assetId, r2Key), avatar("first"))
+      const firstChanges = yield* runFinalize(
+        database,
+        finalized(assetId, r2Key, "first-attempt"),
+        avatar("first"),
+      )
       expect(firstChanges).toEqual([1, 1, 1, 1, 1])
       expect(
         database.$client
@@ -204,7 +208,8 @@ describe("image upload finalization", () => {
       const before = database.$client.serialize()
       const secondChanges = yield* runFinalize(
         database,
-        finalized(assetId, r2Key),
+        // A parallel attempt carries its own finalize token.
+        finalized(assetId, r2Key, "second-attempt"),
         avatar("second"),
       )
       expect(secondChanges).toEqual([0, 0, 0, 0, 0])
@@ -215,7 +220,7 @@ describe("image upload finalization", () => {
   effectTest("parallel avatar replacements queue cleanup for every replaced avatar", () =>
     Effect.gen(function* () {
       const { database, assetId: first, r2Key: firstKey } = fixture("avatar")
-      const second = crypto.randomUUID()
+      const second = "00000000-0000-4000-8000-000000000002"
       const secondKey = `users/test-user/avatars/${second}/checksum`
       database
         .insert(schema.mediaAssets)
@@ -231,7 +236,7 @@ describe("image upload finalization", () => {
           providerMetadata: {},
         })
         .run()
-      const original = crypto.randomUUID()
+      const original = "00000000-0000-4000-8000-000000000003"
       database.$client.run("update profiles set avatar_media_id = ? where user_id = 'test-user'", [
         original,
       ])
@@ -250,12 +255,13 @@ describe("image upload finalization", () => {
           .query("select json_extract(payload, '$.mediaId') as mediaId from outbox order by rowid")
           .all(),
       ).toEqual([{ mediaId: original }, { mediaId: first }])
-      const payloads = database.$client
-        .query<{ payload: string }, []>("select payload from outbox order by rowid")
-        .all()
-        .map(({ payload }) =>
-          Schema.decodeSync(Schema.fromJsonString(mediaCleanupJobSchema))(payload),
-        )
+      const payloads = yield* Effect.forEach(
+        database.$client
+          .query<{ payload: string }, []>("select payload from outbox order by rowid")
+          .all(),
+        ({ payload }) => Schema.decodeEffect(Schema.fromJsonString(mediaCleanupJobSchema))(payload),
+        { concurrency: 1 },
+      )
       expect(payloads).toEqual([mediaCleanupJob(original), mediaCleanupJob(first)])
     }),
   )

@@ -1,26 +1,22 @@
-import { afterEach, describe, expect } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
 import { Effect, Layer } from "effect"
 
 import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
-import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
+import { migratedTestDatabaseLayer, TestSqlite } from "@/db/test-database"
 import { commentPushJob, replyPushJob, type PushDeliveryJob } from "@/push/jobs"
 import { effectTest } from "@/tests/effect-test"
+import { currentDate, utcDate } from "@/tests/test-time"
 
 import { PushJobResolver, pushJobResolverLayer } from "./push-job-resolver"
 
-const databases: ReturnType<typeof createMigratedTestDatabase>[] = []
+const layer = pushJobResolverLayer.pipe(Layer.provideMerge(migratedTestDatabaseLayer))
 
-afterEach(() => {
-  for (const database of databases.splice(0)) database.$client.close()
-})
-
-function setup() {
-  const database = createMigratedTestDatabase()
-  databases.push(database)
-  const now = Date.now()
+const setup = Effect.gen(function* () {
+  const database = yield* TestSqlite
+  const now = (yield* currentDate).getTime()
   database
     .insert(schema.user)
     .values([
@@ -34,9 +30,9 @@ function setup() {
       id: "author-session",
       userId: "author",
       token: "author-token",
-      createdAt: new Date(now),
-      updatedAt: new Date(now),
-      expiresAt: new Date(now + 60 * 60 * 1000),
+      createdAt: utcDate(now),
+      updatedAt: utcDate(now),
+      expiresAt: utcDate(now + 60 * 60 * 1000),
     })
     .run()
   database
@@ -58,7 +54,7 @@ function setup() {
         id: "post",
         authorId: "author",
         status: "published",
-        publishedAt: new Date(now),
+        publishedAt: utcDate(now),
       }),
     )
     .run()
@@ -77,11 +73,8 @@ function setup() {
     ])
     .run()
   const identity = { recipientUserId: "author", subscriptionId: "author-push" }
-  const resolve = (job: PushDeliveryJob) =>
-    Effect.gen(function* () {
-      const resolver = yield* PushJobResolver
-      return yield* resolver.resolve(job)
-    }).pipe(Effect.provide(pushJobResolverLayer.pipe(Layer.provide(testDatabaseLayer(database)))))
+  const resolver = yield* PushJobResolver
+  const resolve = (job: PushDeliveryJob) => resolver.resolve(job)
   const ban = (banExpires: Date | null) => {
     database
       .update(schema.user)
@@ -90,51 +83,61 @@ function setup() {
       .run()
   }
   return { identity, resolve, ban }
-}
+})
 
 describe("push job resolver", () => {
-  effectTest("delivers comment and reply pushes from an account in good standing", () =>
-    Effect.gen(function* () {
-      const { identity, resolve } = setup()
+  effectTest(
+    "delivers comment and reply pushes from an account in good standing",
+    () =>
+      Effect.gen(function* () {
+        const { identity, resolve } = yield* setup
 
-      const comment = yield* resolve(commentPushJob(identity, "comment"))
-      expect(comment).toMatchObject({
-        _tag: "Ready",
-        payload: { url: "/post/post#comment-comment" },
-      })
-      const reply = yield* resolve(replyPushJob(identity, "reply"))
-      expect(reply).toMatchObject({
-        _tag: "Ready",
-        payload: { url: "/post/post#comment-reply" },
-      })
-    }),
+        const comment = yield* resolve(commentPushJob(identity, "comment"))
+        expect(comment).toMatchObject({
+          _tag: "Ready",
+          payload: { url: "/post/post#comment-comment" },
+        })
+        const reply = yield* resolve(replyPushJob(identity, "reply"))
+        expect(reply).toMatchObject({
+          _tag: "Ready",
+          payload: { url: "/post/post#comment-reply" },
+        })
+      }),
+    { layer },
   )
 
-  effectTest("skips comment and reply pushes once the commenter is banned", () =>
-    Effect.gen(function* () {
-      const { identity, resolve, ban } = setup()
-      ban(null)
+  effectTest(
+    "skips comment and reply pushes once the commenter is banned",
+    () =>
+      Effect.gen(function* () {
+        const { identity, resolve, ban } = yield* setup
+        ban(null)
 
-      const comment = yield* resolve(commentPushJob(identity, "comment"))
-      expect(comment).toEqual({
-        _tag: "Skip",
-        reason: "comment-unavailable",
-      })
-      const reply = yield* resolve(replyPushJob(identity, "reply"))
-      expect(reply).toEqual({
-        _tag: "Skip",
-        reason: "comment-unavailable",
-      })
-    }),
+        const comment = yield* resolve(commentPushJob(identity, "comment"))
+        expect(comment).toEqual({
+          _tag: "Skip",
+          reason: "comment-unavailable",
+        })
+        const reply = yield* resolve(replyPushJob(identity, "reply"))
+        expect(reply).toEqual({
+          _tag: "Skip",
+          reason: "comment-unavailable",
+        })
+      }),
+    { layer },
   )
 
-  effectTest("delivers again after the commenter's ban expires", () =>
-    Effect.gen(function* () {
-      const { identity, resolve, ban } = setup()
-      ban(new Date(Date.now() - 60_000))
+  effectTest(
+    "delivers again after the commenter's ban expires",
+    () =>
+      Effect.gen(function* () {
+        const { identity, resolve, ban } = yield* setup
+        const now = yield* currentDate
+        ban(utcDate(now.getTime() - 60_000))
 
-      const comment = yield* resolve(commentPushJob(identity, "comment"))
-      expect(comment).toMatchObject({ _tag: "Ready" })
-    }),
+        const comment = yield* resolve(commentPushJob(identity, "comment"))
+        expect(comment).toMatchObject({ _tag: "Ready" })
+      }),
+    { layer },
   )
 })

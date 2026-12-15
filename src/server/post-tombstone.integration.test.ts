@@ -1,4 +1,4 @@
-import { afterEach, describe, expect } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
 import { Effect, Record as EffectRecord } from "effect"
@@ -6,27 +6,18 @@ import { Effect, Record as EffectRecord } from "effect"
 import { createPost, createUser } from "@/db/factories"
 import { getPublishedPostRead } from "@/db/public-read-model"
 import { auditEvents, posts, profiles, user } from "@/db/schema"
-import { createMigratedTestDatabase, testDatabaseLayer } from "@/db/test-database"
+import { migratedTestDatabaseLayer, TestSqlite } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
+import { utcDate } from "@/tests/test-time"
 
 import { findModeratedPostTombstone } from "./post-tombstone"
 import { requestActor } from "./request-session"
 
-let close: (() => void) | undefined
+const now = utcDate("2026-11-20T12:00:00.000Z")
+const publishedAt = utcDate("2026-11-01T00:00:00.000Z")
 
-afterEach(() => {
-  close?.()
-  close = undefined
-})
-
-const now = new Date("2026-11-20T12:00:00.000Z")
-const publishedAt = new Date("2026-11-01T00:00:00.000Z")
-
-function seedDatabase() {
-  const database = createMigratedTestDatabase()
-  close = () => {
-    database.$client.close()
-  }
+const seedDatabase = Effect.gen(function* () {
+  const database = yield* TestSqlite
   database
     .insert(user)
     .values([
@@ -70,7 +61,7 @@ function seedDatabase() {
         status: "moderated",
         publishedAt,
         moderationReason: "Spam links in every caption",
-        updatedAt: new Date("2026-11-19T00:00:00.000Z"),
+        updatedAt: utcDate("2026-11-19T00:00:00.000Z"),
       }),
     ])
     .run()
@@ -83,7 +74,7 @@ function seedDatabase() {
         action: "post.hide",
         entityType: "post",
         entityId: "moderated",
-        createdAt: new Date("2026-11-10T00:00:00.000Z"),
+        createdAt: utcDate("2026-11-10T00:00:00.000Z"),
       },
       {
         id: "restore-1",
@@ -91,7 +82,7 @@ function seedDatabase() {
         action: "post.restore",
         entityType: "post",
         entityId: "moderated",
-        createdAt: new Date("2026-11-11T00:00:00.000Z"),
+        createdAt: utcDate("2026-11-11T00:00:00.000Z"),
       },
       {
         id: "hide-2",
@@ -99,14 +90,12 @@ function seedDatabase() {
         action: "post.hide",
         entityType: "post",
         entityId: "moderated",
-        createdAt: new Date("2026-11-12T00:00:00.000Z"),
+        createdAt: utcDate("2026-11-12T00:00:00.000Z"),
       },
     ])
     .run()
   return database
-}
-
-type TestDatabase = ReturnType<typeof seedDatabase>
+})
 
 const viewers = {
   anonymous: null,
@@ -118,20 +107,16 @@ const viewers = {
 /** What each viewer gets on the post page: the post, a tombstone, or not found. */
 type PageResult = "post" | "tombstone" | "not-found"
 
-function postPageResults(database: TestDatabase, postId: string) {
+function postPageResults(postId: string) {
   return Effect.gen(function* () {
     const results: Partial<Record<keyof typeof viewers, PageResult>> = {}
     for (const name of EffectRecord.keys(viewers)) {
       const viewer = viewers[name]
       // The post page loads the shared post first and asks for a tombstone only when it is missing.
-      const post = yield* getPublishedPostRead(postId).pipe(
-        Effect.provide(testDatabaseLayer(database)),
-      )
+      const post = yield* getPublishedPostRead(postId)
       const tombstone = post
         ? null
-        : yield* findModeratedPostTombstone(requestActor(viewer, now), postId, now).pipe(
-            Effect.provide(testDatabaseLayer(database)),
-          )
+        : yield* findModeratedPostTombstone(requestActor(viewer, now), postId, now)
       results[name] = post ? "post" : tombstone ? "tombstone" : "not-found"
     }
     return results
@@ -158,99 +143,112 @@ describe("post page visibility", () => {
       "missing",
       { anonymous: "not-found", owner: "not-found", admin: "not-found", other: "not-found" },
     ],
-  ] as const)("resolves a %s post for each viewer", (postId, expected) =>
-    Effect.gen(function* () {
-      const database = seedDatabase()
-      const results = yield* postPageResults(database, postId)
-      expect(results).toEqual(expected)
-    }),
+  ] as const)(
+    "resolves a %s post for each viewer",
+    (postId, expected) =>
+      Effect.gen(function* () {
+        yield* seedDatabase
+        const results = yield* postPageResults(postId)
+        expect(results).toEqual(expected)
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 
-  effectTest("tells the owner and an administrator what was hidden, when, and why", () =>
-    Effect.gen(function* () {
-      const database = seedDatabase()
-      const owner = yield* findModeratedPostTombstone(
-        requestActor(viewers.owner, now),
-        "moderated",
-        now,
-      ).pipe(Effect.provide(testDatabaseLayer(database)))
-      const admin = yield* findModeratedPostTombstone(
-        requestActor(viewers.admin, now),
-        "moderated",
-        now,
-      ).pipe(Effect.provide(testDatabaseLayer(database)))
-      const expected = {
-        kind: "moderated" as const,
-        id: "moderated",
-        type: "images" as const,
-        title: "Weekend dump",
-        moderationReason: "Spam links in every caption",
-        // The latest hide, not the post's update time, which an edit can move.
-        hiddenAt: new Date("2026-11-12T00:00:00.000Z"),
-        author: { name: "Owner", username: "Owner", normalizedUsername: "owner" },
-      }
-      expect(owner).toEqual({ ...expected, viewer: "owner" })
-      expect(admin).toEqual({ ...expected, viewer: "admin" })
-    }),
-  )
-
-  effectTest("leaves the hide time empty when the audit log has no hide event", () =>
-    Effect.gen(function* () {
-      const database = seedDatabase()
-      database.delete(auditEvents).where(eq(auditEvents.entityId, "moderated")).run()
-      const tombstone = yield* findModeratedPostTombstone(
-        requestActor(viewers.owner, now),
-        "moderated",
-        now,
-      ).pipe(Effect.provide(testDatabaseLayer(database)))
-      expect(tombstone?.hiddenAt).toBeNull()
-    }),
-  )
-
-  effectTest("treats a banned administrator and a banned owner as strangers", () =>
-    Effect.gen(function* () {
-      const database = seedDatabase()
-      const banExpires = new Date("2026-12-01T00:00:00.000Z")
-      for (const viewer of [
-        { ...viewers.admin, banned: true, banExpires },
-        { ...viewers.owner, banned: true, banExpires: null },
-      ]) {
-        const tombstone = yield* findModeratedPostTombstone(
-          requestActor(viewer, now),
+  effectTest(
+    "tells the owner and an administrator what was hidden, when, and why",
+    () =>
+      Effect.gen(function* () {
+        yield* seedDatabase
+        const owner = yield* findModeratedPostTombstone(
+          requestActor(viewers.owner, now),
           "moderated",
           now,
-        ).pipe(Effect.provide(testDatabaseLayer(database)))
-        expect(tombstone).toBeNull()
-      }
-      const expiredBan = { ...viewers.admin, banned: true, banExpires: publishedAt }
-      const tombstone = yield* findModeratedPostTombstone(
-        requestActor(expiredBan, now),
-        "moderated",
-        now,
-      ).pipe(Effect.provide(testDatabaseLayer(database)))
-      expect(tombstone).not.toBeNull()
-    }),
+        )
+        const admin = yield* findModeratedPostTombstone(
+          requestActor(viewers.admin, now),
+          "moderated",
+          now,
+        )
+        const expected = {
+          kind: "moderated" as const,
+          id: "moderated",
+          type: "images" as const,
+          title: "Weekend dump",
+          moderationReason: "Spam links in every caption",
+          // The latest hide, not the post's update time, which an edit can move.
+          hiddenAt: utcDate("2026-11-12T00:00:00.000Z"),
+          author: { name: "Owner", username: "Owner", normalizedUsername: "owner" },
+        }
+        expect(owner).toEqual({ ...expected, viewer: "owner" })
+        expect(admin).toEqual({ ...expected, viewer: "admin" })
+      }),
+    { layer: migratedTestDatabaseLayer },
+  )
+
+  effectTest(
+    "leaves the hide time empty when the audit log has no hide event",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* seedDatabase
+        database.delete(auditEvents).where(eq(auditEvents.entityId, "moderated")).run()
+        const tombstone = yield* findModeratedPostTombstone(
+          requestActor(viewers.owner, now),
+          "moderated",
+          now,
+        )
+        expect(tombstone?.hiddenAt).toBeNull()
+      }),
+    { layer: migratedTestDatabaseLayer },
+  )
+
+  effectTest(
+    "treats a banned administrator and a banned owner as strangers",
+    () =>
+      Effect.gen(function* () {
+        yield* seedDatabase
+        const banExpires = utcDate("2026-12-01T00:00:00.000Z")
+        for (const viewer of [
+          { ...viewers.admin, banned: true, banExpires },
+          { ...viewers.owner, banned: true, banExpires: null },
+        ]) {
+          const tombstone = yield* findModeratedPostTombstone(
+            requestActor(viewer, now),
+            "moderated",
+            now,
+          )
+          expect(tombstone).toBeNull()
+        }
+        const expiredBan = { ...viewers.admin, banned: true, banExpires: publishedAt }
+        const tombstone = yield* findModeratedPostTombstone(
+          requestActor(expiredBan, now),
+          "moderated",
+          now,
+        )
+        expect(tombstone).not.toBeNull()
+      }),
+    { layer: migratedTestDatabaseLayer },
   )
 
   effectTest(
     "keeps a banned author's published post hidden but shows administrators its tombstone",
     () =>
       Effect.gen(function* () {
-        const database = seedDatabase()
+        const database = yield* seedDatabase
         database
           .update(user)
           .set({ banned: true, banExpires: null })
           .where(eq(user.id, "owner"))
           .run()
-        const publicResults = yield* postPageResults(database, "public")
+        const publicResults = yield* postPageResults("public")
         expect(publicResults).toEqual({
           anonymous: "not-found",
           owner: "not-found",
           admin: "not-found",
           other: "not-found",
         })
-        const moderatedResults = yield* postPageResults(database, "moderated")
+        const moderatedResults = yield* postPageResults("moderated")
         expect(moderatedResults.admin).toBe("tombstone")
       }),
+    { layer: migratedTestDatabaseLayer },
   )
 })

@@ -7,7 +7,7 @@ export type OperationalEvent =
   | "request.rejected"
 
 export function writeOperationalEvent(
-  env: Cloudflare.Env,
+  env: Pick<Cloudflare.Env, "ANALYTICS">,
   event: OperationalEvent,
   dimensions: readonly string[] = [],
   measurements: readonly number[] = [],
