@@ -2,10 +2,11 @@ import { expect } from "bun:test"
 
 import { localization } from "@better-auth-ui/core"
 import { type AnyFormApi, FieldApi, FormApi } from "@tanstack/react-form"
-import { Effect, Result } from "effect"
+import { Effect } from "effect"
 
 import { AuthCallError } from "@/lib/auth/auth-action-atom"
 import { effectTest } from "@/tests/effect-test"
+import { runTestPromise } from "@/tests/run-test-effect"
 
 import { runAuthFormAction, showInvalidPasswordOnField } from "./auth-form"
 
@@ -20,18 +21,20 @@ function passwordForm() {
 
 // The shape of the BetterFetchError that a Better Auth client call rejects with.
 function rejectWith(status: number, error: { readonly code: string; readonly message: string }) {
-  return Effect.fail(AuthCallError.make({ cause: { status, statusText: "", error } }))
+  const cause = Object.assign(new Error(error.message), { status, statusText: "", error })
+  return Effect.fail(AuthCallError.make({ cause }))
 }
 
 // AuthFormRoot submits through runAuthFormAction, which shows a failed submit as the form's error.
 // The submit rejects with the original error, as useAuthPromiseAction does.
 function submitAction(form: AnyFormApi, action: Effect.Effect<unknown, AuthCallError>) {
-  return runAuthFormAction(form, async () => {
-    const result = await Effect.runPromise(
-      Effect.result(action.pipe(showInvalidPasswordOnField(form, "password", localization))),
-    )
-    if (Result.isFailure(result)) throw result.failure.cause
-  })
+  return runAuthFormAction(form, () =>
+    action.pipe(
+      showInvalidPasswordOnField(form, "password", localization),
+      Effect.catch(({ cause }) => Effect.die(cause)),
+      runTestPromise,
+    ),
+  )
 }
 
 effectTest("shows a rejected password on the password field instead of the form", () =>

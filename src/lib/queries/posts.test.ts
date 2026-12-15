@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test"
 
 import { QueryClient, type InfiniteData } from "@tanstack/react-query"
+import { Effect } from "effect"
 
 import type { PublicPostRead } from "@/db/public-read-model"
+import { effectTest } from "@/tests/effect-test"
+import { utcDate } from "@/tests/test-time"
 
 import {
   feedQueryOptions,
@@ -20,8 +23,8 @@ function post(id: string, heartCount: number) {
     title: `Post ${id}`,
     textContent: "Hello",
     visibility: "unlisted",
-    publishedAt: new Date("2026-11-01T12:00:00.000Z"),
-    updatedAt: new Date("2026-11-01T12:00:00.000Z"),
+    publishedAt: utcDate("2026-11-01T12:00:00.000Z"),
+    updatedAt: utcDate("2026-11-01T12:00:00.000Z"),
     author: {
       id: "owner-id",
       username: "owner",
@@ -75,27 +78,31 @@ describe("setCachedPostHeartCount", () => {
 })
 
 describe("refreshAfterPostChange", () => {
-  test("drops the cached post so the detail loader cannot return the old copy", async () => {
-    const queryClient = new QueryClient()
-    const postKey = postQueryOptions("edited").queryKey
-    const otherKey = postQueryOptions("other").queryKey
-    queryClient.setQueryData(postKey, post("edited", 0))
-    queryClient.setQueryData(otherKey, post("other", 0))
+  effectTest("drops the cached post so the detail loader cannot return the old copy", () =>
+    Effect.gen(function* () {
+      const queryClient = new QueryClient()
+      const postKey = postQueryOptions("edited").queryKey
+      const otherKey = postQueryOptions("other").queryKey
+      queryClient.setQueryData(postKey, post("edited", 0))
+      queryClient.setQueryData(otherKey, post("other", 0))
 
-    await refreshAfterPostChange(queryClient, "edited")
+      yield* Effect.promise(() => refreshAfterPostChange(queryClient, "edited"))
 
-    // The detail loader uses ensureQueryData, which returns any cached data, even stale data.
-    expect(queryClient.getQueryState(postKey)).toBeUndefined()
-    expect(queryClient.getQueryData(otherKey)?.id).toBe("other")
-  })
+      // The detail loader uses ensureQueryData, which returns any cached data, even stale data.
+      expect(queryClient.getQueryState(postKey)).toBeUndefined()
+      expect(queryClient.getQueryData(otherKey)?.id).toBe("other")
+    }),
+  )
 
-  test("marks loaded feeds stale", async () => {
-    const queryClient = new QueryClient()
-    const feedKey = feedQueryOptions().queryKey
-    queryClient.setQueryData(feedKey, feed([post("edited", 0)]))
+  effectTest("marks loaded feeds stale", () =>
+    Effect.gen(function* () {
+      const queryClient = new QueryClient()
+      const feedKey = feedQueryOptions().queryKey
+      queryClient.setQueryData(feedKey, feed([post("edited", 0)]))
 
-    await refreshAfterPostChange(queryClient, "edited")
+      yield* Effect.promise(() => refreshAfterPostChange(queryClient, "edited"))
 
-    expect(queryClient.getQueryState(feedKey)?.isInvalidated).toBe(true)
-  })
+      expect(queryClient.getQueryState(feedKey)?.isInvalidated).toBe(true)
+    }),
+  )
 })

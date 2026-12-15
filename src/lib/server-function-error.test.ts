@@ -77,7 +77,7 @@ describe("query retry policy", () => {
     const internal = new ServerFunctionClientError({
       code: "INTERNAL_ERROR",
       message: "Something went wrong. Try again.",
-      requestId: crypto.randomUUID(),
+      requestId: "0a8f4c1e-6d2b-4f3a-9b7c-5e1d2c3b4a59",
     })
 
     expect(shouldRetryQuery(0, internal)).toBe(true)
@@ -102,7 +102,7 @@ describe("user-facing server messages", () => {
     const internal = new ServerFunctionClientError({
       code: "INTERNAL_ERROR",
       message: "Something went wrong. Try again.",
-      requestId: crypto.randomUUID(),
+      requestId: "0a8f4c1e-6d2b-4f3a-9b7c-5e1d2c3b4a59",
     })
     expect(userFacingServerMessage(internal)).toBeUndefined()
     expect(userFacingServerMessage(new TypeError("Failed to fetch"))).toBeUndefined()

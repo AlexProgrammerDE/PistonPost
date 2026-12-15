@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test"
 
 import type { PublicAtomFeedRecord } from "@/db/atom-feed-read-model"
+import { utcDate } from "@/tests/test-time"
 
 import { buildAtomFeedXml } from "./atom-feed"
 
@@ -10,8 +11,8 @@ const records: readonly PublicAtomFeedRecord[] = [
     type: "text",
     title: "Cats & <dogs>\u0000",
     textContent: String.raw`Hello **friends** & \<neighbors\>.`,
-    publishedAt: new Date("2026-07-18T12:00:00.000Z"),
-    updatedAt: new Date("2026-07-18T12:30:00.000Z"),
+    publishedAt: utcDate("2026-07-18T12:00:00.000Z"),
+    updatedAt: utcDate("2026-07-18T12:30:00.000Z"),
     author: {
       name: "Alex & Friends",
       username: "Alex",
@@ -23,8 +24,8 @@ const records: readonly PublicAtomFeedRecord[] = [
     type: "images",
     title: "Older post",
     textContent: null,
-    publishedAt: new Date("2026-07-17T12:00:00.000Z"),
-    updatedAt: new Date("2026-07-19T08:00:00.000Z"),
+    publishedAt: utcDate("2026-07-17T12:00:00.000Z"),
+    updatedAt: utcDate("2026-07-19T08:00:00.000Z"),
     author: {
       name: "Bex",
       username: "Bex",

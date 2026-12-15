@@ -1,10 +1,12 @@
 import { describe, expect, it } from "bun:test"
 
+import { utcDate } from "@/tests/test-time"
+
 import { textPostCardUrl } from "./post-seo"
 
 const post = {
   id: "post one",
-  updatedAt: new Date("2026-07-16T12:00:00.000Z"),
+  updatedAt: utcDate("2026-07-16T12:00:00.000Z"),
   author: {
     id: "alex-user",
     username: "Alex",
@@ -23,7 +25,7 @@ describe("text post card URL", () => {
 
   it("changes when the post or the author's shown name changes", () => {
     const original = textPostCardUrl(post)
-    expect(textPostCardUrl({ ...post, updatedAt: new Date("2026-07-17T12:00:00.000Z") })).not.toBe(
+    expect(textPostCardUrl({ ...post, updatedAt: utcDate("2026-07-17T12:00:00.000Z") })).not.toBe(
       original,
     )
     expect(textPostCardUrl({ ...post, author: { ...post.author, name: "Alexandra" } })).not.toBe(

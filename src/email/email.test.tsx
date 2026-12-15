@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test"
 
 import { Clock, Effect, Result, Exit, Layer } from "effect"
 
+import { jsonText } from "@/lib/json-text"
 import { effectTest } from "@/tests/effect-test"
 
 import { decodeEmailDeliveryJob, securityEmailJob } from "./jobs"
@@ -167,7 +168,7 @@ describe("transactional email", () => {
     })
 
     expect(Result.isSuccess(result)).toBeTrue()
-    expect(JSON.stringify(result)).not.toContain("@example.com")
+    expect(jsonText(result)).not.toContain("@example.com")
   })
 
   it("rejects legacy, recipient-bearing, and pre-rendered queue payloads", () => {

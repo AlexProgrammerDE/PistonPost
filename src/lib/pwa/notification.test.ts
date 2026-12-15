@@ -5,7 +5,7 @@ import { safeNotificationPayload } from "./notification"
 describe("notification navigation", () => {
   const origin = "https://example.com"
   it("preserves same-origin paths and rejects external or executable destinations", () => {
-    const path = `/post/${crypto.randomUUID()}?image=2#comments`
+    const path = "/post/0a8f4c1e-6d2b-4f3a-9b7c-5e1d2c3b4a59?image=2#comments"
     expect(safeNotificationPayload({ url: path }, origin).url).toBe(path)
     expect(safeNotificationPayload({ url: origin + path }, origin).url).toBe(path)
     for (const url of [

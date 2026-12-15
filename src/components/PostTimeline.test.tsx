@@ -13,6 +13,7 @@ import { renderToString } from "react-dom/server"
 import { authClient } from "@/auth/client"
 import type { PublicPostRead } from "@/db/public-read-model"
 import { POST_TEXT_PREVIEW_GRAPHEME_LIMIT } from "@/lib/post-text-preview"
+import { utcDate } from "@/tests/test-time"
 
 import { PostTimeline } from "./PostTimeline"
 
@@ -31,8 +32,8 @@ const post: PublicPostRead = {
   title: "A text post",
   textContent: "Hello",
   visibility: "public",
-  publishedAt: new Date("2026-11-01T12:00:00.000Z"),
-  updatedAt: new Date("2026-11-01T12:00:00.000Z"),
+  publishedAt: utcDate("2026-11-01T12:00:00.000Z"),
+  updatedAt: utcDate("2026-11-01T12:00:00.000Z"),
   author,
   media: [],
   tags: [],

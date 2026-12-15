@@ -1,9 +1,12 @@
-import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, spyOn } from "bun:test"
 
 import { QueryClient } from "@tanstack/react-query"
 import { isNotFound } from "@tanstack/react-router"
+import { Effect } from "effect"
 
 import * as posts from "@/server/posts"
+import { effectTest } from "@/tests/effect-test"
+import { rejection } from "@/tests/rejection"
 import { sharedLoaderContext } from "@/tests/route-loader-context"
 
 import { Route } from "./post.$postId"
@@ -31,15 +34,6 @@ function loaderContext(postId: string, queryClient: QueryClient): LoaderContext 
   }
 }
 
-async function rejection(promise: unknown) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  throw new Error("Expected the post loader to reject.")
-}
-
 describe("post loader", () => {
   beforeEach(() => {
     getPublishedPost.mockReset()
@@ -53,15 +47,19 @@ describe("post loader", () => {
     getModeratedPost.mockRestore()
   })
 
-  test.each([
+  effectTest.each([
     ["too long", "a".repeat(65)],
     ["blank", "   "],
-  ])("treats a %s post ID as not found without a lookup", async (_case, postId) => {
-    const queryClient = new QueryClient()
-    const error = await rejection(postLoader(loaderContext(postId, queryClient)))
-    expect(isNotFound(error)).toBe(true)
-    expect(queryClient.getQueryCache().getAll()).toEqual([])
-    expect(getPublishedPost).not.toHaveBeenCalled()
-    expect(getModeratedPost).not.toHaveBeenCalled()
-  })
+  ] as const)("treats a %s post ID as not found without a lookup", (_case, postId) =>
+    Effect.gen(function* () {
+      const queryClient = new QueryClient()
+      const error = yield* rejection(
+        Promise.resolve<unknown>(postLoader(loaderContext(postId, queryClient))),
+      )
+      expect(isNotFound(error)).toBe(true)
+      expect(queryClient.getQueryCache().getAll()).toEqual([])
+      expect(getPublishedPost).not.toHaveBeenCalled()
+      expect(getModeratedPost).not.toHaveBeenCalled()
+    }),
+  )
 })

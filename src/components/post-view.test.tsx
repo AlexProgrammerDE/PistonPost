@@ -10,6 +10,7 @@ import {
 import { renderToString } from "react-dom/server"
 
 import type { PublicPostRead } from "@/db/public-read-model"
+import { utcDate } from "@/tests/test-time"
 
 import { PostView } from "./post-view"
 
@@ -26,8 +27,8 @@ const galleryPost: PublicPostRead = {
   title: "Sketch dump",
   textContent: null,
   visibility: "public",
-  publishedAt: new Date("2026-11-01T12:00:00.000Z"),
-  updatedAt: new Date("2026-11-01T12:00:00.000Z"),
+  publishedAt: utcDate("2026-11-01T12:00:00.000Z"),
+  updatedAt: utcDate("2026-11-01T12:00:00.000Z"),
   author: {
     id: "author-id",
     username: "moss",

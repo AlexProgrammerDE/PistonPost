@@ -1,7 +1,11 @@
-import { expect, test } from "bun:test"
+import { expect } from "bun:test"
 
-import { Effect, Exit, Option } from "effect"
+import { Deferred, Duration, Effect, Exit, Option } from "effect"
 import { AtomRegistry } from "effect/reactivity"
+
+import { effectTest } from "@/tests/effect-test"
+import { runTestExit, runTestPromise } from "@/tests/run-test-effect"
+import { settle } from "@/tests/test-time"
 
 import {
   authActionAtom,
@@ -17,84 +21,91 @@ function runPromise(
   action: Effect.Effect<unknown, AuthCallError>,
 ) {
   registry.set(atom, action)
-  return Effect.runPromiseExit(AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true }))
+  return runTestExit(
+    // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The promise atom fails with the original Better Auth error, which TanStack Form reads, so its error type is unknown.
+    AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true }),
+  )
 }
 
-function settleWithin<A>(promise: Promise<A>, ms: number) {
-  return Promise.race([
-    promise,
-    new Promise<"timed out">((resolve) => setTimeout(() => resolve("timed out"), ms)),
-  ])
+/** Waits for the Promise on the real clock and succeeds with `None` when it does not settle. */
+function settleWithin<A>(promise: Promise<A>, timeout: Duration.Input) {
+  return Effect.promise(() => promise).pipe(Effect.timeoutOption(timeout))
 }
 
-test("settles a form action that a submit started after an asynchronous validation", async () => {
-  const registry = AtomRegistry.make()
-  const unmountAction = registry.mount(authActionAtom)
-  const formAtom = authPromiseActionAtom("form")
-  const unmountPromise = registry.mount(formAtom)
-  try {
+const registry = Effect.acquireRelease(Effect.sync(AtomRegistry.make), (atoms) =>
+  Effect.sync(() => {
+    atoms.dispose()
+  }),
+)
+
+function mount(atoms: AtomRegistry.AtomRegistry, atom: Parameters<typeof atoms.mount>[0]) {
+  return Effect.acquireRelease(
+    Effect.sync(() => atoms.mount(atom)),
+    (unmount) => Effect.sync(unmount),
+  )
+}
+
+effectTest("settles a form action that a submit started after an asynchronous validation", () =>
+  Effect.gen(function* () {
+    const atoms = yield* registry
+    yield* mount(atoms, authActionAtom)
+    const formAtom = authPromiseActionAtom("form")
+    yield* mount(atoms, formAtom)
     let inner: Promise<Exit.Exit<void, unknown>> | undefined
     // AuthFormRoot starts the submit. TanStack Form awaits async validators and then calls onSubmit,
     // which waits for its own action. The submit waits for onSubmit in turn.
-    registry.set(
+    atoms.set(
       authActionAtom,
-      authCall(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        inner = runPromise(registry, formAtom, Effect.void)
-        return await inner
-      }),
-    )
-    await new Promise((resolve) => setTimeout(resolve, 10))
-
-    if (!inner) throw new Error("The submit did not start its form action.")
-    const exit = await settleWithin(inner, 200)
-    expect(exit !== "timed out" && Exit.isSuccess(exit)).toBe(true)
-  } finally {
-    unmountPromise()
-    unmountAction()
-    registry.dispose()
-  }
-})
-
-test("settles two forms that submit at the same time on their own outcomes", async () => {
-  const registry = AtomRegistry.make()
-  const failingAtom = authPromiseActionAtom("failing form")
-  const succeedingAtom = authPromiseActionAtom("succeeding form")
-  const unmountFailing = registry.mount(failingAtom)
-  const unmountSucceeding = registry.mount(succeedingAtom)
-  try {
-    const rejection = new Error("Invalid password")
-    let finishSuccess: (() => void) | undefined
-    const succeeding = runPromise(
-      registry,
-      succeedingAtom,
-      authCall(
-        () =>
-          new Promise<void>((resolve) => {
-            finishSuccess = resolve
+      authCall(() =>
+        runTestPromise(
+          Effect.gen(function* () {
+            yield* settle
+            const started = runPromise(atoms, formAtom, Effect.void)
+            inner = started
+            return yield* Effect.promise(() => started)
           }),
+        ),
       ),
     )
+    yield* Effect.sleep("10 millis")
+
+    if (!inner) return yield* Effect.die(new Error("The submit did not start its form action."))
+    const exit = yield* settleWithin(inner, "200 millis")
+    expect(Option.isSome(exit) && Exit.isSuccess(exit.value)).toBe(true)
+  }),
+)
+
+effectTest("settles two forms that submit at the same time on their own outcomes", () =>
+  Effect.gen(function* () {
+    const atoms = yield* registry
+    const failingAtom = authPromiseActionAtom("failing form")
+    const succeedingAtom = authPromiseActionAtom("succeeding form")
+    yield* mount(atoms, failingAtom)
+    yield* mount(atoms, succeedingAtom)
+    const rejection = new Error("Invalid password")
+    const finish = yield* Deferred.make<undefined>()
+    const succeeding = runPromise(
+      atoms,
+      succeedingAtom,
+      authCall(() => runTestPromise(Deferred.await(finish))),
+    )
     const failing = runPromise(
-      registry,
+      atoms,
       failingAtom,
       authCall(() => Promise.reject(rejection)),
     )
 
     // The failure settles while the other form is still waiting for its server.
-    const failed = await settleWithin(failing, 200)
-    expect(failed !== "timed out" && Exit.isFailure(failed)).toBe(true)
-    if (failed !== "timed out" && Exit.isFailure(failed)) {
-      expect(Exit.findErrorOption(failed)).toEqual(Option.some(rejection))
+    const failed = yield* settleWithin(failing, "200 millis")
+    expect(Option.isSome(failed) && Exit.isFailure(failed.value)).toBe(true)
+    if (Option.isSome(failed) && Exit.isFailure(failed.value)) {
+      expect(Exit.findErrorOption(failed.value)).toEqual(Option.some(rejection))
     }
-    expect(await settleWithin(succeeding, 20)).toBe("timed out")
+    const waiting = yield* settleWithin(succeeding, "20 millis")
+    expect(Option.isNone(waiting)).toBe(true)
 
-    finishSuccess?.()
-    const succeeded = await settleWithin(succeeding, 200)
-    expect(succeeded !== "timed out" && Exit.isSuccess(succeeded)).toBe(true)
-  } finally {
-    unmountSucceeding()
-    unmountFailing()
-    registry.dispose()
-  }
-})
+    yield* Deferred.succeed(finish, undefined)
+    const succeeded = yield* settleWithin(succeeding, "200 millis")
+    expect(Option.isSome(succeeded) && Exit.isSuccess(succeeded.value)).toBe(true)
+  }),
+)

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { Effect, Record as EffectRecord, Schema } from "effect"
+import { Effect, Record as EffectRecord, Schema, Stream } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
@@ -121,14 +121,17 @@ function measureApplyExceptions(css: string) {
   }
 }
 
-const loadCss = Effect.promise(async () => {
-  const files = new Bun.Glob("src/**/*.css").scan({ cwd: new URL("..", import.meta.url).pathname })
-  const sources = []
-  for await (const file of files) {
-    sources.push(await Bun.file(new URL(`../${file}`, import.meta.url)).text())
-  }
-  return sources.join("\n")
-})
+const loadCss = Stream.fromAsyncIterable(
+  new Bun.Glob("src/**/*.css").scan({ cwd: new URL("..", import.meta.url).pathname }),
+  (cause) => cause,
+).pipe(
+  Stream.mapEffect((file) =>
+    Effect.promise(() => Bun.file(new URL(`../${file}`, import.meta.url)).text()),
+  ),
+  Stream.runCollect,
+  Effect.orDie,
+  Effect.map((sources) => sources.join("\n")),
+)
 
 const loadConfig = Effect.gen(function* () {
   const text = yield* Effect.promise(() =>

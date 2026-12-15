@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test"
 
 import { Record } from "effect"
 
+import { utcDate } from "@/tests/test-time"
+
 import type { Actor, Post } from "./model"
 import { canDeleteComment, canFollowUser, canManagePost, postDetailAccess } from "./policy"
 
@@ -11,7 +13,7 @@ const other: Actor = { kind: "authenticated", userId: "other", roles: [] }
 const admin: Actor = { kind: "authenticated", userId: "admin", roles: ["admin"] }
 
 function post(overrides: Partial<Post> = {}): Post {
-  const createdAt = new Date("2026-01-01T00:00:00.000Z")
+  const createdAt = utcDate("2026-01-01T00:00:00.000Z")
   return {
     id: "post",
     authorId: "owner",

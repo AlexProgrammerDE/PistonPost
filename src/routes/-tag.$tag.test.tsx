@@ -1,9 +1,12 @@
-import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, spyOn } from "bun:test"
 
 import { QueryClient } from "@tanstack/react-query"
 import { isNotFound } from "@tanstack/react-router"
+import { Effect } from "effect"
 
 import * as posts from "@/server/posts"
+import { effectTest } from "@/tests/effect-test"
+import { rejection } from "@/tests/rejection"
 import { sharedLoaderContext } from "@/tests/route-loader-context"
 
 import { Route } from "./tag.$tag"
@@ -31,17 +34,8 @@ function loaderContext(tag: string, queryClient: QueryClient): LoaderContext {
   }
 }
 
-function loadTag(tag: string, queryClient = new QueryClient()): unknown {
-  return tagLoader(loaderContext(tag, queryClient))
-}
-
-async function rejection(promise: unknown) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  throw new Error("Expected the tag loader to reject.")
+function loadTag(tag: string, queryClient = new QueryClient()): Promise<unknown> {
+  return Promise.resolve<unknown>(tagLoader(loaderContext(tag, queryClient)))
 }
 
 describe("tag loader", () => {
@@ -57,18 +51,24 @@ describe("tag loader", () => {
     getPublicFeed.mockRestore()
   })
 
-  test.each([
+  effectTest.each([
     ["too long", "a".repeat(65)],
     ["blank", "   "],
-  ])("treats a %s tag as not found without a lookup", async (_case, tag) => {
-    const queryClient = new QueryClient()
-    expect(isNotFound(await rejection(loadTag(tag, queryClient)))).toBe(true)
-    expect(queryClient.getQueryCache().getAll()).toEqual([])
-    expect(getPublicTag).not.toHaveBeenCalled()
-  })
+  ] as const)("treats a %s tag as not found without a lookup", (_case, tag) =>
+    Effect.gen(function* () {
+      const queryClient = new QueryClient()
+      const error = yield* rejection(loadTag(tag, queryClient))
+      expect(isNotFound(error)).toBe(true)
+      expect(queryClient.getQueryCache().getAll()).toEqual([])
+      expect(getPublicTag).not.toHaveBeenCalled()
+    }),
+  )
 
-  test("looks up a trimmed, lowercase tag and reports missing tags as not found", async () => {
-    expect(isNotFound(await rejection(loadTag(" Meme ")))).toBe(true)
-    expect(getPublicTag.mock.calls).toEqual([[{ data: { tag: "meme" } }]])
-  })
+  effectTest("looks up a trimmed, lowercase tag and reports missing tags as not found", () =>
+    Effect.gen(function* () {
+      const error = yield* rejection(loadTag(" Meme "))
+      expect(isNotFound(error)).toBe(true)
+      expect(getPublicTag.mock.calls).toEqual([[{ data: { tag: "meme" } }]])
+    }),
+  )
 })

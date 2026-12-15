@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test"
 
 import type { PublicPostSitemapRecord } from "@/db/public-read-model"
+import { utcDate } from "@/tests/test-time"
 
 import {
   SITEMAP_PAGE_SIZES,
@@ -15,8 +16,8 @@ const post: PublicPostSitemapRecord = {
   id: "post&one",
   title: "Cats & dogs",
   type: "video",
-  publishedAt: new Date("2026-07-15T12:00:00.000Z"),
-  updatedAt: new Date("2026-07-16T12:00:00.000Z"),
+  publishedAt: utcDate("2026-07-15T12:00:00.000Z"),
+  updatedAt: utcDate("2026-07-16T12:00:00.000Z"),
   media: [
     { id: "image one", kind: "image", duration: null },
     { id: "video-one", kind: "video", duration: 9700 },

@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect"
 
 import type { PublicPostRead } from "@/db/public-read-model"
 import { effectTest } from "@/tests/effect-test"
+import { utcDate } from "@/tests/test-time"
 
 import { parseDiscordEmbedPayload } from "./discord-embed-payload.testing"
 import { createPostSeoHead, millisecondsToIsoDuration } from "./post-seo"
@@ -16,8 +17,8 @@ const basePost: PublicPostRead = {
   title: "look at this",
   textContent: "A tiny post with enough personality for a useful description.",
   visibility: "public",
-  publishedAt: new Date("2026-07-15T12:00:00.000Z"),
-  updatedAt: new Date("2026-07-16T12:00:00.000Z"),
+  publishedAt: utcDate("2026-07-15T12:00:00.000Z"),
+  updatedAt: utcDate("2026-07-16T12:00:00.000Z"),
   author: {
     id: "alex-user",
     username: "Alex",
@@ -184,8 +185,8 @@ describe("SEO metadata", () => {
         {
           id: "comment-one",
           content: "**Lovely** [photo](https://example.com/photo) ~~today~~",
-          createdAt: new Date("2026-07-16T15:00:00.000Z"),
-          updatedAt: new Date("2026-07-16T15:00:00.000Z"),
+          createdAt: utcDate("2026-07-16T15:00:00.000Z"),
+          updatedAt: utcDate("2026-07-16T15:00:00.000Z"),
           authorName: "Mira",
           authorUsername: "Mira",
           authorNormalizedUsername: "mira",

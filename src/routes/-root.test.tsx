@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { QueryClient } from "@tanstack/react-query"
+import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { Route } from "./__root"
 
@@ -49,17 +52,21 @@ function metaContent(meta: HeadMeta, name: string) {
 }
 
 describe("root head", () => {
-  test("titles unknown pages as not found and keeps them out of search results", async () => {
-    const { meta = [] } = await rootHead(true)
+  effectTest("titles unknown pages as not found and keeps them out of search results", () =>
+    Effect.gen(function* () {
+      const { meta = [] } = yield* Effect.promise(() => Promise.resolve(rootHead(true)))
 
-    expect(meta.find((entry) => entry?.title)?.title).toBe("Page not found · PistonPost")
-    expect(metaContent(meta, "robots")).toBe("noindex, nofollow")
-  })
+      expect(meta.find((entry) => entry?.title)?.title).toBe("Page not found · PistonPost")
+      expect(metaContent(meta, "robots")).toBe("noindex, nofollow")
+    }),
+  )
 
-  test("leaves indexing to child routes for found pages", async () => {
-    const { meta = [] } = await rootHead(false)
+  effectTest("leaves indexing to child routes for found pages", () =>
+    Effect.gen(function* () {
+      const { meta = [] } = yield* Effect.promise(() => Promise.resolve(rootHead(false)))
 
-    expect(meta.find((entry) => entry?.title)?.title).toBe("PistonPost")
-    expect(metaContent(meta, "robots")).toBeUndefined()
-  })
+      expect(meta.find((entry) => entry?.title)?.title).toBe("PistonPost")
+      expect(metaContent(meta, "robots")).toBeUndefined()
+    }),
+  )
 })

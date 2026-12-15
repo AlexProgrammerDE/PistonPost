@@ -1,4 +1,9 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect } from "bun:test"
+
+import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
+import { rejection } from "@/tests/rejection"
 
 import { RouterQueryClient } from "./router-query-client"
 
@@ -6,10 +11,6 @@ function createClient() {
   return new RouterQueryClient({
     defaultOptions: { queries: { retry: 3, retryDelay: 0 } },
   })
-}
-
-function rejection(promise: Promise<unknown>) {
-  return promise.then(() => null).catch((error: unknown) => error)
 }
 
 function failingQuery() {
@@ -24,39 +25,44 @@ function failingQuery() {
 }
 
 describe("router query client", () => {
-  test("fails a loader read at once instead of using the default retries", async () => {
-    const client = createClient()
-    const query = failingQuery()
+  effectTest("fails a loader read at once instead of using the default retries", () =>
+    Effect.gen(function* () {
+      const client = createClient()
+      const query = failingQuery()
 
-    expect(
-      await rejection(
+      const failure = yield* rejection(
         // oxlint-disable-next-line typescript/no-deprecated -- Loader reads currently rely on ensureQueryData retry semantics.
         client.ensureQueryData({ queryKey: ["loader"], queryFn: query.queryFn }),
-      ),
-    ).toEqual(new Error("unavailable"))
-    expect(query.calls()).toBe(1)
-  })
+      )
+      expect(failure).toEqual(new Error("unavailable"))
+      expect(query.calls()).toBe(1)
+    }),
+  )
 
-  test("keeps a retry policy that the loader read sets", async () => {
-    const client = createClient()
-    const query = failingQuery()
+  effectTest("keeps a retry policy that the loader read sets", () =>
+    Effect.gen(function* () {
+      const client = createClient()
+      const query = failingQuery()
 
-    expect(
-      await rejection(
+      const failure = yield* rejection(
         // oxlint-disable-next-line typescript/no-deprecated -- Check the retry override on the loader API itself.
         client.ensureQueryData({ queryKey: ["loader"], queryFn: query.queryFn, retry: 1 }),
-      ),
-    ).toEqual(new Error("unavailable"))
-    expect(query.calls()).toBe(2)
-  })
+      )
+      expect(failure).toEqual(new Error("unavailable"))
+      expect(query.calls()).toBe(2)
+    }),
+  )
 
-  test("keeps the default retries for other reads", async () => {
-    const client = createClient()
-    const query = failingQuery()
+  effectTest("keeps the default retries for other reads", () =>
+    Effect.gen(function* () {
+      const client = createClient()
+      const query = failingQuery()
 
-    expect(
-      await rejection(client.query({ queryKey: ["component"], queryFn: query.queryFn })),
-    ).toEqual(new Error("unavailable"))
-    expect(query.calls()).toBe(4)
-  })
+      const failure = yield* rejection(
+        client.query({ queryKey: ["component"], queryFn: query.queryFn }),
+      )
+      expect(failure).toEqual(new Error("unavailable"))
+      expect(query.calls()).toBe(4)
+    }),
+  )
 })

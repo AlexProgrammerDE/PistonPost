@@ -9,6 +9,7 @@ import { ServerFunctionClientError } from "@/lib/server-function-error"
 import { createCommentAtom, submitCommentAtom, type CommentPage } from "@/lib/social-panel-atoms"
 import * as social from "@/server/social"
 import { effectTest } from "@/tests/effect-test"
+import { runTestPromise } from "@/tests/run-test-effect"
 import { settle, utcDate } from "@/tests/test-time"
 
 const createComment = spyOn(social, "createComment")
@@ -22,7 +23,7 @@ function submit(registry: AtomRegistry.AtomRegistry) {
   const postComment = mock((input: { content: string; parentCommentId?: string }) => {
     const atom = createCommentAtom("post-1")
     registry.set(atom, { ...input, queryClient })
-    return Effect.runPromise(AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true }))
+    return runTestPromise(AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true }))
   })
   registry.mount(createCommentAtom("post-1"))
   registry.mount(submitCommentAtom("post-1"))

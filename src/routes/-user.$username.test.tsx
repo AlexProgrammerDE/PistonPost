@@ -1,9 +1,12 @@
-import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, spyOn } from "bun:test"
 
 import { QueryClient } from "@tanstack/react-query"
 import { isNotFound } from "@tanstack/react-router"
+import { Effect } from "effect"
 
 import * as posts from "@/server/posts"
+import { effectTest } from "@/tests/effect-test"
+import { rejection } from "@/tests/rejection"
 import { sharedLoaderContext } from "@/tests/route-loader-context"
 
 import { Route } from "./user.$username"
@@ -31,17 +34,8 @@ function loaderContext(username: string, queryClient: QueryClient): LoaderContex
   }
 }
 
-function loadProfile(username: string, queryClient = new QueryClient()): unknown {
-  return profileLoader(loaderContext(username, queryClient))
-}
-
-async function rejection(promise: unknown) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  throw new Error("Expected the profile loader to reject.")
+function loadProfile(username: string, queryClient = new QueryClient()): Promise<unknown> {
+  return Promise.resolve<unknown>(profileLoader(loaderContext(username, queryClient)))
 }
 
 describe("profile loader", () => {
@@ -57,18 +51,26 @@ describe("profile loader", () => {
     getPublicFeed.mockRestore()
   })
 
-  test.each([
+  effectTest.each([
     ["too long", "a".repeat(33)],
     ["blank", "   "],
-  ])("treats a %s username as not found without a lookup", async (_case, username) => {
-    const queryClient = new QueryClient()
-    expect(isNotFound(await rejection(loadProfile(username, queryClient)))).toBe(true)
-    expect(queryClient.getQueryCache().getAll()).toEqual([])
-    expect(getPublicProfile).not.toHaveBeenCalled()
-  })
+  ] as const)("treats a %s username as not found without a lookup", (_case, username) =>
+    Effect.gen(function* () {
+      const queryClient = new QueryClient()
+      const error = yield* rejection(loadProfile(username, queryClient))
+      expect(isNotFound(error)).toBe(true)
+      expect(queryClient.getQueryCache().getAll()).toEqual([])
+      expect(getPublicProfile).not.toHaveBeenCalled()
+    }),
+  )
 
-  test("looks up a trimmed, lowercase username and reports missing profiles as not found", async () => {
-    expect(isNotFound(await rejection(loadProfile(" PistonMaster ")))).toBe(true)
-    expect(getPublicProfile.mock.calls).toEqual([[{ data: { username: "pistonmaster" } }]])
-  })
+  effectTest(
+    "looks up a trimmed, lowercase username and reports missing profiles as not found",
+    () =>
+      Effect.gen(function* () {
+        const error = yield* rejection(loadProfile(" PistonMaster "))
+        expect(isNotFound(error)).toBe(true)
+        expect(getPublicProfile.mock.calls).toEqual([[{ data: { username: "pistonmaster" } }]])
+      }),
+  )
 })
