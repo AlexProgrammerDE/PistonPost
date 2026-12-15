@@ -4,6 +4,7 @@ import { Effect } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
+import { readTestBody } from "../tests/read-test-body"
 import { missingStaticAssetResponse } from "./static-assets"
 
 describe("missingStaticAssetResponse", () => {
@@ -16,7 +17,7 @@ describe("missingStaticAssetResponse", () => {
       expect(response?.status).toBe(404)
       expect(response?.headers.get("Cache-Control")).toBe("no-store")
       expect(response?.headers.get("Content-Type")).toBe("text/plain; charset=utf-8")
-      const body = response === null ? null : yield* Effect.promise(() => response.text())
+      const body = response === null ? null : yield* readTestBody(() => response.text())
       expect(body).toBe("Asset not found.")
     }),
   )
@@ -35,7 +36,7 @@ describe("missingStaticAssetResponse", () => {
 
       expect(response?.status).toBe(404)
       expect(response?.headers.get("Cache-Control")).toBe("no-store")
-      const body = response === null ? null : yield* Effect.promise(() => response.text())
+      const body = response === null ? null : yield* readTestBody(() => response.text())
       expect(body).toBe("")
     }),
   )

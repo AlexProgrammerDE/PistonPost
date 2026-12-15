@@ -5,6 +5,7 @@ import type { BrowserContext, Dialog, Page } from "@playwright/test"
 import { Clock, Config, Effect, FileSystem, Option, Path } from "effect"
 
 import { generateN } from "../../src/lib/generate-n"
+import { readTestBody } from "../../src/tests/read-test-body"
 import { runNodeTestPromise } from "../../src/tests/run-test-effect"
 import { expect, test } from "./fixtures/production-hosts"
 
@@ -140,7 +141,7 @@ const createVerifiedSession = Effect.fnUntraced(function* (context: BrowserConte
     }),
   )
   expect(session.status()).toBe(200)
-  const sessionBody: unknown = yield* Effect.promise(() => session.json())
+  const sessionBody: unknown = yield* readTestBody(() => session.json())
   expect(sessionBody).toMatchObject({ user: { email, emailVerified: true } })
   yield* Effect.promise(() =>
     context.route("http://localhost:3000/**", (route) =>
@@ -1027,7 +1028,7 @@ https://youtu.be/dQw4w9WgXcQ`
         const upload = yield* Effect.promise(() => uploadResponse)
         expect(upload.request().headers()["content-type"]).toBe("image/webp")
         expect(upload.status()).toBe(200)
-        const uploadBody: unknown = yield* Effect.promise(() => upload.json())
+        const uploadBody: unknown = yield* readTestBody(() => upload.json())
         expect(uploadBody).toMatchObject({
           status: "ready",
           width: 1000,
@@ -1058,7 +1059,7 @@ https://youtu.be/dQw4w9WgXcQ`
         page.on("response", (response) => {
           if (response.status() < 400) return
           void runNodeTestPromise(
-            Effect.promise(() => response.text()).pipe(
+            readTestBody(() => response.text()).pipe(
               Effect.map((text) =>
                 errorResponses.push(
                   `${response.status().toString()} ${response.url()}: ${text.slice(0, 500)}`,

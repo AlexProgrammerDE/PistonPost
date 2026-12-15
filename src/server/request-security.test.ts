@@ -4,6 +4,7 @@ import { Effect } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
+import { readTestBody } from "../tests/read-test-body"
 import { applySecurityHeaders, validateRequestSecurity } from "./request-security"
 
 const origin = "https://post.pistonmaster.net"
@@ -68,7 +69,7 @@ describe("request security", () => {
       const oversized = mutation("/_serverFn/create", { "content-length": "1048577" })
       const response = validateRequestSecurity(oversized, origin)
       expect(response?.status).toBe(413)
-      const body = response === null ? null : yield* Effect.promise(() => response.json<unknown>())
+      const body = response === null ? null : yield* readTestBody(() => response.json<unknown>())
       expect(body).toMatchObject({ error: { code: "INVALID_REQUEST" } })
     }),
   )

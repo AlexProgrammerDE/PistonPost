@@ -12,6 +12,7 @@ import { NotFoundError } from "@/domain/errors"
 import { effectTest } from "@/tests/effect-test"
 import { rejection } from "@/tests/rejection"
 
+import { readTestBody } from "../tests/read-test-body"
 import { routeHandler, runWithRequestServices } from "./request-effect"
 import { ServerFunctionFailure, waitUntilEffect } from "./server-function-failure"
 
@@ -49,7 +50,7 @@ describe("server route handlers", () => {
       const response = yield* Effect.promise(() =>
         handler({ request: new Request("https://example.test"), context: requestContext() }),
       )
-      const body = yield* Effect.promise(() => response.text())
+      const body = yield* readTestBody(() => response.text())
       expect(body).toBe("GET")
     }),
   )

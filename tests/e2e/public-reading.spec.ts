@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { AxeBuilder } from "@axe-core/playwright"
 import { Effect } from "effect"
 
+import { readTestBody } from "../../src/tests/read-test-body"
 import { runNodeTestPromise } from "../../src/tests/run-test-effect"
 import { expect, test } from "./fixtures/production-hosts"
 
@@ -111,8 +112,8 @@ test.describe("public reading experience", () => {
           Promise.all([request.get("/robots.txt"), request.get("/sitemap.xml")]),
         )
 
-        const robotsText = yield* Effect.promise(() => robots.text())
-        const sitemapText = yield* Effect.promise(() => sitemap.text())
+        const robotsText = yield* readTestBody(() => robots.text())
+        const sitemapText = yield* readTestBody(() => sitemap.text())
         expect(robotsText).toContain("Disallow: /")
         expect(sitemapText).not.toContain("/auth/")
         expect(sitemapText).not.toContain("/account/")

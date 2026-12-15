@@ -18,6 +18,7 @@ import { effectTest } from "@/tests/effect-test"
 import { runTestPromise } from "@/tests/run-test-effect"
 import { currentDate } from "@/tests/test-time"
 
+import { readTestBody } from "../tests/read-test-body"
 import { createPistonPostAuthClient } from "./client"
 import { initializeUserProfile } from "./profile"
 import { createAuth, type AuthenticationEmail } from "./server"
@@ -118,7 +119,7 @@ function lastEmailCode(emails: readonly AuthenticationEmail[], to: string) {
 
 const sessionBody = Effect.fnUntraced(function* (auth: TestAuth["auth"], cookie: string) {
   const response = yield* Effect.promise(() => auth.handler(sessionRequest(cookie)))
-  const body: unknown = yield* Effect.promise(() => response.json())
+  const body: unknown = yield* readTestBody(() => response.json())
   return body
 })
 
@@ -331,7 +332,7 @@ describe("request-scoped Better Auth", () => {
       expect(database.select().from(schema.session).all()).toHaveLength(1)
 
       const sessionResponse = yield* Effect.promise(() => auth.handler(sessionRequest(cookie)))
-      const actual = yield* Effect.promise(() => sessionResponse.json<unknown>())
+      const actual = yield* readTestBody(() => sessionResponse.json<unknown>())
       expect(actual).toMatchObject({
         user: { email: "verified@example.com", emailVerified: true },
       })
@@ -489,7 +490,7 @@ describe("request-scoped Better Auth", () => {
           ),
         ),
       )
-      const enableBody: unknown = yield* Effect.promise(() => enableResponse.json())
+      const enableBody: unknown = yield* readTestBody(() => enableResponse.json())
       const totpUri = stringProperty(enableBody, "totpURI")
       assert.ok(totpUri, "Two-factor enrollment did not return a TOTP URI.")
 
@@ -517,7 +518,7 @@ describe("request-scoped Better Auth", () => {
           }),
         ),
       )
-      const challengeBody: unknown = yield* Effect.promise(() => challengedSignIn.clone().json())
+      const challengeBody: unknown = yield* readTestBody(() => challengedSignIn.clone().json())
       const challengeCookie = responseCookie(challengedSignIn)
 
       expect(challengeBody).toMatchObject({
@@ -888,7 +889,7 @@ describe("request-scoped Better Auth", () => {
       )
       const challengeCookie = responseCookie(signInResponse)
 
-      const actual4 = yield* Effect.promise(() => signInResponse.clone().json<unknown>())
+      const actual4 = yield* readTestBody(() => signInResponse.clone().json<unknown>())
       expect(actual4).toMatchObject({
         twoFactorRedirect: true,
         twoFactorMethods: ["otp"],
@@ -958,7 +959,7 @@ describe("request-scoped Better Auth", () => {
         ),
       )
 
-      const actual7 = yield* Effect.promise(() => response.clone().json<unknown>())
+      const actual7 = yield* readTestBody(() => response.clone().json<unknown>())
       expect(actual7).toMatchObject({
         twoFactorRedirect: true,
       })
@@ -1185,7 +1186,7 @@ describe("request-scoped Better Auth", () => {
         ),
       )
 
-      const takenBody: unknown = yield* Effect.promise(() => taken.json())
+      const takenBody: unknown = yield* readTestBody(() => taken.json())
       expect(taken.status).toBe(400)
       expect(takenBody).toMatchObject({ code: "USERNAME_IS_ALREADY_TAKEN" })
       expect(member()).toMatchObject({ username: "member", displayUsername: "Member" })
@@ -1268,7 +1269,7 @@ describe("request-scoped Better Auth", () => {
         ([path, body]) =>
           Effect.gen(function* () {
             const response = yield* Effect.promise(() => auth.handler(authRequest(path, body)))
-            const responseBody: unknown = yield* Effect.promise(() => response.json())
+            const responseBody: unknown = yield* readTestBody(() => response.json())
             return { path, status: response.status, body: responseBody }
           }),
         { concurrency: "unbounded" },

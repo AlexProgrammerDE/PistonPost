@@ -5,6 +5,7 @@ import { Effect } from "effect"
 import { effectTest } from "@/tests/effect-test"
 import { rejection } from "@/tests/rejection"
 
+import { readTestBody } from "../tests/read-test-body"
 import { byteStream } from "./byte-stream"
 
 function streamOf(chunks: readonly unknown[]) {
@@ -21,7 +22,7 @@ describe("byteStream", () => {
     Effect.gen(function* () {
       const body = byteStream(streamOf([new Uint8Array([1, 2]), new Uint8Array([3])]))
 
-      const bytes = yield* Effect.promise(() => new Response(body).bytes())
+      const bytes = yield* readTestBody(() => new Response(body).bytes())
       expect(Array.from(bytes)).toEqual([1, 2, 3])
     }),
   )

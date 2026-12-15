@@ -1,5 +1,6 @@
 import { Effect } from "effect"
 
+import { readTestBody } from "../../src/tests/read-test-body"
 import { runNodeTestPromise } from "../../src/tests/run-test-effect"
 import { expect, test } from "./fixtures/production-hosts"
 
@@ -46,12 +47,12 @@ test("serves complete public metadata and discovery documents", ({ page, request
       expect(image.headers()["content-type"]).toBe("image/png")
 
       const robots = yield* Effect.promise(() => request.get("/robots.txt"))
-      const robotsText = yield* Effect.promise(() => robots.text())
+      const robotsText = yield* readTestBody(() => robots.text())
       expect(robotsText).toBe("User-agent: *\nDisallow: /\n")
 
       const sitemap = yield* Effect.promise(() => request.get("/sitemap.xml"))
       expect(sitemap.headers()["content-type"]).toContain("application/xml")
-      const sitemapText = yield* Effect.promise(() => sitemap.text())
+      const sitemapText = yield* readTestBody(() => sitemap.text())
       expect(sitemapText).toContain("<loc>http://localhost:3000/sitemaps/static/1</loc>")
     }),
   ))

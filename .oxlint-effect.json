@@ -41,6 +41,8 @@
     "src/db/schema/auth.generated.ts"
   ],
   "rules": {
+    "effect-native/require-disable-reason": "error",
+    "effect-native/no-fallible-promise": "error",
     // Fail with tagged errors and use Effect.try/tryPromise/ensuring instead of throw and try.
     "effect-native/no-throw": "error",
     "effect-native/no-try": "error",

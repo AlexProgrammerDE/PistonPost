@@ -4,6 +4,8 @@ import { Effect, Record as EffectRecord, Schema, Stream } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
+import { readTestBody } from "../src/tests/read-test-body"
+
 // The shadcn lint exception lists may only shrink. Lower a baseline when you remove an
 // exception. Do not raise one: fix the code or ask for a component variant instead.
 const baseline = {
@@ -126,7 +128,7 @@ const loadCss = Stream.fromAsyncIterable(
   (cause) => cause,
 ).pipe(
   Stream.mapEffect((file) =>
-    Effect.promise(() => Bun.file(new URL(`../${file}`, import.meta.url)).text()),
+    readTestBody(() => Bun.file(new URL(`../${file}`, import.meta.url)).text()),
   ),
   Stream.runCollect,
   Effect.orDie,
@@ -134,7 +136,7 @@ const loadCss = Stream.fromAsyncIterable(
 )
 
 const loadConfig = Effect.gen(function* () {
-  const text = yield* Effect.promise(() =>
+  const text = yield* readTestBody(() =>
     Bun.file(new URL("../.oxlintrc.json", import.meta.url)).text(),
   )
   const parsed: unknown = Bun.JSONC.parse(text)

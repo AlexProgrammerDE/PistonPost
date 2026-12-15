@@ -24,9 +24,14 @@ export const malformedServerFunctionPayload = Effect.fn("Start.malformedPayload"
     request.method === "GET"
       ? new URL(request.url).searchParams.get("payload") || null
       : contentType.includes("application/json")
-        ? yield* Effect.promise(() => request.clone().text())
+        ? yield* Effect.tryPromise({
+            try: () => request.clone().text(),
+            catch: () => "unreadable" as const,
+          }).pipe(Effect.option)
         : null
-  if (payload === null || Option.isSome(decodeJson(payload))) return null
+  if (payload === null) return null
+  const body = typeof payload === "string" ? Option.some(payload) : payload
+  if (Option.isSome(body) && Option.isSome(decodeJson(body.value))) return null
   const error: ServerFunctionError = {
     code: "INVALID_INPUT",
     message: "The request payload could not be read.",

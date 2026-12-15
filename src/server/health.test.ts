@@ -4,6 +4,7 @@ import { Effect } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
+import { readTestBody } from "../tests/read-test-body"
 import { healthResponse } from "./health"
 
 describe("health check", () => {
@@ -14,7 +15,7 @@ describe("health check", () => {
       expect(response.status).toBe(200)
       expect(response.headers.get("Cache-Control")).toBe("no-store")
       expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8")
-      const body: unknown = yield* Effect.promise(() => response.json())
+      const body: unknown = yield* readTestBody(() => response.json())
       expect(body).toEqual({ status: "ok" })
     }),
   )
@@ -27,7 +28,7 @@ describe("health check", () => {
       expect(response.headers.get("Cache-Control")).toBe("no-store")
       expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8")
       expect(response.body).toBeNull()
-      const body = yield* Effect.promise(() => response.text())
+      const body = yield* readTestBody(() => response.text())
       expect(body).toBe("")
     }),
   )

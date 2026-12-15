@@ -9,6 +9,7 @@ import { generateVAPIDKeys, sendNotification, WebPushError } from "web-push"
 import { effectTest } from "@/tests/effect-test"
 import { runTestPromise } from "@/tests/run-test-effect"
 
+import { readTestBody } from "../tests/read-test-body"
 import { classifyPushFailure } from "./transport"
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
@@ -28,7 +29,7 @@ effectTest("delivers encrypted VAPID requests and classifies real expired-provid
           fetch: (request) =>
             runTestPromise(
               Effect.gen(function* () {
-                const body = yield* Effect.promise(() => request.arrayBuffer())
+                const body = yield* readTestBody(() => request.arrayBuffer())
                 captured.push({ headers: request.headers, body: Buffer.from(body) })
                 return new Response("mock push response", { status })
               }),

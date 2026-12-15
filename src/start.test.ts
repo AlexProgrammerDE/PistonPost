@@ -6,6 +6,7 @@ import { Effect, Schema } from "effect"
 import { effectTest } from "@/tests/effect-test"
 
 import { malformedServerFunctionPayload } from "./start"
+import { readTestBody } from "./tests/read-test-body"
 
 const checkPayload = malformedServerFunctionPayload
 
@@ -21,7 +22,7 @@ describe("server function payload check", () => {
       assert.ok(response, "Expected the malformed payload to be rejected.")
       expect(response.status).toBe(400)
       expect(response.headers.get("Cache-Control")).toBe("no-store")
-      const body: unknown = yield* Effect.promise(() => response.json())
+      const body: unknown = yield* readTestBody(() => response.json())
       expect(body).toEqual({
         code: "INVALID_INPUT",
         message: "The request payload could not be read.",
@@ -60,8 +61,22 @@ describe("server function payload check", () => {
       expect(withoutPayload).toBeNull()
       const withBody = yield* checkPayload(post)
       expect(withBody).toBeNull()
-      const body = yield* Effect.promise(() => post.text())
+      const body = yield* readTestBody(() => post.text())
       expect(body).toBe('{"t":10}')
     }),
   )
 })
+
+effectTest("rejects a consumed JSON body without dispatching the server function", () =>
+  Effect.gen(function* () {
+    const post = new Request(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    })
+    yield* readTestBody(() => post.text())
+    const response = yield* checkPayload(post)
+    expect(response?.status).toBe(400)
+    expect(response?.headers.get("Cache-Control")).toBe("no-store")
+  }),
+)
