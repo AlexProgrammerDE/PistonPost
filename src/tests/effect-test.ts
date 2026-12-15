@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, onTestFinished, test } from "bun:test"
 
-import { Cause, Context, Effect, Exit, Layer, Scope } from "effect"
+import { Context, Effect, Exit, Latch, Layer, Scope } from "effect"
 import { TestClock, TestConsole } from "effect/testing"
+
+import { exitValue, runTestExit } from "./run-test-effect"
 
 type TestServices = TestClock.TestClock | TestConsole.TestConsole
 
@@ -37,14 +39,7 @@ type Services<RS, ES> = Effect.Effect<Context.Context<RS>, ES>
 const testServices = Layer.mergeAll(TestConsole.layer, TestClock.layer())
 const noServices: Services<never, never> = Effect.succeed(Context.empty())
 
-// Throw the original error when there is one, so Bun prints its message and stack.
-function toError(cause: Cause.Cause<unknown>): Error {
-  const error = Cause.squash(cause)
-  if (cause.reasons.length === 1 && error instanceof Error) return error
-  return new Error(Cause.pretty(cause), { cause })
-}
-
-async function run<A, E, RS, ES, ROut, LE, T extends boolean>(
+function run<A, E, RS, ES, ROut, LE, T extends boolean>(
   services: Services<RS, ES>,
   self: () => Effect.Effect<A, E, Requirements<RS, ROut, T>>,
   options: EffectTestOptions<ROut, LE, RS, T>,
@@ -59,21 +54,20 @@ async function run<A, E, RS, ES, ROut, LE, T extends boolean>(
     // A per-test layer replaces a shared service with the same key.
     return yield* Effect.suspend(self).pipe(Effect.provideContext(Context.merge(shared, local)))
   }).pipe(Effect.scoped)
-  const controller = new AbortController()
-  const exit = Effect.runPromiseExit(
+  // Bun stops waiting for a test that timed out. The test end then interrupts the body, and Bun
+  // already failed the test, so the interruption ends it without another error.
+  const ended = Latch.makeUnsafe()
+  const exit = runTestExit(
     // The body type only allows services that the scope, the shared layer and the test layers provide.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion -- TypeScript cannot reduce the excluded generic services to never.
-    program as Effect.Effect<A, E | ES | LE>,
-    { signal: controller.signal },
+    (program as Effect.Effect<A, E | ES | LE>).pipe(Effect.asVoid, Effect.raceFirst(ended.await)),
   )
-  // Bun stops waiting for a test that timed out. Interrupt it and wait for its finalizers.
-  onTestFinished(async () => {
-    controller.abort()
-    await exit
+  // The race returns after the interrupted body's finalizers ran.
+  onTestFinished(() => {
+    ended.openUnsafe()
+    return exit
   })
-  const result = await exit
-  // After a timeout Bun already failed the test, so the interruption is not reported again.
-  if (Exit.isFailure(result) && !controller.signal.aborted) throw toError(result.cause)
+  return exitValue(exit)
 }
 
 /** Runs an Effect test body in a scope. Bun's timeout or the test end interrupts it. */
@@ -134,10 +128,20 @@ export function effectDescribe<RS, E>(
   describe(name, () => {
     const scope = Scope.makeUnsafe()
     let services: Services<RS, E> = Effect.die(new Error(`The layer of "${name}" is not built.`))
-    beforeAll(async () => {
-      services = await layer.pipe(Layer.buildWithScope(scope), Effect.runPromiseExit)
-    })
-    afterAll(() => Effect.runPromise(Scope.close(scope, Exit.void)))
+    beforeAll(() =>
+      runTestExit(
+        layer.pipe(
+          Layer.buildWithScope(scope),
+          Effect.exit,
+          Effect.flatMap((built) =>
+            Effect.sync(() => {
+              services = built
+            }),
+          ),
+        ),
+      ),
+    )
+    afterAll(() => runTestExit(Scope.close(scope, Exit.void)))
     body(make(Effect.suspend(() => services)))
   })
 }
