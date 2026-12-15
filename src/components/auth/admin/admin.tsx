@@ -23,10 +23,6 @@ export function Admin({ className, hideNav, path, view }: AdminProps) {
   const { localization } = useAuthPlugin(adminPlugin)
   useAuthenticate(authClient)
 
-  if (!view && !path) {
-    throw new Error("[Better Auth UI] Either `view` or `path` must be provided")
-  }
-
   const contributedTabs = plugins.flatMap((plugin) => plugin.adminTabs ?? [])
   const currentView =
     view ??

@@ -107,17 +107,14 @@ const videoThumbnail = Effect.fn("Route.videoThumbnail")(function* ({
     height: search.success.height ?? defaultDimensions.height,
   })
 
+  const cacheTag = video.publiclyCacheable ? yield* cacheTagHeader(video.cacheTags) : undefined
   return new Response(null, {
     status: 302,
     headers: {
       Location: thumbnail.toString(),
       "Access-Control-Allow-Origin": "*",
       "Cache-Control": video.publiclyCacheable ? "public, max-age=3600" : "private, no-store",
-      ...(video.publiclyCacheable
-        ? {
-            "Cache-Tag": cacheTagHeader(video.cacheTags),
-          }
-        : {}),
+      ...(cacheTag ? { "Cache-Tag": cacheTag } : {}),
     },
   })
 })

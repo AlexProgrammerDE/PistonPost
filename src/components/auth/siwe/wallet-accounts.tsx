@@ -36,15 +36,9 @@ import { cn } from "@/lib/utils"
 const shortAddress = (address: string) =>
   address.length > 14 ? `${address.slice(0, 8)}…${address.slice(-6)}` : address
 
-const requireWalletManager = (manager?: SiweWalletManager) => {
-  if (!manager) throw new Error("SIWE wallet management is not configured.")
-  return manager
-}
-
-function WalletRow({ wallet }: { wallet: SiweWalletAccount }) {
+function WalletRow({ wallet, manager }: { wallet: SiweWalletAccount; manager: SiweWalletManager }) {
   const { authClient, localization } = useAuth<SiweAuthClient>()
   const plugin = useAuthPlugin(siwePlugin)
-  const manager = requireWalletManager(plugin.walletManager)
   const [removeOpen, setRemoveOpen] = useState(false)
   const setPrimary = useSetPrimarySiweWallet(authClient, manager)
   const unlink = useUnlinkSiweWallet(authClient, manager)
@@ -124,10 +118,18 @@ function WalletRow({ wallet }: { wallet: SiweWalletAccount }) {
 
 export type WalletAccountsProps = { className?: string }
 
+/** Lists the linked wallets. The plugin adds this card only when wallet management is set up. */
 export function WalletAccounts({ className }: WalletAccountsProps) {
+  const { walletManager } = useAuthPlugin(siwePlugin)
+  return walletManager ? <WalletAccountList className={className} manager={walletManager} /> : null
+}
+
+function WalletAccountList({
+  className,
+  manager,
+}: WalletAccountsProps & { manager: SiweWalletManager }) {
   const { authClient } = useAuth<SiweAuthClient>()
   const plugin = useAuthPlugin(siwePlugin)
-  const manager = requireWalletManager(plugin.walletManager)
   const wallets = useSiweWallets(authClient, manager)
   const link = useLinkSiweWallet(authClient, manager, plugin.connector)
 
@@ -154,7 +156,9 @@ export function WalletAccounts({ className }: WalletAccountsProps) {
               </div>
             </div>
           ) : wallets.data?.length ? (
-            wallets.data.map((wallet) => <WalletRow key={wallet.id} wallet={wallet} />)
+            wallets.data.map((wallet) => (
+              <WalletRow key={wallet.id} wallet={wallet} manager={manager} />
+            ))
           ) : (
             <div className="flex items-center gap-3 p-4 text-muted-foreground">
               <Wallet className="size-5" />

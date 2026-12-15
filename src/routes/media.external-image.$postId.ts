@@ -167,10 +167,11 @@ const deliverExternalImage = Effect.fn("Route.deliverExternalImage")(function* (
       "Cloudflare-CDN-Cache-Control",
       "public, max-age=604800, stale-while-revalidate=86400",
     )
-    headers.set(
-      "Cache-Tag",
-      cacheTagHeader([postCacheTag(input.success.postId), ownerCacheTag(post.authorId)]),
-    )
+    const cacheTag = yield* cacheTagHeader([
+      postCacheTag(input.success.postId),
+      ownerCacheTag(post.authorId),
+    ])
+    headers.set("Cache-Tag", cacheTag)
   }
   return new Response(response.body, { status: response.status, headers })
 })

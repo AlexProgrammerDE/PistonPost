@@ -67,7 +67,8 @@ type MarkdownContextValue = {
 
 type MarkdownVariant = "post" | "comment"
 
-const MarkdownContext = createContext<MarkdownContextValue | null>(null)
+// MarkdownContent always provides the value. The default keeps a stray part to comment features.
+const MarkdownContext = createContext<MarkdownContextValue>({ variant: "comment" })
 // Phrasing content inside a link must not add another link or button.
 const InsideLinkContext = createContext(false)
 const postMarkdownPlugins = [remarkGfm, remarkDirective, remarkPostDirectives]
@@ -95,9 +96,7 @@ function rehypeScopeFootnoteLabel(options: { readonly prefix: string }) {
 }
 
 function useMarkdownContext() {
-  const context = useContext(MarkdownContext)
-  if (!context) throw new Error("Markdown content must be rendered inside MarkdownContent.")
-  return context
+  return useContext(MarkdownContext)
 }
 
 function MarkdownLink({ href, children, node: _node, ...props }: ComponentProps<"a"> & ExtraProps) {

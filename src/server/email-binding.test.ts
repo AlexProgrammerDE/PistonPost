@@ -1,15 +1,26 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect } from "bun:test"
+
+import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
 
 import { requireEmailBinding } from "./email-binding"
 
 describe("requireEmailBinding", () => {
-  test("rejects environments without email delivery", () => {
-    expect(() => requireEmailBinding({})).toThrow("Email delivery is not configured")
-  })
+  effectTest("rejects environments without email delivery", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(requireEmailBinding({}))
+      expect(error._tag).toBe("EmailBindingError")
+      expect(error.message).toBe("Email delivery is not configured for this environment.")
+    }),
+  )
 
-  test("returns the configured binding", () => {
-    const binding = { send: () => Promise.resolve({ messageId: "test-message" }) }
+  effectTest("returns the configured binding", () =>
+    Effect.gen(function* () {
+      const binding = { send: () => Promise.resolve({ messageId: "test-message" }) }
 
-    expect(requireEmailBinding({ EMAIL: binding })).toBe(binding)
-  })
+      const required = yield* requireEmailBinding({ EMAIL: binding })
+      expect(required).toBe(binding)
+    }),
+  )
 })

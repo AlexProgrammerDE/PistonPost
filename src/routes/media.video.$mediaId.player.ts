@@ -32,16 +32,13 @@ const videoPlayer = Effect.fn("Route.videoPlayer")(function* ({
     ).toString(),
   )
 
+  const cacheTag = video.publiclyCacheable ? yield* cacheTagHeader(video.cacheTags) : undefined
   return new Response(null, {
     status: 302,
     headers: {
       Location: player.toString(),
       "Cache-Control": video.publiclyCacheable ? "public, max-age=3600" : "private, no-store",
-      ...(video.publiclyCacheable
-        ? {
-            "Cache-Tag": cacheTagHeader(video.cacheTags),
-          }
-        : {}),
+      ...(cacheTag ? { "Cache-Tag": cacheTag } : {}),
     },
   })
 })

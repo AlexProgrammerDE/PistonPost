@@ -26,15 +26,8 @@ import {
 
 type UserGeneratedLinkContextValue = (href: string) => void
 
+// Without a provider, an external link opens the warning page in its href instead of the dialog.
 const UserGeneratedLinkContext = createContext<UserGeneratedLinkContextValue | null>(null)
-
-function useUserGeneratedLinkContext() {
-  const context = useContext(UserGeneratedLinkContext)
-  if (!context) {
-    throw new Error("User-generated links must be rendered inside UserGeneratedLinkProvider.")
-  }
-  return context
-}
 
 export function UserGeneratedLinkProvider({ children }: { readonly children: ReactNode }) {
   const [pendingLink, setPendingLink] = useState<string | null>(null)
@@ -107,7 +100,7 @@ export function UserGeneratedLink({
   className,
   ...props
 }: UserGeneratedLinkProps) {
-  const confirmExternalLink = useUserGeneratedLinkContext()
+  const confirmExternalLink = useContext(UserGeneratedLinkContext)
   const safeHref = safeUserGeneratedUrl(href)
   if (!safeHref) return <span className={className}>{children}</span>
 
@@ -135,7 +128,7 @@ export function UserGeneratedLink({
       className={className}
       onClick={(event) => {
         onClick?.(event)
-        if (event.defaultPrevented) return
+        if (event.defaultPrevented || !confirmExternalLink) return
         event.preventDefault()
         confirmExternalLink(externalHref)
       }}

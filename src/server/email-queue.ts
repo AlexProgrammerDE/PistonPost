@@ -497,7 +497,7 @@ const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
           privateKey: vapidPrivateKey,
         }),
         EmailRenderer.layer,
-        cloudflareEmailTransportLayer(requireEmailBinding(env)),
+        Layer.unwrap(requireEmailBinding(env).pipe(Effect.map(cloudflareEmailTransportLayer))),
       )
       return processQueueBody(message.body, env).pipe(
         Effect.exit,
@@ -526,9 +526,7 @@ const deliverQueueBatch = Effect.fn("Queue.deliverBatch")(function* (
 
 /** Queue consumer entry point. Each batch runs as one Effect. */
 export function handleQueue(batch: MessageBatch, env: QueueEnv) {
-  return runEffectBoundary(
-    batch.queue.endsWith("-dead-letter")
-      ? handleDeadLetter(batch, env)
-      : deliverQueueBatch(batch, env),
-  )
+  return batch.queue.endsWith("-dead-letter")
+    ? runEffectBoundary(handleDeadLetter(batch, env))
+    : runEffectBoundary(deliverQueueBatch(batch, env))
 }

@@ -5,6 +5,8 @@ import { useAuth } from "@better-auth-ui/react"
 import { Struct } from "effect"
 import { type ComponentType, useEffect } from "react"
 
+import { renderNotFound } from "@/lib/route-effect"
+
 import { AuthRedirect } from "./auth-redirect"
 import { AuthCallback, AuthError } from "./auth-result"
 import { ForgotPassword } from "./forgot-password"
@@ -61,10 +63,6 @@ const AUTH_VIEWS: Partial<Record<AuthView, ComponentType<AuthProps>>> = {
  */
 export function Auth({ className, path, socialLayout, socialPosition, view }: AuthProps) {
   const { basePaths, emailAndPassword, plugins, viewPaths, navigate } = useAuth()
-
-  if (!view && !path) {
-    throw new Error("[Better Auth UI] Either `view` or `path` must be provided")
-  }
 
   const authView = view || Struct.keys(viewPaths.auth).find((key) => viewPaths.auth[key] === path)
 
@@ -133,11 +131,8 @@ export function Auth({ className, path, socialLayout, socialPosition, view }: Au
 
   const AuthView = authView ? AUTH_VIEWS[authView] : undefined
 
-  if (!AuthView) {
-    throw new Error(
-      `[Better Auth UI] Unknown view "${authView}". Valid views are: ${Struct.keys(AUTH_VIEWS).join(", ")}`,
-    )
-  }
+  // Without a view or a known path there is nothing to show.
+  if (!AuthView) renderNotFound()
 
   return (
     <AuthView className={className} socialLayout={socialLayout} socialPosition={socialPosition} />

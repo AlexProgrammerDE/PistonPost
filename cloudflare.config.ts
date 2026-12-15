@@ -1,4 +1,5 @@
 import { bindings, defineConfig, triggers, exports } from "cf/config"
+import { Result } from "effect"
 import { loadEnv } from "vite"
 
 import { readProductionDeployInput } from "./scripts/production-config.ts"
@@ -202,10 +203,13 @@ export default defineConfig((ctx) => {
       })
     }
     case "prod": {
-      const input = readProductionDeployInput({
-        ...loadEnv("production", process.cwd(), ""),
-        ...process.env,
-      })
+      // An invalid setting stops the deployment with its message.
+      const input = Result.getOrThrow(
+        readProductionDeployInput({
+          ...loadEnv("production", process.cwd(), ""),
+          ...process.env,
+        }),
+      )
       return defineConfig({
         worker: {
           name: "pistonpost-production",

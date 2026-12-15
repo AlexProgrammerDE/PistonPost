@@ -262,16 +262,22 @@ export function createAuth(runtime: AuthRuntime) {
       deleteUser: {
         enabled: true,
         sendDeleteAccountVerification: ({ user, url, token }) =>
-          send({
-            to: user.email,
-            content: authenticationMessage({
-              template: "account-deletion",
-              email: user.email,
-              url: createAuthRedirectUrl(runtime.baseURL, url),
-              expirationHours: 24,
-            }),
-            idempotencyKey: `account-deletion:${token}`,
-          }),
+          run(
+            createAuthRedirectUrl(runtime.baseURL, url).pipe(
+              Effect.flatMap((redirectUrl) =>
+                runtime.sendEmail({
+                  to: user.email,
+                  content: authenticationMessage({
+                    template: "account-deletion",
+                    email: user.email,
+                    url: redirectUrl,
+                    expirationHours: 24,
+                  }),
+                  idempotencyKey: `account-deletion:${token}`,
+                }),
+              ),
+            ),
+          ),
         afterDelete: (user) => run(runtime.afterDeleteUser?.(user.id) ?? Effect.void),
       },
     },

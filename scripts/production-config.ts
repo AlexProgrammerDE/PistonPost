@@ -1,3 +1,5 @@
+import { Result, Schema } from "effect"
+
 export const secretBindings = [
   "BETTER_AUTH_API_KEY",
   "BETTER_AUTH_SECRET",
@@ -17,63 +19,83 @@ export type ProductionDeployInput = {
   readonly vapidPublicKey: string
 }
 
+// oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a factory for the base class.
+export class ProductionConfigError extends Schema.TaggedError<
+  ProductionConfigError,
+  { readonly brand: unique symbol }
+>()("ProductionConfigError", { message: Schema.String }) {}
+
+function invalid(message: string) {
+  return Result.fail(ProductionConfigError.make({ message }))
+}
+
 function requiredEnvironmentVariable(
   environment: Readonly<Record<string, string | undefined>>,
   name: string,
-) {
+): Result.Result<string, ProductionConfigError> {
   const value = environment[name]?.trim()
-  if (!value) throw new Error(`${name} is required for a production deployment.`)
-  return value
+  return value ? Result.succeed(value) : invalid(`${name} is required for a production deployment.`)
 }
 
-function validateResourceId(value: string, name: string) {
-  if (!/^[a-f\d-]{32,36}$/iu.test(value)) {
-    throw new Error(`${name} must be a Cloudflare resource ID.`)
-  }
-  return value
+function resourceId(
+  environment: Readonly<Record<string, string | undefined>>,
+  name: string,
+): Result.Result<string, ProductionConfigError> {
+  return Result.flatMap(requiredEnvironmentVariable(environment, name), (value) =>
+    /^[a-f\d-]{32,36}$/iu.test(value)
+      ? Result.succeed(value)
+      : invalid(`${name} must be a Cloudflare resource ID.`),
+  )
 }
 
+/** Reads and validates the production deployment settings. */
 export function readProductionDeployInput(
   environment: Readonly<Record<string, string | undefined>>,
-): ProductionDeployInput {
-  const baseUrl = requiredEnvironmentVariable(environment, "PRODUCTION_BASE_URL")
-  const parsedBaseUrl = new URL(baseUrl)
-  if (
-    parsedBaseUrl.protocol !== "https:" ||
-    parsedBaseUrl.pathname !== "/" ||
-    parsedBaseUrl.search ||
-    parsedBaseUrl.hash ||
-    parsedBaseUrl.port
-  ) {
-    throw new Error("PRODUCTION_BASE_URL must be an HTTPS origin without a path, query, or port.")
-  }
-  if (parsedBaseUrl.origin !== productionOrigin) {
-    throw new Error(`PRODUCTION_BASE_URL must be ${productionOrigin}.`)
-  }
+): Result.Result<ProductionDeployInput, ProductionConfigError> {
+  return Result.gen(function* () {
+    const baseUrl = yield* requiredEnvironmentVariable(environment, "PRODUCTION_BASE_URL")
+    const parsedBaseUrl = URL.parse(baseUrl)
+    if (
+      parsedBaseUrl?.protocol !== "https:" ||
+      parsedBaseUrl.pathname !== "/" ||
+      parsedBaseUrl.search ||
+      parsedBaseUrl.hash ||
+      parsedBaseUrl.port
+    ) {
+      return yield* invalid(
+        "PRODUCTION_BASE_URL must be an HTTPS origin without a path, query, or port.",
+      )
+    }
+    if (parsedBaseUrl.origin !== productionOrigin) {
+      return yield* invalid(`PRODUCTION_BASE_URL must be ${productionOrigin}.`)
+    }
 
-  const turnstileSiteKey = requiredEnvironmentVariable(environment, "PRODUCTION_TURNSTILE_SITE_KEY")
-  if (
-    turnstileSiteKey.startsWith("replace-with-") ||
-    turnstileSiteKey === "1x00000000000000000000AA"
-  ) {
-    throw new Error("PRODUCTION_TURNSTILE_SITE_KEY must use the production Turnstile widget.")
-  }
-  const vapidPublicKey = requiredEnvironmentVariable(environment, "PRODUCTION_VAPID_PUBLIC_KEY")
-  if (!/^[A-Za-z0-9_-]{80,100}$/u.test(vapidPublicKey)) {
-    throw new Error("PRODUCTION_VAPID_PUBLIC_KEY must be a URL-safe VAPID public key.")
-  }
+    const turnstileSiteKey = yield* requiredEnvironmentVariable(
+      environment,
+      "PRODUCTION_TURNSTILE_SITE_KEY",
+    )
+    if (
+      turnstileSiteKey.startsWith("replace-with-") ||
+      turnstileSiteKey === "1x00000000000000000000AA"
+    ) {
+      return yield* invalid(
+        "PRODUCTION_TURNSTILE_SITE_KEY must use the production Turnstile widget.",
+      )
+    }
+    const vapidPublicKey = yield* requiredEnvironmentVariable(
+      environment,
+      "PRODUCTION_VAPID_PUBLIC_KEY",
+    )
+    if (!/^[A-Za-z0-9_-]{80,100}$/u.test(vapidPublicKey)) {
+      return yield* invalid("PRODUCTION_VAPID_PUBLIC_KEY must be a URL-safe VAPID public key.")
+    }
 
-  return {
-    baseUrl: parsedBaseUrl.origin,
-    turnstileSiteKey,
-    d1DatabaseId: validateResourceId(
-      requiredEnvironmentVariable(environment, "PRODUCTION_D1_DATABASE_ID"),
-      "PRODUCTION_D1_DATABASE_ID",
-    ),
-    secretsStoreId: validateResourceId(
-      requiredEnvironmentVariable(environment, "PRODUCTION_SECRETS_STORE_ID"),
-      "PRODUCTION_SECRETS_STORE_ID",
-    ),
-    vapidPublicKey,
-  }
+    return {
+      baseUrl: parsedBaseUrl.origin,
+      turnstileSiteKey,
+      d1DatabaseId: yield* resourceId(environment, "PRODUCTION_D1_DATABASE_ID"),
+      secretsStoreId: yield* resourceId(environment, "PRODUCTION_SECRETS_STORE_ID"),
+      vapidPublicKey,
+    }
+  })
 }

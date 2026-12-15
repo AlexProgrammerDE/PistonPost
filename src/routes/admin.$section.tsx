@@ -43,7 +43,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { adminActionAtom, adminActionMessage, adminSearchDelayAtom } from "@/lib/admin-action-atoms"
 import { adminTableSections, getAdminSection, type AdminSection } from "@/lib/admin-sections"
 import { adminRowsQueryOptions } from "@/lib/queries/admin"
-import { runRouteEffect, startQuery } from "@/lib/route-effect"
+import { renderNotFound, runRouteEffect, startQuery } from "@/lib/route-effect"
 import {
   DataTable,
   createAppColumnHelper,
@@ -385,7 +385,7 @@ export const Route = createFileRoute("/admin/$section")({
 
 function AdminTableFrame({ section, children }: { section: AdminSection; children: ReactNode }) {
   const details = getAdminSection(section)
-  if (!details) throw notFound()
+  if (!details) renderNotFound()
   return (
     <AdminPage current={section}>
       <AdminPageHeader title={details.label} description={details.description} />
@@ -417,7 +417,7 @@ function AdminTable() {
   const { section } = Route.useParams()
   const search = Route.useSearch()
   const parsedSection = Schema.decodeUnknownResult(sectionSchema, { errors: "all" })(section)
-  if (!Result.isSuccess(parsedSection)) throw notFound()
+  if (!Result.isSuccess(parsedSection)) renderNotFound()
   return (
     <AdminTableFrame section={parsedSection.success}>
       {result.error ? (
@@ -455,7 +455,7 @@ function AdminTableView({
   search: (typeof searchSchema)["Type"]
 }) {
   const details = getAdminSection(section)
-  if (!details) throw notFound()
+  if (!details) renderNotFound()
   const navigate = useNavigate()
   const delaySearch = useAtomSet(adminSearchDelayAtom)
   const trail = parseCursorTrail(search.trail)

@@ -77,7 +77,8 @@ export const createRequestAuthEffect = Effect.fn("Auth.createRequestAuth")(funct
     ],
     { concurrency: 3 },
   )
-  const emailTransport = createCloudflareEmailTransport(requireEmailBinding(env))
+  const emailBinding = yield* requireEmailBinding(env)
+  const emailTransport = createCloudflareEmailTransport(emailBinding)
   // Better Auth and its hooks use the request's session.
   const { client } = yield* Database
   const notifyNewDevice = Effect.fn("Auth.notifyNewDevice")(function* (

@@ -20,7 +20,7 @@ import { lazyNamed } from "@/lib/lazy-named"
 import { AVATAR_IMAGE_SIZE } from "@/lib/media-image"
 import { readingPageClassName } from "@/lib/page-layout"
 import { feedQueryOptions, profileQueryOptions } from "@/lib/queries/posts"
-import { runRouteEffect, startQuery } from "@/lib/route-effect"
+import { renderNotFound, runRouteEffect, startQuery } from "@/lib/route-effect"
 import {
   SITE_NAME,
   absoluteUrl,
@@ -168,7 +168,7 @@ function ProfileFeed() {
   const { username } = Route.useParams()
   const normalizedUsername = normalizeProfileUsername(username)
   // The loader rejects invalid names, so this only guards a direct render.
-  if (!normalizedUsername) throw notFound()
+  if (!normalizedUsername) renderNotFound()
   return <ProfileFeedContent normalizedUsername={normalizedUsername} />
 }
 
@@ -176,7 +176,7 @@ function ProfileFeedContent({ normalizedUsername }: { readonly normalizedUsernam
   const { cursor } = Route.useSearch()
   const profile = useSuspenseQuery(profileQueryOptions(normalizedUsername)).data
   // A refetch can find the profile gone after the loader saw it, for example after a ban.
-  if (!profile) throw notFound()
+  if (!profile) renderNotFound()
   const website = safeWebsite(profile.website)
   const activeTransition = activeSharedViewTransitionKind({
     kind: "profile",

@@ -91,12 +91,9 @@ export type OrganizationMembersProps = {
   pageSize?: number
 }
 
+// A page size that is not a positive integer shows every member on one page.
 function validatePageSize(pageSize?: number) {
-  if (pageSize !== undefined && (!Number.isInteger(pageSize) || pageSize <= 0)) {
-    throw new RangeError("pageSize must be a positive integer")
-  }
-
-  return pageSize
+  return pageSize !== undefined && Number.isInteger(pageSize) && pageSize > 0 ? pageSize : undefined
 }
 
 /**

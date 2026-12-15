@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test"
 
+import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
+
 import {
   cacheTagHeader,
   isCacheTag,
@@ -24,11 +28,21 @@ describe("Workers Cache tags", () => {
     ])
   })
 
-  it("deduplicates headers and rejects values Cloudflare would silently drop", () => {
-    expect(cacheTagHeader(["pistonpost-feed", "pistonpost-feed", "pistonpost-sitemap"])).toBe(
-      "pistonpost-feed,pistonpost-sitemap",
-    )
-    expect(() => cacheTagHeader(["invalid tag"])).toThrow()
-    expect(() => cacheTagHeader(["invalid,tag"])).toThrow()
-  })
+  effectTest("deduplicates headers and rejects values Cloudflare would silently drop", () =>
+    Effect.gen(function* () {
+      const header = yield* cacheTagHeader([
+        "pistonpost-feed",
+        "pistonpost-feed",
+        "pistonpost-sitemap",
+      ])
+      expect(header).toBe("pistonpost-feed,pistonpost-sitemap")
+
+      const tooLong = postCacheTag("a".repeat(1024))
+      const error = yield* Effect.flip(
+        cacheTagHeader(["pistonpost-feed", "invalid tag", "invalid,tag", tooLong]),
+      )
+      expect(error._tag).toBe("CacheTagError")
+      expect(error.tags).toEqual(["invalid tag", "invalid,tag", tooLong])
+    }),
+  )
 })

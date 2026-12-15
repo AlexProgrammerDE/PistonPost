@@ -1,10 +1,12 @@
 import { createFileRoute, notFound, rootRouteId, useLoaderData } from "@tanstack/react-router"
+import { Effect } from "effect"
 import { Activity } from "lucide-react"
 
 import { Settings } from "@/components/auth/settings/settings"
 import { SettingsPanelSkeleton } from "@/components/LoadingStates"
 import { NotificationSettingsForm, ProfileSettingsForm } from "@/components/product-settings"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { runRouteEffect } from "@/lib/route-effect"
 import {
   accountActivitySettingsView,
   settingsViews,
@@ -13,9 +15,10 @@ import {
 import { getMyProductSettings } from "@/server/settings"
 
 export const Route = createFileRoute("/settings/$settingsView")({
-  beforeLoad: ({ params }) => {
-    if (!validSettingsPathSegments.has(params.settingsView)) throw notFound()
-  },
+  beforeLoad: ({ params }) =>
+    runRouteEffect(
+      validSettingsPathSegments.has(params.settingsView) ? Effect.void : Effect.fail(notFound()),
+    ),
   loader: ({ params }) =>
     params.settingsView === "profile" || params.settingsView === "notifications"
       ? getMyProductSettings()

@@ -7,6 +7,7 @@ import { Shield, User2 } from "lucide-react"
 import { useMemo } from "react"
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { renderNotFound } from "@/lib/route-effect"
 import { cn } from "@/lib/utils"
 
 import { AccountSettings } from "./account/account-settings"
@@ -33,10 +34,6 @@ export function Settings({ className, view, path, hideNav }: SettingsProps) {
   const { authClient, basePaths, localization, viewPaths, plugins, navigate } = useAuth()
   useAuthenticate(authClient)
 
-  if (!view && !path) {
-    throw new Error("[Better Auth UI] Either `view` or `path` must be provided")
-  }
-
   const currentView = useMemo(() => {
     if (view) return view
     if (!path) return undefined
@@ -51,17 +48,8 @@ export function Settings({ className, view, path, hideNav }: SettingsProps) {
     return match?.[0] as SettingsView | undefined
   }, [view, path, viewPaths.settings, plugins])
 
-  if (!currentView) {
-    const validPaths = [viewPaths.settings, ...plugins.map((plugin) => plugin.viewPaths?.settings)]
-      .flatMap((source) => {
-        const paths: Record<string, string | undefined> = { ...source }
-        return EffectRecord.values(paths)
-      })
-      .join(", ")
-    throw new Error(
-      `[Better Auth UI] Unknown settings path "${path}". Valid paths are: ${validPaths}`,
-    )
-  }
+  // Without a view or a known path there is nothing to show.
+  if (!currentView) renderNotFound()
 
   return (
     <Tabs value={currentView} className={cn("w-full gap-4 md:gap-6", className)}>

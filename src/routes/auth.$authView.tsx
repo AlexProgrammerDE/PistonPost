@@ -1,12 +1,15 @@
 import { createFileRoute, notFound } from "@tanstack/react-router"
+import { Effect } from "effect"
 
 import { Auth } from "@/components/auth/auth"
 import { getAuthViewLabel, validAuthPathSegments } from "@/lib/auth-ui-metadata"
+import { runRouteEffect } from "@/lib/route-effect"
 
 export const Route = createFileRoute("/auth/$authView")({
-  beforeLoad: ({ params }) => {
-    if (!validAuthPathSegments.has(params.authView)) throw notFound()
-  },
+  beforeLoad: ({ params }) =>
+    runRouteEffect(
+      validAuthPathSegments.has(params.authView) ? Effect.void : Effect.fail(notFound()),
+    ),
   component: AuthView,
   head: ({ params }) => ({
     meta: [

@@ -152,7 +152,7 @@ function imageEntityTag(image: ResolvedImageRequest, object: R2Object) {
   ].toString()}-${rendition}-${image.animation}"`
 }
 
-function imageResponseHeaders(
+const imageResponseHeaders = Effect.fn("Route.imageResponseHeaders")(function* (
   image: ResolvedImageRequest,
   object: R2Object,
   responseHeaders?: HeadersInit,
@@ -171,26 +171,28 @@ function imageResponseHeaders(
       : "private, no-store",
   )
   if (image.publiclyCacheable) {
-    headers.set(
-      "Cache-Tag",
-      cacheTagHeader([
-        mediaCacheTag(image.asset.id),
-        ...(image.asset.ownerId ? [ownerCacheTag(image.asset.ownerId)] : []),
-        // An administrator can add media to another author's post, so tag the author as well.
-        ...(image.postAuthorId ? [ownerCacheTag(image.postAuthorId)] : []),
-        ...(image.postId ? [postCacheTag(image.postId)] : []),
-      ]),
-    )
+    const cacheTag = yield* cacheTagHeader([
+      mediaCacheTag(image.asset.id),
+      ...(image.asset.ownerId ? [ownerCacheTag(image.asset.ownerId)] : []),
+      // An administrator can add media to another author's post, so tag the author as well.
+      ...(image.postAuthorId ? [ownerCacheTag(image.postAuthorId)] : []),
+      ...(image.postId ? [postCacheTag(image.postId)] : []),
+    ])
+    headers.set("Cache-Tag", cacheTag)
   }
   return headers
-}
+})
 
-function notModifiedResponse(request: Request, image: ResolvedImageRequest, object: R2Object) {
-  const headers = imageResponseHeaders(image, object)
+const notModifiedResponse = Effect.fn("Route.notModifiedResponse")(function* (
+  request: Request,
+  image: ResolvedImageRequest,
+  object: R2Object,
+) {
+  const headers = yield* imageResponseHeaders(image, object)
   return requestValidatorsMatch(request, headers.get("ETag") ?? "", object.uploaded)
     ? new Response(null, { status: 304, headers })
     : undefined
-}
+})
 
 const deliverImage = Effect.fn("Route.deliverImage")(function* (arguments_: ImageHandlerArguments) {
   const image = yield* resolveImageRequest(arguments_)
@@ -200,7 +202,7 @@ const deliverImage = Effect.fn("Route.deliverImage")(function* (arguments_: Imag
     arguments_.context.env.MEDIA.get(image.r2Key),
   )
   if (!object) return new Response("Not found", { status: 404 })
-  const notModified = notModifiedResponse(arguments_.request, image, object)
+  const notModified = yield* notModifiedResponse(arguments_.request, image, object)
   if (notModified) return notModified
 
   const selected = variants[image.variant]
@@ -231,7 +233,7 @@ const deliverImage = Effect.fn("Route.deliverImage")(function* (arguments_: Imag
     })
   }
   const response = transformed.response()
-  const headers = imageResponseHeaders(image, object, response.headers)
+  const headers = yield* imageResponseHeaders(image, object, response.headers)
   headers.set("Content-Type", transformed.contentType())
   return new Response(response.body, { status: response.status, headers })
 })
@@ -246,10 +248,10 @@ const deliverImageHead = Effect.fn("Route.deliverImageHead")(function* (
     arguments_.context.env.MEDIA.head(image.r2Key),
   )
   if (!object) return new Response("Not found", { status: 404 })
-  return (
-    notModifiedResponse(arguments_.request, image, object) ??
-    new Response(null, { status: 200, headers: imageResponseHeaders(image, object) })
-  )
+  const notModified = yield* notModifiedResponse(arguments_.request, image, object)
+  if (notModified) return notModified
+  const headers = yield* imageResponseHeaders(image, object)
+  return new Response(null, { status: 200, headers })
 })
 
 export const Route = createFileRoute("/media/image/$mediaId/$variant")({

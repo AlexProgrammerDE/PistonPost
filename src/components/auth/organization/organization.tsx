@@ -17,6 +17,7 @@ import { useEffect, useMemo } from "react"
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
+import { renderNotFound } from "@/lib/route-effect"
 import { cn } from "@/lib/utils"
 
 import { OrganizationPeople } from "./organization-people"
@@ -38,10 +39,6 @@ export type OrganizationProps = {
  * `useAuthPlugin(organizationPlugin).viewPaths.organization`.
  */
 export function Organization({ className, hideNav, path, view }: OrganizationProps) {
-  if (!view && !path) {
-    throw new Error("[Better Auth UI] Either `view` or `path` must be provided")
-  }
-
   const { authClient, basePaths, localization, navigate, plugins } =
     useAuth<OrganizationAuthClient>()
   useAuthenticate(authClient)
@@ -95,15 +92,8 @@ export function Organization({ className, hideNav, path, view }: OrganizationPro
     return match?.[0] as OrganizationView | undefined
   }, [extensionTabs, view, path, organizationViewPaths.organization, rolesEnabled])
 
-  if (!currentView) {
-    const validPaths = EffectRecord.toEntries(organizationViewPaths.organization)
-      .filter(([name]) => rolesEnabled || name !== "roles")
-      .map(([, segment]) => segment)
-      .join(", ")
-    throw new Error(
-      `[Better Auth UI] Unknown organization path "${path}". Valid paths are: ${validPaths}`,
-    )
-  }
+  // Without a view or a known path there is nothing to show.
+  if (!currentView) renderNotFound()
 
   if (!isPending && !activeOrganization) {
     return null

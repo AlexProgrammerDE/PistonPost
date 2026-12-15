@@ -70,12 +70,14 @@ const textPostCard = Effect.fn("Route.textPostCard")(function* ({
     })
   }
 
+  const cacheTag =
+    post.visibility === "public"
+      ? yield* cacheTagHeader([postCacheTag(post.id), ownerCacheTag(post.author.id)])
+      : undefined
   const headers = {
     "Cache-Control":
       post.visibility === "public" ? "public, max-age=31536000, immutable" : "private, no-store",
-    ...(post.visibility === "public"
-      ? { "Cache-Tag": cacheTagHeader([postCacheTag(post.id), ownerCacheTag(post.author.id)]) }
-      : {}),
+    ...(cacheTag ? { "Cache-Tag": cacheTag } : {}),
     "X-Content-Type-Options": "nosniff",
   }
   if (request.method === "HEAD") {
