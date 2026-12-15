@@ -1,18 +1,5 @@
-import { Crypto, Effect, PlatformError } from "effect"
+import { SecureRandom } from "effect/crypto"
 
-const webCrypto = Crypto.make({
-  randomBytes: (size) => crypto.getRandomValues(new Uint8Array(size)),
-  digest: (algorithm, data) =>
-    Effect.tryPromise({
-      try: () => crypto.subtle.digest(algorithm, Uint8Array.from(data)),
-      catch: (cause) =>
-        PlatformError.systemError({
-          _tag: "Unknown",
-          module: "WebCrypto",
-          method: "digest",
-          cause,
-        }),
-    }).pipe(Effect.map((bytes) => new Uint8Array(bytes))),
-})
+const secureRandom = SecureRandom.make((size) => crypto.getRandomValues(new Uint8Array(size)))
 
-export const randomUuid = webCrypto.randomUUIDv4.pipe(Effect.orDie)
+export const randomUuid = secureRandom.uuidV4()
