@@ -2,6 +2,7 @@
 
 import type { AuthView } from "@better-auth-ui/core"
 import { useAuth } from "@better-auth-ui/react"
+import { Struct } from "effect"
 import { type ComponentType, useEffect } from "react"
 
 import { AuthRedirect } from "./auth-redirect"
@@ -65,8 +66,7 @@ export function Auth({ className, path, socialLayout, socialPosition, view }: Au
     throw new Error("[Better Auth UI] Either `view` or `path` must be provided")
   }
 
-  const authView =
-    view || (Object.keys(viewPaths.auth) as AuthView[]).find((key) => viewPaths.auth[key] === path)
+  const authView = view || Struct.keys(viewPaths.auth).find((key) => viewPaths.auth[key] === path)
 
   // When email + password auth is disabled, password-only views (signUp,
   // forgotPassword, resetPassword) have no meaning. Redirect them to signIn,
@@ -98,7 +98,7 @@ export function Auth({ className, path, socialLayout, socialPosition, view }: Au
     const pluginView =
       view ??
       authView ??
-      (pluginAuthPaths && Object.keys(pluginAuthPaths).find((key) => pluginAuthPaths[key] === path))
+      (pluginAuthPaths && Struct.keys(pluginAuthPaths).find((key) => pluginAuthPaths[key] === path))
     if (!pluginView) continue
 
     const PluginView = plugin.views?.auth?.[pluginView]
@@ -135,7 +135,7 @@ export function Auth({ className, path, socialLayout, socialPosition, view }: Au
 
   if (!AuthView) {
     throw new Error(
-      `[Better Auth UI] Unknown view "${authView}". Valid views are: ${Object.keys(AUTH_VIEWS).join(", ")}`,
+      `[Better Auth UI] Unknown view "${authView}". Valid views are: ${Struct.keys(AUTH_VIEWS).join(", ")}`,
     )
   }
 

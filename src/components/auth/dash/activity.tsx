@@ -30,7 +30,7 @@ import {
   rowPaginationFeature,
   tableFeatures,
 } from "@tanstack/react-table"
-import { DateTime, Option } from "effect"
+import { DateTime, Option, Record as EffectRecord } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
   Activity,
@@ -260,7 +260,7 @@ function ActivityFeed({
     wait: DEFAULT_TABLE_SEARCH_DEBOUNCE_MS,
   })
   const eventOptions = useMemo(
-    () => Object.entries(localization.eventLabels),
+    () => EffectRecord.toEntries(localization.eventLabels),
     [localization.eventLabels],
   )
   const eventItems = [

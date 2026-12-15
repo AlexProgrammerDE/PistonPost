@@ -20,7 +20,7 @@ import {
   useListRoles,
   useListTeams,
 } from "@better-auth-ui/react/plugins/organization"
-import { Effect } from "effect"
+import { Effect, Record as EffectRecord } from "effect"
 import { ChevronDown, UserPlus } from "lucide-react"
 import { useEffect, useMemo, useRef } from "react"
 import { toast } from "sonner"
@@ -102,7 +102,7 @@ export function InviteMemberDialog({ open, onOpenChange }: InviteMemberDialogPro
     () => mergeOrganizationRoleLabels(roles, dynamicRoles.data),
     [dynamicRoles.data, roles],
   )
-  const roleItems = Object.entries(assignableRoles).map(([value, label]) => ({
+  const roleItems = EffectRecord.toEntries(assignableRoles).map(([value, label]) => ({
     label,
     value,
   }))
@@ -166,7 +166,7 @@ export function InviteMemberDialog({ open, onOpenChange }: InviteMemberDialogPro
   })
 
   useEffect(() => {
-    const keys = Object.keys(assignableRoles)
+    const keys = EffectRecord.keys(assignableRoles)
     const current = form.getFieldValue("roles")
     const kept = current.filter((entry) => keys.includes(entry))
     const roles =
@@ -186,7 +186,7 @@ export function InviteMemberDialog({ open, onOpenChange }: InviteMemberDialogPro
     const organizationChanged = previousOrganizationId.current !== activeOrganizationId
 
     if (open || organizationChanged) {
-      const fallback = pickDefaultRole(Object.keys(assignableRoles))
+      const fallback = pickDefaultRole(EffectRecord.keys(assignableRoles))
       form.reset({
         additionalFields: getAdditionalFieldDefaultValues(invitationFields),
         email: "",
@@ -294,7 +294,7 @@ export function InviteMemberDialog({ open, onOpenChange }: InviteMemberDialogPro
                             align="start"
                             className="w-(--radix-dropdown-menu-trigger-width)"
                           >
-                            {Object.entries(assignableRoles).map(([key, label]) => {
+                            {EffectRecord.toEntries(assignableRoles).map(([key, label]) => {
                               const checked = selectedRoles.includes(key)
 
                               return (
@@ -325,7 +325,7 @@ export function InviteMemberDialog({ open, onOpenChange }: InviteMemberDialogPro
                           </SelectTrigger>
                           <SelectContent>
                             <SelectGroup>
-                              {Object.entries(assignableRoles).map(([key, label]) => (
+                              {EffectRecord.toEntries(assignableRoles).map(([key, label]) => (
                                 <SelectItem key={key} value={key}>
                                   {label}
                                 </SelectItem>

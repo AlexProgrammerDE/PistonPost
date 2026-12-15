@@ -17,7 +17,7 @@ import {
   useListRoles,
   useUpdateRole,
 } from "@better-auth-ui/react/plugins/organization"
-import { Effect, Result } from "effect"
+import { Effect, Result, Record as EffectRecord } from "effect"
 import { Filter, Pencil, Plus, Search, Trash2, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
@@ -99,10 +99,11 @@ const roleColumns = roleColumnHelper.columns([
     filterFn: "includesString",
   }),
   roleColumnHelper.accessor(
-    (role) => Object.values(role.permission).reduce((total, actions) => total + actions.length, 0),
+    (role) =>
+      EffectRecord.values(role.permission).reduce((total, actions) => total + actions.length, 0),
     { id: "permissions", enableGlobalFilter: false },
   ),
-  roleColumnHelper.accessor((role) => Object.keys(role.permission), {
+  roleColumnHelper.accessor((role) => EffectRecord.keys(role.permission), {
     id: "permissionResources",
     enableGlobalFilter: false,
     enableHiding: false,
@@ -160,7 +161,7 @@ export function OrganizationRoles({ organizationId }: { organizationId: string }
         const query = String(value).toLowerCase()
         return (
           row.original.role.toLowerCase().includes(query) ||
-          Object.entries(row.original.permission).some(
+          EffectRecord.toEntries(row.original.permission).some(
             ([resource, actions]) =>
               resource.toLowerCase().includes(query) ||
               actions.some((action) => action.toLowerCase().includes(query)),
@@ -175,7 +176,7 @@ export function OrganizationRoles({ organizationId }: { organizationId: string }
   const permissionFilter = String(table.getColumn("permissionResources")?.getFilterValue() ?? "all")
   const permissionFacetRows = table.getColumn("permissionResources")?.getFacetedRowModel().flatRows
   const permissionResources = Array.from(
-    new Set((roles.data ?? EMPTY_ROLES).flatMap((role) => Object.keys(role.permission))),
+    new Set((roles.data ?? EMPTY_ROLES).flatMap((role) => EffectRecord.keys(role.permission))),
   ).sort()
   const selectedRoles = table.getSelectedRowModel().rows
   const showSelection = canDelete.data?.success === true
@@ -250,7 +251,7 @@ export function OrganizationRoles({ organizationId }: { organizationId: string }
                 <DropdownMenuRadioItem key={resource} value={resource}>
                   {dynamicAccessControl?.permissions[resource]?.label ?? resource} (
                   {permissionFacetRows?.filter((row) =>
-                    Object.hasOwn(row.original.permission, resource),
+                    EffectRecord.has(row.original.permission, resource),
                   ).length ?? 0}
                   )
                 </DropdownMenuRadioItem>
@@ -448,7 +449,10 @@ function OrganizationRoleRow({
       <TableCell className="font-medium">{role.role}</TableCell>
       {showPermissions && (
         <TableCell>
-          {Object.values(role.permission).reduce((total, actions) => total + actions.length, 0)}
+          {EffectRecord.values(role.permission).reduce(
+            (total, actions) => total + actions.length,
+            0,
+          )}
         </TableCell>
       )}
       <TableCell>
@@ -577,7 +581,7 @@ function RoleDialog({
           const roleName = value.name.trim()
           if (!roleName) return
 
-          if (Object.values(value.permission).some((actions) => actions.length > 0)) {
+          if (EffectRecord.values(value.permission).some((actions) => actions.length > 0)) {
             const access = yield* authCall(() =>
               authClient.organization.hasPermission({
                 organizationId,
@@ -703,11 +707,11 @@ function RoleDialog({
               {(field) => (
                 <fieldset className="flex flex-col gap-4">
                   <legend className="text-sm font-medium">{localization.permissions}</legend>
-                  {Object.entries(registry).map(([resource, definition]) => (
+                  {EffectRecord.toEntries(registry).map(([resource, definition]) => (
                     <div className="flex flex-col gap-2" key={resource}>
                       <p className="text-sm font-medium">{definition.label ?? resource}</p>
                       <div className="grid gap-3 sm:grid-cols-2">
-                        {Object.entries(definition.actions).map(([action, label]) => (
+                        {EffectRecord.toEntries(definition.actions).map(([action, label]) => (
                           <RolePermissionCheckbox
                             action={action}
                             checked={field.state.value[resource]?.includes(action) ?? false}

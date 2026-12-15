@@ -2,6 +2,7 @@
 
 import type { SettingsView } from "@better-auth-ui/core"
 import { useAuth, useAuthenticate } from "@better-auth-ui/react"
+import { Record as EffectRecord } from "effect"
 import { Shield, User2 } from "lucide-react"
 import { useMemo } from "react"
 
@@ -41,7 +42,10 @@ export function Settings({ className, view, path, hideNav }: SettingsProps) {
     if (!path) return undefined
 
     const match = [viewPaths.settings, ...plugins.map((plugin) => plugin.viewPaths?.settings)]
-      .flatMap((source) => Object.entries(source ?? {}))
+      .flatMap((source) => {
+        const paths: Record<string, string | undefined> = { ...source }
+        return EffectRecord.toEntries(paths)
+      })
       .find(([, segment]) => segment === path)
 
     return match?.[0] as SettingsView | undefined
@@ -49,7 +53,10 @@ export function Settings({ className, view, path, hideNav }: SettingsProps) {
 
   if (!currentView) {
     const validPaths = [viewPaths.settings, ...plugins.map((plugin) => plugin.viewPaths?.settings)]
-      .flatMap((source) => Object.values(source ?? {}))
+      .flatMap((source) => {
+        const paths: Record<string, string | undefined> = { ...source }
+        return EffectRecord.values(paths)
+      })
       .join(", ")
     throw new Error(
       `[Better Auth UI] Unknown settings path "${path}". Valid paths are: ${validPaths}`,

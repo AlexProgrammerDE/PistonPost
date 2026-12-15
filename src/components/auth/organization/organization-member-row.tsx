@@ -16,6 +16,7 @@ import {
   useListUserTeams,
 } from "@better-auth-ui/react/plugins/organization"
 import type { Member, Organization, User } from "better-auth/client"
+import { Record as EffectRecord } from "effect"
 import { LogOut, Pencil, Trash2 } from "lucide-react"
 import type { ReactNode } from "react"
 import { useState } from "react"
@@ -97,7 +98,7 @@ export function OrganizationMemberRow({
   const roleLabel = memberRoleLabels(member.role, mergedRoles).join(", ")
   const teamNames = memberTeams.data?.map((team) => team.name).join(", ")
 
-  const assignableRoles = Object.entries(mergedRoles).filter(
+  const assignableRoles = EffectRecord.toEntries(mergedRoles).filter(
     ([key]) => isOwner || key !== creatorRole,
   )
 

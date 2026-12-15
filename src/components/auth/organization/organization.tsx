@@ -6,6 +6,7 @@ import type {
 } from "@better-auth-ui/core/plugins/organization"
 import { useAuth, useAuthenticate, useAuthPlugin } from "@better-auth-ui/react"
 import { useActiveOrganization, useHasPermission } from "@better-auth-ui/react/plugins/organization"
+import { Record as EffectRecord } from "effect"
 import {
   ShieldCheck as RolesIcon,
   Settings as SettingsIcon,
@@ -85,7 +86,7 @@ export function Organization({ className, hideNav, path, view }: OrganizationPro
     if (view) return view === "roles" && !rolesEnabled ? undefined : view
 
     const match = [
-      ...Object.entries(organizationViewPaths.organization).filter(
+      ...EffectRecord.toEntries(organizationViewPaths.organization).filter(
         ([name]) => rolesEnabled || name !== "roles",
       ),
       ...extensionTabs.map((tab) => [tab.id, tab.path] as const),
@@ -95,7 +96,7 @@ export function Organization({ className, hideNav, path, view }: OrganizationPro
   }, [extensionTabs, view, path, organizationViewPaths.organization, rolesEnabled])
 
   if (!currentView) {
-    const validPaths = Object.entries(organizationViewPaths.organization)
+    const validPaths = EffectRecord.toEntries(organizationViewPaths.organization)
       .filter(([name]) => rolesEnabled || name !== "roles")
       .map(([, segment]) => segment)
       .join(", ")

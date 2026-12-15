@@ -15,7 +15,7 @@ import {
 } from "@better-auth-ui/react/plugins/organization"
 import { keepPreviousData } from "@tanstack/react-query"
 import type { Member, User } from "better-auth/client"
-import { Effect, Result } from "effect"
+import { Effect, Result, Record as EffectRecord } from "effect"
 import { Filter, Search, X } from "lucide-react"
 import type { ReactNode } from "react"
 import { type ComponentProps, useEffect, useRef, useState } from "react"
@@ -385,7 +385,7 @@ export function OrganizationMembers({
                   {organizationLocalization.all}
                 </DropdownMenuRadioItem>
 
-                {Object.entries(roles).map(([role, label]) => (
+                {EffectRecord.toEntries(roles).map(([role, label]) => (
                   <DropdownMenuRadioItem key={role} value={role}>
                     {label}
                     {!paged &&

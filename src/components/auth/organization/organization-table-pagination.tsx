@@ -1,6 +1,7 @@
 "use client"
 
 import type { OrganizationLocalization } from "@better-auth-ui/core/plugins/organization"
+import { Number as EffectNumber } from "effect"
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react"
 
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -75,7 +76,7 @@ export function OrganizationTablePagination({
               onValueChange={(value) => onPageSizeChange(Number(value))}
             >
               {Array.from(new Set([...ORGANIZATION_TABLE_PAGE_SIZE_OPTIONS, pageSize]))
-                .sort((left, right) => left - right)
+                .sort(EffectNumber.Order)
                 .map((size) => (
                   <DropdownMenuRadioItem key={size} value={String(size)}>
                     {size}
