@@ -1,54 +1,59 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect } from "bun:test"
 
-import { Effect } from "effect"
+import { Effect, Exit, Scope } from "effect"
 
 import { NotFoundError } from "@/domain/errors"
+import { effectTest } from "@/tests/effect-test"
+import { rejection } from "@/tests/rejection"
 
 import { runServerBoundary } from "./effect-boundary"
 
-async function rejection(promise: Promise<unknown>) {
-  try {
-    await promise
-  } catch (error) {
-    return error
-  }
-  throw new Error("Expected the boundary to reject.")
-}
-
 describe("server Effect boundary", () => {
-  test("resolves with the program's value", async () => {
-    expect(await runServerBoundary(Effect.succeed("done"))).toBe("done")
-  })
+  effectTest("resolves with the program's value", () =>
+    Effect.gen(function* () {
+      const value = yield* Effect.promise(() => runServerBoundary(Effect.succeed("done")))
+      expect(value).toBe("done")
+    }),
+  )
 
-  test("rejects with the failure itself", async () => {
-    const failure = NotFoundError.make({ entity: "post", id: "post-1" })
+  effectTest("rejects with the failure itself", () =>
+    Effect.gen(function* () {
+      const failure = NotFoundError.make({ entity: "post", id: "post-1" })
 
-    expect(await failure.pipe(Effect.fail, runServerBoundary, rejection)).toBe(failure)
-  })
+      const rejected = yield* failure.pipe(Effect.fail, runServerBoundary, rejection)
+      expect(rejected).toBe(failure)
+    }),
+  )
 
-  test("rejects with the thrown value of a defect", async () => {
-    const defect = new Error("unexpected")
+  effectTest("rejects with the thrown value of a defect", () =>
+    Effect.gen(function* () {
+      const defect = new Error("unexpected")
 
-    expect(await Effect.die(defect).pipe(runServerBoundary, rejection)).toBe(defect)
-  })
+      const rejected = yield* Effect.die(defect).pipe(runServerBoundary, rejection)
+      expect(rejected).toBe(defect)
+    }),
+  )
 
-  test("interrupts the program when the signal aborts", async () => {
-    const controller = new AbortController()
-    let finalized = false
-    const result = runServerBoundary(
-      Effect.never.pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            finalized = true
-          }),
+  effectTest("interrupts the program when the signal aborts", () =>
+    Effect.gen(function* () {
+      const request = yield* Scope.make()
+      const signal = yield* Effect.abortSignal.pipe(Scope.provide(request))
+      let finalized = false
+      const result = runServerBoundary(
+        Effect.never.pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              finalized = true
+            }),
+          ),
         ),
-      ),
-      { signal: controller.signal },
-    )
+        { signal },
+      )
 
-    controller.abort()
+      yield* Scope.close(request, Exit.void)
 
-    await rejection(result)
-    expect(finalized).toBe(true)
-  })
+      yield* rejection(result)
+      expect(finalized).toBe(true)
+    }),
+  )
 })

@@ -1,27 +1,36 @@
 import { describe, expect, test } from "bun:test"
 
+import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
+
 import { healthResponse } from "./health"
 
 describe("health check", () => {
-  test("reports ok to GET", async () => {
-    const response = healthResponse("GET")
+  effectTest("reports ok to GET", () =>
+    Effect.gen(function* () {
+      const response = healthResponse("GET")
 
-    expect(response.status).toBe(200)
-    expect(response.headers.get("Cache-Control")).toBe("no-store")
-    expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8")
-    const body: unknown = await response.json()
-    expect(body).toEqual({ status: "ok" })
-  })
+      expect(response.status).toBe(200)
+      expect(response.headers.get("Cache-Control")).toBe("no-store")
+      expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8")
+      const body: unknown = yield* Effect.promise(() => response.json())
+      expect(body).toEqual({ status: "ok" })
+    }),
+  )
 
-  test("answers HEAD with the GET status and headers and no body", async () => {
-    const response = healthResponse("HEAD")
+  effectTest("answers HEAD with the GET status and headers and no body", () =>
+    Effect.gen(function* () {
+      const response = healthResponse("HEAD")
 
-    expect(response.status).toBe(200)
-    expect(response.headers.get("Cache-Control")).toBe("no-store")
-    expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8")
-    expect(response.body).toBeNull()
-    expect(await response.text()).toBe("")
-  })
+      expect(response.status).toBe(200)
+      expect(response.headers.get("Cache-Control")).toBe("no-store")
+      expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8")
+      expect(response.body).toBeNull()
+      const body = yield* Effect.promise(() => response.text())
+      expect(body).toBe("")
+    }),
+  )
 
   test("rejects other methods with the allowed methods", () => {
     for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {

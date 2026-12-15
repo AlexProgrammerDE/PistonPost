@@ -9,20 +9,23 @@ import { utcDate } from "@/tests/test-time"
 
 import { decodeStreamWebhookPayload, verifyStreamWebhook } from "./stream-webhook"
 
-async function signature(body: string, time: number, secret: string) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
+const signature = Effect.fnUntraced(function* (body: string, time: number, secret: string) {
+  const key = yield* Effect.promise(() =>
+    crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    ),
   )
-  const digest = new Uint8Array(
-    await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${time.toString()}.${body}`)),
+  const signed = yield* Effect.promise(() =>
+    crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${time.toString()}.${body}`)),
   )
+  const digest = new Uint8Array(signed)
   const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
   return `time=${time.toString()},sig1=${hex}`
-}
+})
 
 // A fixed delivery time. The test clock is set to it before each verification.
 const deliveredAt = utcDate("2026-07-16T12:00:00.000Z").getTime()
@@ -43,7 +46,7 @@ describe("Stream webhook verification", () => {
       Effect.gen(function* () {
         const time = Math.floor(deliveredAt / 1000)
         const body = '{"uid":"video-one","readyToStream":true}'
-        const header = yield* Effect.promise(() => signature(body, time, "webhook-secret"))
+        const header = yield* signature(body, time, "webhook-secret")
 
         const verified = yield* verifyAt(deliveredAt, body, header)
         expect(verified).toBeTrue()
@@ -57,12 +60,12 @@ describe("Stream webhook verification", () => {
       Effect.gen(function* () {
         const staleTime = Math.floor((deliveredAt - 10 * 60 * 1000) / 1000)
         const body = '{"uid":"video-one"}'
-        const currentHeader = yield* Effect.promise(() =>
-          signature(body, Math.floor(deliveredAt / 1000), "webhook-secret"),
+        const currentHeader = yield* signature(
+          body,
+          Math.floor(deliveredAt / 1000),
+          "webhook-secret",
         )
-        const staleHeader = yield* Effect.promise(() =>
-          signature(body, staleTime, "webhook-secret"),
-        )
+        const staleHeader = yield* signature(body, staleTime, "webhook-secret")
 
         const changed = yield* verifyAt(deliveredAt, `${body}\n`, currentHeader)
         expect(changed).toBeFalse()

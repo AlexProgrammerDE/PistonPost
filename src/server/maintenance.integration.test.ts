@@ -11,6 +11,7 @@ import {
   TestSqlite,
 } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
+import { runTestPromise } from "@/tests/run-test-effect"
 import { utcDate } from "@/tests/test-time"
 
 import { mediaCleanupJob } from "./jobs"
@@ -291,11 +292,13 @@ describe("Stream reconciliation", () => {
     () =>
       Effect.gen(function* () {
         const { db, videos, status } = yield* setupVideos(["gone", "a", "b", "c", "d", "e"])
-        const lookup = streamLookup(async (uid) => {
-          if (uid === "gone") throw Object.assign(new Error("Not found"), { name: "NotFoundError" })
-          await Bun.sleep(5)
-          return streamVideo()
-        })
+        const lookup = streamLookup((uid) =>
+          runTestPromise(
+            uid === "gone"
+              ? Effect.die(Object.assign(new Error("Not found"), { name: "NotFoundError" }))
+              : Effect.as(Effect.sleep("5 millis"), streamVideo()),
+          ),
+        )
 
         const exit = yield* Effect.exit(reconcileStreamAssets(lookup))
 
@@ -325,11 +328,13 @@ describe("Stream reconciliation", () => {
     () =>
       Effect.gen(function* () {
         const { videos, status } = yield* setupVideos(["broken", "a", "b", "c", "d", "e"])
-        const lookup = streamLookup(async (uid) => {
-          if (uid === "broken") throw new Error("Stream is unavailable")
-          await Bun.sleep(5)
-          return streamVideo()
-        })
+        const lookup = streamLookup((uid) =>
+          runTestPromise(
+            uid === "broken"
+              ? Effect.die(new Error("Stream is unavailable"))
+              : Effect.as(Effect.sleep("5 millis"), streamVideo()),
+          ),
+        )
 
         const exit = yield* Effect.exit(reconcileStreamAssets(lookup))
 
@@ -415,11 +420,12 @@ describe("video download reconciliation", () => {
         const lookup: StreamVideoLookup = (streamUid) => ({
           details: () => Promise.resolve(streamVideo()),
           downloads: {
-            generate: async () => {
-              if (streamUid === "gone-video") throw new Error("Video not found")
-              await Bun.sleep(10)
-              return { default: pending }
-            },
+            generate: () =>
+              runTestPromise(
+                streamUid === "gone-video"
+                  ? Effect.die(new Error("Video not found"))
+                  : Effect.as(Effect.sleep("10 millis"), { default: pending }),
+              ),
             get: () => Promise.resolve({}),
           },
         })

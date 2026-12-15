@@ -7,6 +7,7 @@ import { TestClock } from "effect/testing"
 import { TURNSTILE_ACTIONS } from "@/lib/turnstile"
 import { effectTest } from "@/tests/effect-test"
 import { type TestFetch, withFetch } from "@/tests/fetch-layer"
+import { runTestPromise } from "@/tests/run-test-effect"
 
 import { allowedTurnstileHostnames, verifyTurnstile } from "./turnstile"
 
@@ -223,13 +224,11 @@ effectTest(
       let attempts = 0
       let aborted = false
       const started = yield* Deferred.make<undefined>()
-      const services = yield* Effect.context()
-      const runPromise = Effect.runPromiseWith(services)
       const fiber = yield* Effect.forkChild(
         verify({
           ...input,
           fetch: (_url, init) =>
-            runPromise(
+            runTestPromise(
               Effect.callback<Response>((resume) => {
                 attempts++
                 init?.signal?.addEventListener(

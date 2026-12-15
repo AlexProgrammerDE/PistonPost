@@ -7,6 +7,7 @@ import { Cause, Effect, Exit, Schema } from "effect"
 import { generateVAPIDKeys, sendNotification, WebPushError } from "web-push"
 
 import { effectTest } from "@/tests/effect-test"
+import { runTestPromise } from "@/tests/run-test-effect"
 
 import { classifyPushFailure } from "./transport"
 
@@ -24,13 +25,14 @@ effectTest("delivers encrypted VAPID requests and classifies real expired-provid
         Bun.serve({
           hostname: "127.0.0.1",
           port: 0,
-          fetch: async (request) => {
-            captured.push({
-              headers: request.headers,
-              body: Buffer.from(await request.arrayBuffer()),
-            })
-            return new Response("mock push response", { status })
-          },
+          fetch: (request) =>
+            runTestPromise(
+              Effect.gen(function* () {
+                const body = yield* Effect.promise(() => request.arrayBuffer())
+                captured.push({ headers: request.headers, body: Buffer.from(body) })
+                return new Response("mock push response", { status })
+              }),
+            ),
         }),
       ),
       (running) => Effect.promise(() => running.stop(true)),

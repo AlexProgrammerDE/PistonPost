@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect } from "bun:test"
 
 import { Effect, Schema, Result } from "effect"
 
 import { InvalidCursorError, NotFoundError, RepositoryError } from "@/domain/errors"
 import { jsonText } from "@/lib/json-text"
 import { effectTest } from "@/tests/effect-test"
+import { rejection } from "@/tests/rejection"
 
 import { bindingOperation, OperationError } from "./operation"
 import {
@@ -20,44 +21,44 @@ const isServerFunctionFailure = Schema.is(ServerFunctionFailure)
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
-async function rejectedValue(promise: Promise<unknown>) {
-  return promise.then(() => null).catch((error: unknown) => error)
-}
-
 describe("server function failure mapping", () => {
-  test("maps expected Effect failures to the public wire contract", async () => {
-    const cursorFailure = await InvalidCursorError.make({ reason: "bad encoding" }).pipe(
-      Effect.fail,
-      runServerEffect,
-      rejectedValue,
-    )
-    const missingFailure = await NotFoundError.make({ entity: "post", id: "post-1" }).pipe(
-      Effect.fail,
-      runServerEffect,
-      rejectedValue,
-    )
+  effectTest("maps expected Effect failures to the public wire contract", () =>
+    Effect.gen(function* () {
+      const cursorFailure = yield* InvalidCursorError.make({ reason: "bad encoding" }).pipe(
+        Effect.fail,
+        runServerEffect,
+        rejection,
+      )
+      const missingFailure = yield* NotFoundError.make({ entity: "post", id: "post-1" }).pipe(
+        Effect.fail,
+        runServerEffect,
+        rejection,
+      )
 
-    expect(cursorFailure).toMatchObject({
-      _tag: "ServerFunctionFailure",
-      error: { code: "INVALID_INPUT" },
-    })
-    expect(missingFailure).toMatchObject({
-      _tag: "ServerFunctionFailure",
-      error: { code: "NOT_FOUND" },
-    })
-  })
+      expect(cursorFailure).toMatchObject({
+        _tag: "ServerFunctionFailure",
+        error: { code: "INVALID_INPUT" },
+      })
+      expect(missingFailure).toMatchObject({
+        _tag: "ServerFunctionFailure",
+        error: { code: "NOT_FOUND" },
+      })
+    }),
+  )
 
-  test("keeps repository failures private", async () => {
-    const cause = RepositoryError.make({ operation: "read secret row", message: "SQL text" })
-    const failure = await cause.pipe(Effect.fail, runServerEffect, rejectedValue)
+  effectTest("keeps repository failures private", () =>
+    Effect.gen(function* () {
+      const cause = RepositoryError.make({ operation: "read secret row", message: "SQL text" })
+      const failure = yield* cause.pipe(Effect.fail, runServerEffect, rejection)
 
-    expect(failure).toMatchObject({
-      error: {
-        code: "INTERNAL_ERROR",
-        message: "Something went wrong. Try again.",
-      },
-    })
-  })
+      expect(failure).toMatchObject({
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "Something went wrong. Try again.",
+        },
+      })
+    }),
+  )
 
   effectTest("normalizes validation errors without exposing unrelated defects", () =>
     Effect.gen(function* () {
@@ -92,22 +93,25 @@ describe("server function failure mapping", () => {
   )
 })
 
-test("preserves composed application failures and hides operational causes", async () => {
-  const expected = conflictFailure("The draft changed in another session.")
-  expect(await expected.pipe(Effect.fail, runServerEffect, rejectedValue)).toBe(expected)
-  const privateFailure = await rejectedValue(
-    bindingOperation("save-draft", () => Promise.reject(new Error("private database detail"))).pipe(
-      runServerEffect,
-    ),
-  )
-  expect(privateFailure).toMatchObject({
-    error: { code: "INTERNAL_ERROR", message: "Something went wrong. Try again." },
-  })
-  if (!isServerFunctionFailure(privateFailure)) {
-    throw new TypeError("Expected a ServerFunctionFailure.")
-  }
-  expect(jsonText(privateFailure.error)).not.toContain("private database detail")
-})
+effectTest("preserves composed application failures and hides operational causes", () =>
+  Effect.gen(function* () {
+    const expected = conflictFailure("The draft changed in another session.")
+    const rejected = yield* expected.pipe(Effect.fail, runServerEffect, rejection)
+    expect(rejected).toBe(expected)
+    const privateFailure = yield* rejection(
+      bindingOperation("save-draft", () =>
+        Promise.reject(new Error("private database detail")),
+      ).pipe(runServerEffect),
+    )
+    expect(privateFailure).toMatchObject({
+      error: { code: "INTERNAL_ERROR", message: "Something went wrong. Try again." },
+    })
+    if (!isServerFunctionFailure(privateFailure)) {
+      throw new TypeError("Expected a ServerFunctionFailure.")
+    }
+    expect(jsonText(privateFailure.error)).not.toContain("private database detail")
+  }),
+)
 
 effectTest("the public middleware envelope strips causes before error serialization", () =>
   Effect.gen(function* () {
@@ -165,47 +169,54 @@ effectTest("gives each internal failure its own request ID", () =>
 )
 
 describe("public server function chain", () => {
-  test("passes framework control flow through unchanged", async () => {
-    const redirect = new Error("redirect")
-    const reported: unknown[] = []
-    const result = await rejectedValue(
-      runPublicServerFunctionChain(
-        () => Promise.reject(redirect),
-        (error) =>
-          Effect.sync(() => {
-            reported.push(error)
-          }),
-        (cause) => cause === redirect,
-      ),
-    )
-    expect(result).toBe(redirect)
-    expect(reported).toEqual([])
-  })
+  effectTest("passes framework control flow through unchanged", () =>
+    Effect.gen(function* () {
+      const redirect = new Error("redirect")
+      const reported: unknown[] = []
+      const result = yield* rejection(
+        runPublicServerFunctionChain(
+          () => Promise.reject(redirect),
+          (error) =>
+            Effect.sync(() => {
+              reported.push(error)
+            }),
+          (cause) => cause === redirect,
+        ),
+      )
+      expect(result).toBe(redirect)
+      expect(reported).toEqual([])
+    }),
+  )
 
-  test("reports and rejects with the public wire error", async () => {
-    const reported: unknown[] = []
-    const result = await rejectedValue(
-      runPublicServerFunctionChain(
-        () => Promise.reject(conflictFailure("The draft changed in another session.")),
-        (error) =>
-          Effect.sync(() => {
-            reported.push(error)
-          }),
-        () => false,
-      ),
-    )
-    expect(result).toEqual({ code: "CONFLICT", message: "The draft changed in another session." })
-    expect(reported).toEqual([result])
-    expect(result).not.toBeInstanceOf(Error)
-  })
+  effectTest("reports and rejects with the public wire error", () =>
+    Effect.gen(function* () {
+      const reported: unknown[] = []
+      const result = yield* rejection(
+        runPublicServerFunctionChain(
+          () => Promise.reject(conflictFailure("The draft changed in another session.")),
+          (error) =>
+            Effect.sync(() => {
+              reported.push(error)
+            }),
+          () => false,
+        ),
+      )
+      expect(result).toEqual({ code: "CONFLICT", message: "The draft changed in another session." })
+      expect(reported).toEqual([result])
+      expect(result).not.toBeInstanceOf(Error)
+    }),
+  )
 
-  test("resolves with the chain result", async () => {
-    expect(
-      await runPublicServerFunctionChain(
-        () => Promise.resolve("done"),
-        () => Effect.void,
-        () => false,
-      ),
-    ).toBe("done")
-  })
+  effectTest("resolves with the chain result", () =>
+    Effect.gen(function* () {
+      const result = yield* Effect.promise(() =>
+        runPublicServerFunctionChain(
+          () => Promise.resolve("done"),
+          () => Effect.void,
+          () => false,
+        ),
+      )
+      expect(result).toBe("done")
+    }),
+  )
 })

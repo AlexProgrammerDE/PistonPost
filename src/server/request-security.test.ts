@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
+import { Effect } from "effect"
+
+import { effectTest } from "@/tests/effect-test"
+
 import { applySecurityHeaders, validateRequestSecurity } from "./request-security"
 
 const origin = "https://post.pistonmaster.net"
@@ -48,23 +52,26 @@ describe("request security", () => {
     ).toBe(415)
   })
 
-  test("rejects missing origins, unsupported media, and oversized bodies", async () => {
-    const missingOrigin = mutation("/_serverFn/create")
-    missingOrigin.headers.delete("origin")
-    expect(validateRequestSecurity(missingOrigin, origin)?.status).toBe(403)
+  effectTest("rejects missing origins, unsupported media, and oversized bodies", () =>
+    Effect.gen(function* () {
+      const missingOrigin = mutation("/_serverFn/create")
+      missingOrigin.headers.delete("origin")
+      expect(validateRequestSecurity(missingOrigin, origin)?.status).toBe(403)
 
-    expect(
-      validateRequestSecurity(
-        mutation("/_serverFn/create", { "content-type": "text/plain" }),
-        origin,
-      )?.status,
-    ).toBe(415)
+      expect(
+        validateRequestSecurity(
+          mutation("/_serverFn/create", { "content-type": "text/plain" }),
+          origin,
+        )?.status,
+      ).toBe(415)
 
-    const oversized = mutation("/_serverFn/create", { "content-length": "1048577" })
-    const response = validateRequestSecurity(oversized, origin)
-    expect(response?.status).toBe(413)
-    expect(await response?.json<unknown>()).toMatchObject({ error: { code: "INVALID_REQUEST" } })
-  })
+      const oversized = mutation("/_serverFn/create", { "content-length": "1048577" })
+      const response = validateRequestSecurity(oversized, origin)
+      expect(response?.status).toBe(413)
+      const body = response === null ? null : yield* Effect.promise(() => response.json<unknown>())
+      expect(body).toMatchObject({ error: { code: "INVALID_REQUEST" } })
+    }),
+  )
 
   test("allows verified webhook delivery without a browser origin", () => {
     const request = mutation("/api/stream/webhook")

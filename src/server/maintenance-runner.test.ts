@@ -3,6 +3,7 @@ import { describe, expect } from "bun:test"
 import { Cause, Deferred, Effect, Exit, Fiber, Option } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { runTestPromise } from "@/tests/run-test-effect"
 
 import { MaintenanceError, runMaintenanceTasks } from "./maintenance-runner"
 import { bindingOperation } from "./operation"
@@ -55,8 +56,6 @@ describe("scheduled maintenance lifetime", () => {
       Effect.gen(function* () {
         const started = yield* Deferred.make<undefined>()
         const finish = yield* Deferred.make<undefined>()
-        const services = yield* Effect.context()
-        const runPromise = Effect.runPromiseWith(services)
         let readerStopped = false
         let settled = false
         const result = yield* runMaintenanceTasks([
@@ -73,7 +72,7 @@ describe("scheduled maintenance lifetime", () => {
           {
             name: "write",
             run: bindingOperation("write", () =>
-              runPromise(
+              runTestPromise(
                 started.pipe(Deferred.succeed(undefined), Effect.andThen(Deferred.await(finish))),
               ),
             ),

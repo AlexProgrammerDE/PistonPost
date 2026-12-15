@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test"
+import { afterEach, describe, expect, mock } from "bun:test"
 
 import { eq } from "drizzle-orm"
 import { Effect, Exit, Layer } from "effect"
@@ -153,89 +153,99 @@ describe("job consumer", () => {
     tags: [FEED_CACHE_TAG, FEED_CACHE_TAG],
   }
 
-  test("purges each cache tag once and acknowledges the job", async () => {
-    const { database, env } = setup()
-    const { acks, message } = queueMessage(cacheJob)
+  effectTest("purges each cache tag once and acknowledges the job", () =>
+    Effect.gen(function* () {
+      const { database, env } = setup()
+      const { acks, message } = queueMessage(cacheJob)
 
-    await handleQueue(queueBatch("jobs", message), env)
+      yield* Effect.promise(() => handleQueue(queueBatch("jobs", message), env))
 
-    expect(acks).toEqual(["ack"])
-    expect(purgedTags).toEqual([[FEED_CACHE_TAG]])
-    expect(outboxRow(database, cacheJob.idempotencyKey)?.completedReason).toBe("delivered")
-  })
+      expect(acks).toEqual(["ack"])
+      expect(purgedTags).toEqual([[FEED_CACHE_TAG]])
+      expect(outboxRow(database, cacheJob.idempotencyKey)?.completedReason).toBe("delivered")
+    }),
+  )
 
-  test("retries a failed cache purge after the outbox delay and records the operation", async () => {
-    const { database, env } = setup()
-    purgeSucceeds = false
-    const { acks, message, retryDelays } = queueMessage(cacheJob)
+  effectTest("retries a failed cache purge after the outbox delay and records the operation", () =>
+    Effect.gen(function* () {
+      const { database, env } = setup()
+      purgeSucceeds = false
+      const { acks, message, retryDelays } = queueMessage(cacheJob)
 
-    await handleQueue(queueBatch("jobs", message), env)
+      yield* Effect.promise(() => handleQueue(queueBatch("jobs", message), env))
 
-    expect(acks).toEqual(["retry"])
-    expect(retryDelays).toEqual([30])
-    const outbox = outboxRow(database, cacheJob.idempotencyKey)
-    expect(outbox?.processedAt).toBeNull()
-    expect(outbox?.lastError).toBe("cache-invalidation.purge")
-  })
+      expect(acks).toEqual(["retry"])
+      expect(retryDelays).toEqual([30])
+      const outbox = outboxRow(database, cacheJob.idempotencyKey)
+      expect(outbox?.processedAt).toBeNull()
+      expect(outbox?.lastError).toBe("cache-invalidation.purge")
+    }),
+  )
 
-  test("retries an unreadable job after 30 seconds", async () => {
-    const { env } = setup()
-    const { acks, message, retryDelays } = queueMessage({ version: 1, type: "unknown" })
+  effectTest("retries an unreadable job after 30 seconds", () =>
+    Effect.gen(function* () {
+      const { env } = setup()
+      const { acks, message, retryDelays } = queueMessage({ version: 1, type: "unknown" })
 
-    await handleQueue(queueBatch("jobs", message), env)
+      yield* Effect.promise(() => handleQueue(queueBatch("jobs", message), env))
 
-    expect(acks).toEqual(["retry"])
-    expect(retryDelays).toEqual([30])
-  })
+      expect(acks).toEqual(["retry"])
+      expect(retryDelays).toEqual([30])
+    }),
+  )
 })
 
 describe("dead-letter consumer", () => {
-  test("keeps a campaign delivery that was already sent", async () => {
-    const { database, env } = setup()
-    const job = seedCampaignDelivery(database)
-    const completedAt = utcDate("2026-11-01T00:00:00.000Z")
-    database
-      .update(schema.outbox)
-      .set({ processedAt: completedAt, completedReason: "provider-accepted" })
-      .where(eq(schema.outbox.id, job.idempotencyKey))
-      .run()
-    database
-      .update(schema.emailCampaignDeliveries)
-      .set({ status: "sent", completedAt })
-      .where(eq(schema.emailCampaignDeliveries.id, job.idempotencyKey))
-      .run()
-    const { acks, message } = queueMessage(job)
+  effectTest("keeps a campaign delivery that was already sent", () =>
+    Effect.gen(function* () {
+      const { database, env } = setup()
+      const job = seedCampaignDelivery(database)
+      const completedAt = utcDate("2026-11-01T00:00:00.000Z")
+      database
+        .update(schema.outbox)
+        .set({ processedAt: completedAt, completedReason: "provider-accepted" })
+        .where(eq(schema.outbox.id, job.idempotencyKey))
+        .run()
+      database
+        .update(schema.emailCampaignDeliveries)
+        .set({ status: "sent", completedAt })
+        .where(eq(schema.emailCampaignDeliveries.id, job.idempotencyKey))
+        .run()
+      const { acks, message } = queueMessage(job)
 
-    await handleQueue(queueBatch("jobs-dead-letter", message), env)
+      yield* Effect.promise(() => handleQueue(queueBatch("jobs-dead-letter", message), env))
 
-    expect(acks).toEqual(["ack"])
-    expect(deliveryStatus(database, job.idempotencyKey)).toBe("sent")
-    const outbox = database
-      .select()
-      .from(schema.outbox)
-      .where(eq(schema.outbox.id, job.idempotencyKey))
-      .get()
-    expect(outbox?.completedReason).toBe("provider-accepted")
-    expect(outbox?.deadLetteredAt).toBeNull()
-  })
+      expect(acks).toEqual(["ack"])
+      expect(deliveryStatus(database, job.idempotencyKey)).toBe("sent")
+      const outbox = database
+        .select()
+        .from(schema.outbox)
+        .where(eq(schema.outbox.id, job.idempotencyKey))
+        .get()
+      expect(outbox?.completedReason).toBe("provider-accepted")
+      expect(outbox?.deadLetteredAt).toBeNull()
+    }),
+  )
 
-  test("marks a queued campaign delivery as dead-lettered", async () => {
-    const { database, env } = setup()
-    const job = seedCampaignDelivery(database)
-    const { acks, message } = queueMessage(job)
+  effectTest("marks a queued campaign delivery as dead-lettered", () =>
+    Effect.gen(function* () {
+      const { database, env } = setup()
+      const job = seedCampaignDelivery(database)
+      const { acks, message } = queueMessage(job)
 
-    await handleQueue(queueBatch("jobs-dead-letter", message), env)
+      yield* Effect.promise(() => handleQueue(queueBatch("jobs-dead-letter", message), env))
 
-    expect(acks).toEqual(["ack"])
-    expect(deliveryStatus(database, job.idempotencyKey)).toBe("dead-lettered")
-    const outbox = database
-      .select()
-      .from(schema.outbox)
-      .where(eq(schema.outbox.id, job.idempotencyKey))
-      .get()
-    expect(outbox?.completedReason).toBe("dead-lettered")
-    expect(outbox?.deadLetteredAt).toBeInstanceOf(Date)
-  })
+      expect(acks).toEqual(["ack"])
+      expect(deliveryStatus(database, job.idempotencyKey)).toBe("dead-lettered")
+      const outbox = database
+        .select()
+        .from(schema.outbox)
+        .where(eq(schema.outbox.id, job.idempotencyKey))
+        .get()
+      expect(outbox?.completedReason).toBe("dead-lettered")
+      expect(outbox?.deadLetteredAt).toBeInstanceOf(Date)
+    }),
+  )
 })
 
 describe("push delivery", () => {
