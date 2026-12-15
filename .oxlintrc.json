@@ -813,7 +813,9 @@
     },
     {
       // The Effect runtime rules from .oxlint-effect.json, with its coverage of application code. The
-      // standard pass then checks that each line exception for them still applies.
+      // standard pass then checks that each line exception for them still applies. The Effect pass
+      // checks tests against .effect-baseline.json while that backlog is cleared. Remove the test
+      // patterns here once the baseline is empty, because this pass has no baseline of its own.
       "files": ["src/**/*.{ts,tsx}"],
       "excludeFiles": [
         "**/*.d.ts",
