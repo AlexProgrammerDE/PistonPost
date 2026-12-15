@@ -56,7 +56,7 @@ const serveRequest = Effect.fn("Worker.fetch")(function* (
   ctx: ExecutionContext,
 ) {
   const url = new URL(request.url)
-  const runtime = resolveRuntimeEnv(env)
+  const runtime = yield* resolveRuntimeEnv(env)
   const startedAt = performance.now()
   const secure = (response: Response) =>
     applySecurityHeaders(request, response, runtime.config.APP_ENV === "production")

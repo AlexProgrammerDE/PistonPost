@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 const runtimeConfigSchema = Schema.Struct({
   APP_ENV: Schema.Literals(["development", "preview", "production"]),
@@ -15,14 +15,14 @@ export type RuntimeEnv = {
   readonly config: RuntimeConfig
 }
 
-export function decodeRuntimeConfig(input: unknown): RuntimeConfig {
-  // oxlint-disable-next-line effecttsgo/schema-sync -- Worker bindings resolve synchronously, and a bad deployment config must throw.
-  return Schema.decodeUnknownSync(runtimeConfigSchema, { errors: "all" })(input)
+export function decodeRuntimeConfig(input: unknown) {
+  return Schema.decodeUnknownEffect(runtimeConfigSchema)(input, { errors: "all" })
 }
 
-export function resolveRuntimeEnv(bindings: Cloudflare.Env): RuntimeEnv {
-  return {
-    bindings,
-    config: decodeRuntimeConfig(bindings),
-  }
-}
+/** A bad deployment config is a defect: the Worker cannot serve any request with it. */
+export const resolveRuntimeEnv = Effect.fn("RuntimeEnv.resolve")(function* (
+  bindings: Cloudflare.Env,
+) {
+  const config = yield* decodeRuntimeConfig(bindings).pipe(Effect.orDie)
+  return { bindings, config } satisfies RuntimeEnv
+})
