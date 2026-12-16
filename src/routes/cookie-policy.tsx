@@ -129,8 +129,9 @@ function CookiePolicyPage() {
         </p>
         <p>
           A <code>__ph_opt_in_out_</code> entry followed by the PostHog project key records whether
-          you accepted or declined analytics cookies. It holds only that choice, not an identifier,
-          and stays until you clear site data.
+          you accepted or declined analytics cookies. A companion entry ending in{" "}
+          <code>_out_at</code> records when you last declined so other tabs can honor that choice.
+          Neither entry contains a visitor ID. Both stay until you clear site data.
         </p>
         <p>
           After you accept analytics, PostHog also keeps copies of its visitor and session IDs in

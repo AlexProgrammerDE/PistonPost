@@ -142,7 +142,7 @@ describe("PostHog consent", () => {
       for (const event of result.sent) {
         expect(event).toMatchObject({ host: "post.example", agent: "test", cookieless: true })
       }
-      expect(result.stored).toEqual([consentKey])
+      expect(result.stored).toEqual([consentKey, `${consentKey}_out_at`])
       expect(result.cookies).toEqual([])
     }),
   )
@@ -165,7 +165,7 @@ describe("PostHog consent", () => {
       expect(result.sent[1]?.agent).toBeUndefined()
       expect(result.sent[2]?.agent).toBe("test")
       expect(result.sent[2]?.distinctId).toBe("$posthog_cookieless")
-      expect(result.stored).toEqual([consentKey])
+      expect(result.stored).toEqual([consentKey, `${consentKey}_out_at`])
       expect(result.cookies).toEqual([])
     }),
   )

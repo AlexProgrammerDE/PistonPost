@@ -12,7 +12,11 @@ import { parseUrl } from "@/lib/url"
 
 // Only `.env.production` sets these, so local development and tests never reach production
 // analytics. PostHog stays off unless both are set.
-const POSTHOG_HOST = import.meta.env.VITE_PUBLIC_POSTHOG_HOST?.trim() || undefined
+// A local preview can serve the production bundle with the real project key.
+const POSTHOG_HOST =
+  typeof window === "undefined" || globalThis.location.origin === "https://post.pistonmaster.net"
+    ? import.meta.env.VITE_PUBLIC_POSTHOG_HOST?.trim() || undefined
+    : undefined
 const POSTHOG_KEY = POSTHOG_HOST ? import.meta.env.VITE_PUBLIC_POSTHOG_KEY?.trim() : undefined
 const POSTHOG_UI_HOST = "https://eu.posthog.com"
 
