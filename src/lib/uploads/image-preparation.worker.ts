@@ -176,23 +176,32 @@ const prepareImage = Effect.fn("ImageWorker.prepare")(function* (request: Prepar
 /** Prepares one image and posts the result or the failure back to the page. */
 const respond = (request: PrepareImageRequest) =>
   prepareImage(request).pipe(
+    Effect.catchDefect(() => Effect.fail(failed("Image preparation failed."))),
     Effect.match({
-      onSuccess: (response) => {
-        workerScope.postMessage(response, [response.bytes])
-      },
-      onFailure: ({ message }) => {
-        const response: PrepareImageFailure = { type: "failed", id: request.id, message }
-        // WorkerGlobalScope.postMessage has no target origin because it cannot navigate.
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin
-        workerScope.postMessage(response)
-      },
+      onSuccess: (response) => response,
+      onFailure: ({ message }): PrepareImageFailure => ({
+        type: "failed",
+        id: request.id,
+        message,
+      }),
     }),
+    Effect.flatMap((response) =>
+      Effect.try({
+        try: () => {
+          workerScope.postMessage(response, response.type === "prepared" ? [response.bytes] : [])
+        },
+        catch: () => failed("Image worker could not respond"),
+      }),
+    ),
   )
 
-// The worker entry point: each request runs as one Effect.
+// The receiving page may have closed before the worker could post its response.
 workerScope.addEventListener("message", (event: MessageEvent<PrepareImageRequest>) => {
-  // Nothing waits for the listener. `respond` posts the outcome, and a defect is dropped.
-  void runEffectBoundary(respond(event.data).pipe(Effect.ignoreCause))
+  void runEffectBoundary(
+    respond(event.data).pipe(
+      Effect.catchTag("PreparationError", ({ message }) => Effect.logDebug(message)),
+    ),
+  )
 })
 
 export type ImagePreparationWorkerResponse = PrepareImageSuccess | PrepareImageFailure

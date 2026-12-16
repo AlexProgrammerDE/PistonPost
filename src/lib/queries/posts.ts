@@ -3,7 +3,9 @@ import {
   queryOptions,
   type InfiniteData,
   type QueryClient,
+  type InvalidateQueryFilters,
 } from "@tanstack/react-query"
+import { Cause, Effect } from "effect"
 
 import type { PublicPostRead } from "@/db/public-read-model"
 import { FEED_PAGE_SIZE } from "@/lib/feed-heart-state"
@@ -136,14 +138,21 @@ export function refreshAfterPostChange(queryClient: QueryClient, postId: string)
   return queryClient.invalidateQueries({ queryKey: ["posts"] })
 }
 
+export function invalidatePostQuery(queryClient: QueryClient, filters: InvalidateQueryFilters) {
+  return Effect.tryPromise({
+    try: () => queryClient.invalidateQueries(filters),
+    catch: (cause) => new Cause.UnknownError(cause, "Post cache invalidation failed"),
+  })
+}
+
 /**
  * Marks loaded feeds stale without refetching them now. Refetching would reload every loaded page,
  * so the feeds update the next time they mount or the window regains focus.
  */
 export function markPostFeedsStale(queryClient: QueryClient) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: postFeedKeys.public, refetchType: "none" }),
-    queryClient.invalidateQueries({ queryKey: postFeedKeys.following, refetchType: "none" }),
-    queryClient.invalidateQueries({ queryKey: postFeedKeys.ownedUnlisted, refetchType: "none" }),
-  ])
+  return Effect.forEach(
+    [postFeedKeys.public, postFeedKeys.following, postFeedKeys.ownedUnlisted],
+    (queryKey) => invalidatePostQuery(queryClient, { queryKey, refetchType: "none" }),
+    { concurrency: "unbounded", discard: true },
+  )
 }

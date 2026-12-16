@@ -343,7 +343,9 @@ const publish = Effect.fn("PostComposer.publish")(function* ({
     page.media.dispatch({ type: "reset" })
     toast.success("Posted")
     // Cached feeds were loaded before this post existed.
-    yield* attempt(() => markPostFeedsStale(page.queryClient))
+    yield* markPostFeedsStale(page.queryClient).pipe(
+      Effect.mapError(({ cause }) => ComposerError.make({ cause })),
+    )
     return yield* attempt(() => page.openPost(published.id))
   }).pipe(
     Effect.catchTags({
@@ -536,7 +538,9 @@ export const importSharedContentAtom = appRuntime
 export const abortMediaUploadAtom = appRuntime
   .fn(
     Effect.fn("PostComposer.abortMediaUpload")(function* (id: string) {
-      yield* Effect.promise(() => abortMediaUpload({ data: { id } })).pipe(Effect.ignoreCause)
+      yield* attempt(() => abortMediaUpload({ data: { id } })).pipe(
+        Effect.catchTag("ComposerError", () => Effect.logDebug("Could not abort media upload")),
+      )
     }),
   )
   .pipe(Atom.keepAlive)

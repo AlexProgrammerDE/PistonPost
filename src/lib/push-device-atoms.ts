@@ -69,7 +69,10 @@ const permissionChanged = Stream.unwrap(
         }).pipe(Effect.map((status) => Stream.fromEventListener(status, "change")))
       : Effect.succeed(Stream.empty),
   ),
-).pipe(Stream.ignore)
+).pipe(
+  // A browser may expose the Permissions API without supporting notification queries.
+  Stream.catchTag("PushDeviceUpdateError", () => Stream.empty),
+)
 
 /**
  * Changes when the page becomes visible or the notification permission changes. People fix a

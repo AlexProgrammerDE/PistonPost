@@ -94,10 +94,9 @@ export const updateProfile = createServerFn({ method: "POST" })
         const { session } = context
         yield* limitSettingsChange(context.env, "updateProfile", session.user.id)
         const normalizedUsername = data.username.toLocaleLowerCase("en-US")
-        const [profileCollision, userCollision] = yield* query(
-          "updateProfile.collision",
-          (database) =>
-            Promise.all([
+        const [profileCollision, userCollision] = yield* Effect.all(
+          [
+            query("updateProfile.collision", (database) =>
               database
                 .select({ userId: schema.profiles.userId })
                 .from(schema.profiles)
@@ -108,6 +107,8 @@ export const updateProfile = createServerFn({ method: "POST" })
                   ),
                 )
                 .get(),
+            ),
+            query("updateProfile.collision", (database) =>
               database
                 .select({ id: schema.user.id })
                 .from(schema.user)
@@ -121,7 +122,9 @@ export const updateProfile = createServerFn({ method: "POST" })
                   ),
                 )
                 .get(),
-            ]),
+            ),
+          ],
+          { concurrency: "unbounded" },
         )
         if (profileCollision || userCollision)
           return yield* conflictFailure("That username is already in use.", [

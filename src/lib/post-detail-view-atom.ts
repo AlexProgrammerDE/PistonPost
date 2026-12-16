@@ -38,7 +38,11 @@ const trackDetailView = Effect.fn("PostDetail.trackView")(function* ({
 export const trackPostDetailViewAtom = appRuntime
   .fn(
     (input: { readonly postId: string; readonly queryClient: QueryClient }) =>
-      trackDetailView(input).pipe(Effect.ignoreCause),
+      trackDetailView(input).pipe(
+        Effect.catchTag("PostViewTrackingError", () =>
+          Effect.logDebug("Post view tracking failed"),
+        ),
+      ),
     { concurrent: true },
   )
   .pipe(Atom.keepAlive)

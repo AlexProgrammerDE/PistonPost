@@ -65,8 +65,8 @@ export const saveHeartAtom = Atom.family((postId: string) =>
         const { heartCount } = yield* attempt(() => setHeart({ data: { postId, active } }))
         if (active) captureAnalyticsEvent("post_hearted", { placement })
         if (!viewerId) return
-        yield* attempt(() =>
-          applyConfirmedHeart(queryClient, { viewerId, postId, active, heartCount }),
+        yield* applyConfirmedHeart(queryClient, { viewerId, postId, active, heartCount }).pipe(
+          Effect.mapError(({ cause }) => SocialActionError.make({ cause })),
         )
       }),
     )
@@ -88,7 +88,9 @@ export const createCommentAtom = Atom.family((postId: string) =>
       }) {
         yield* attempt(() => createComment({ data: { postId, content, parentCommentId } }))
         captureAnalyticsEvent("comment_created", { is_reply: parentCommentId !== undefined })
-        yield* attempt(() => refreshAfterCommentChange(queryClient, postId))
+        yield* refreshAfterCommentChange(queryClient, postId).pipe(
+          Effect.mapError(({ cause }) => SocialActionError.make({ cause })),
+        )
       }),
     )
     .pipe(Atom.keepAlive),
@@ -107,7 +109,9 @@ export const deleteCommentAtom = Atom.family((postId: string) =>
       }) {
         yield* attempt(() => deleteComment({ data: { id } }))
         toast.success("Comment deleted.")
-        yield* attempt(() => refreshAfterCommentChange(queryClient, postId))
+        yield* refreshAfterCommentChange(queryClient, postId).pipe(
+          Effect.mapError(({ cause }) => SocialActionError.make({ cause })),
+        )
       }),
     )
     .pipe(Atom.keepAlive),

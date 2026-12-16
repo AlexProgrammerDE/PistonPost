@@ -232,14 +232,19 @@ const initializePostHog = Effect.gen(function* () {
 
   // Load the SDK only when analytics is configured, and keep it out of the entry bundle either way.
   const [{ posthog: client }, { AnalyticsExtensions, ErrorTrackingExtensions, ToolbarExtensions }] =
-    yield* Effect.tryPromise({
-      try: () =>
-        Promise.all([
-          import("posthog-js/dist/module.slim"),
-          import("posthog-js/dist/extension-bundles"),
-        ]),
-      catch: (cause) => PostHogError.make({ cause }),
-    })
+    yield* Effect.all(
+      [
+        Effect.tryPromise({
+          try: () => import("posthog-js/dist/module.slim"),
+          catch: (cause) => PostHogError.make({ cause }),
+        }),
+        Effect.tryPromise({
+          try: () => import("posthog-js/dist/extension-bundles"),
+          catch: (cause) => PostHogError.make({ cause }),
+        }),
+      ],
+      { concurrency: "unbounded" },
+    )
 
   return initializePostHogWithConsent(client, POSTHOG_KEY, {
     __extensionClasses: {
@@ -315,7 +320,11 @@ const captureWhenReady = Effect.fn("Analytics.capture")(function* <Name extends 
   properties: AnalyticsEventProperties<Name>,
 ) {
   const client = yield* postHogClient
-  client?.capture(name, { ...properties })
+  if (client)
+    yield* Effect.try({
+      try: () => client.capture(name, { ...properties }),
+      catch: (cause) => PostHogError.make({ cause }),
+    })
 })
 
 /**
@@ -330,5 +339,9 @@ export function captureAnalyticsEvent<Name extends AnalyticsEventName>(
 
   // Better Auth fetch hooks, React event handlers and TanStack Query callbacks call this
   // synchronously and do not wait. A failed capture is dropped.
-  void runEffectBoundary(captureWhenReady(name, properties).pipe(Effect.ignoreCause))
+  void runEffectBoundary(
+    captureWhenReady(name, properties).pipe(
+      Effect.catchTag("PostHogError", () => Effect.logDebug("Analytics capture failed")),
+    ),
+  )
 }

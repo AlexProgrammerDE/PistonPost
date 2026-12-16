@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Cause, Effect } from "effect"
 
 import { runEffectBoundary } from "@/lib/effect-boundary"
 
@@ -14,5 +14,13 @@ export function submitMutation<TValue>(
   value: TValue,
 ): Promise<void> {
   // The mutation's onError callback reports the failure to the user.
-  return runEffectBoundary(Effect.promise(() => mutateAsync(value)).pipe(Effect.ignoreCause))
+  return runEffectBoundary(
+    Effect.tryPromise({
+      try: () => mutateAsync(value),
+      catch: (cause) => new Cause.UnknownError(cause, "Form mutation failed"),
+    }).pipe(
+      Effect.asVoid,
+      Effect.catch(() => Effect.logDebug("Mutation failed and the form retained its values")),
+    ),
+  )
 }

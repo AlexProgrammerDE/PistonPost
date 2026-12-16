@@ -3,6 +3,7 @@ import { describe, expect } from "bun:test"
 import { Effect, Record as EffectRecord, Schema } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { readTestBody } from "@/tests/read-test-body"
 
 const token = "phc_test"
 const consentKey = `__ph_opt_in_out_${token}`
@@ -90,8 +91,9 @@ const runPostHog = Effect.fn("runPostHog")(function* (
     stdout: "pipe",
     stderr: "pipe",
   })
-  const [output, exitCode] = yield* Effect.promise(() =>
-    Promise.all([new Response(child.stdout).text(), child.exited]),
+  const [output, exitCode] = yield* Effect.all(
+    [readTestBody(() => new Response(child.stdout).text()), Effect.promise(() => child.exited)],
+    { concurrency: "unbounded" },
   )
   expect(exitCode).toBe(0)
   return yield* Schema.decodeUnknownEffect(browserResultSchema)(output.trim().split("\n").at(-1))

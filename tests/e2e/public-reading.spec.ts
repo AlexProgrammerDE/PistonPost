@@ -108,8 +108,12 @@ test.describe("public reading experience", () => {
   test("exposes discovery controls without account routes", ({ request }) =>
     runNodeTestPromise(
       Effect.gen(function* () {
-        const [robots, sitemap] = yield* Effect.promise(() =>
-          Promise.all([request.get("/robots.txt"), request.get("/sitemap.xml")]),
+        const [robots, sitemap] = yield* Effect.all(
+          [
+            Effect.promise(() => request.get("/robots.txt")),
+            Effect.promise(() => request.get("/sitemap.xml")),
+          ],
+          { concurrency: "unbounded" },
         )
 
         const robotsText = yield* readTestBody(() => robots.text())

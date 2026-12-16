@@ -4,8 +4,14 @@ import {
   queryOptions,
   type QueryClient,
 } from "@tanstack/react-query"
+import { Cause, Effect } from "effect"
 
-import { markPostFeedsStale, postQueryOptions, setCachedPostHeartCount } from "@/lib/queries/posts"
+import {
+  invalidatePostQuery,
+  markPostFeedsStale,
+  postQueryOptions,
+  setCachedPostHeartCount,
+} from "@/lib/queries/posts"
 import { getDiscussion, getDiscussionViewer, getFeedHeartStates } from "@/server/social"
 
 export const discussionKeys = {
@@ -107,7 +113,7 @@ function setCachedViewerHeart(
  * Writes a confirmed heart and its count to every cache that shows them in one notification, so
  * the count and the pressed state never render out of step. Other views refetch when they mount.
  */
-export function applyConfirmedHeart(
+export const applyConfirmedHeart = Effect.fn("Social.applyConfirmedHeart")(function* (
   queryClient: QueryClient,
   input: {
     readonly viewerId: string
@@ -116,28 +122,39 @@ export function applyConfirmedHeart(
     readonly heartCount: number
   },
 ) {
-  notifyManager.batch(() => {
-    setCachedViewerHeart(queryClient, input.viewerId, input.postId, input.active)
-    setCachedPostHeartCount(queryClient, input.postId, input.heartCount)
+  yield* Effect.try({
+    try: () => {
+      notifyManager.batch(() => {
+        setCachedViewerHeart(queryClient, input.viewerId, input.postId, input.active)
+        setCachedPostHeartCount(queryClient, input.postId, input.heartCount)
+      })
+    },
+    catch: (cause) => new Cause.UnknownError(cause, "Updating the heart cache failed"),
   })
-  return Promise.all([
-    queryClient.invalidateQueries({
-      queryKey: discussionKeys.viewerPost(input.postId),
-      refetchType: "none",
-    }),
-    queryClient.invalidateQueries({
-      queryKey: postQueryOptions(input.postId).queryKey,
-      refetchType: "none",
-    }),
-    markPostFeedsStale(queryClient),
-  ])
-}
+  yield* Effect.all(
+    [
+      invalidatePostQuery(queryClient, {
+        queryKey: discussionKeys.viewerPost(input.postId),
+        refetchType: "none",
+      }),
+      invalidatePostQuery(queryClient, {
+        queryKey: postQueryOptions(input.postId).queryKey,
+        refetchType: "none",
+      }),
+      markPostFeedsStale(queryClient),
+    ],
+    { concurrency: "unbounded", discard: true },
+  )
+})
 
 /** Refreshes the post after its comments change and marks feeds and feed hearts stale. */
 export function refreshAfterCommentChange(queryClient: QueryClient, postId: string) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: discussionKeys.public(postId) }),
-    queryClient.invalidateQueries({ queryKey: postQueryOptions(postId).queryKey }),
-    markPostFeedsStale(queryClient),
-  ])
+  return Effect.all(
+    [
+      invalidatePostQuery(queryClient, { queryKey: discussionKeys.public(postId) }),
+      invalidatePostQuery(queryClient, { queryKey: postQueryOptions(postId).queryKey }),
+      markPostFeedsStale(queryClient),
+    ],
+    { concurrency: "unbounded", discard: true },
+  )
 }

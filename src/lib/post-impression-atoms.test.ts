@@ -117,6 +117,26 @@ describe("post impression tracking", () => {
     }),
   )
 
+  effectTest("keeps recording later impressions after a failed batch", () =>
+    Effect.gen(function* () {
+      trackPostViews.mockRejectedValueOnce(new Error("offline"))
+      const target = new FakeElement("post-offline")
+      const { registry, stop } = yield* startTracking("offline", target)
+      for (const id of ["post-offline", "post-recovered"]) {
+        target.dataset["postViewId"] = id
+        intersect(target, 300)
+        yield* settle
+        yield* advance(registry, 500)
+        yield* advance(registry, 150)
+      }
+      expect(trackPostViews).toHaveBeenCalledTimes(2)
+      expect(trackPostViews).toHaveBeenLastCalledWith({
+        data: { postIds: ["post-recovered"], surface: "timeline" },
+      })
+      stop()
+    }),
+  )
+
   effectTest("skips a post that leaves before the exposure window ends", () =>
     Effect.gen(function* () {
       const target = new FakeElement("post-2")

@@ -1,4 +1,4 @@
-import { Clock, Effect, Fiber, Queue } from "effect"
+import { Cause, Clock, Effect, Fiber, Queue } from "effect"
 import { Atom } from "effect/reactivity"
 
 import type { PostViewSurface } from "@/domain/post-view"
@@ -34,9 +34,10 @@ const submitPostViews = Effect.fn("PostImpression.submitViews")(function* (
   yield* Effect.forEach(
     batches,
     (batch) =>
-      Effect.promise(() => trackPostViews({ data: { postIds: batch, surface } })).pipe(
-        Effect.ignoreCause,
-      ),
+      Effect.tryPromise({
+        try: () => trackPostViews({ data: { postIds: batch, surface } }),
+        catch: (cause) => new Cause.UnknownError(cause, "Post impression tracking failed"),
+      }).pipe(Effect.catch(() => Effect.logDebug("Post impression tracking failed"))),
     { concurrency: "unbounded", discard: true },
   )
 })
