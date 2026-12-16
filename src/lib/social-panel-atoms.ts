@@ -6,7 +6,7 @@ import { toast } from "sonner"
 
 import { appRuntime } from "@/lib/atom-runtime"
 import { runEffectBoundary } from "@/lib/effect-boundary"
-import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
+import { captureAnalyticsEventEffect } from "@/lib/integrations/posthog-client"
 import { applyConfirmedHeart, refreshAfterCommentChange } from "@/lib/queries/social"
 import { userFacingServerMessage } from "@/lib/server-function-error"
 import { randomUuid } from "@/lib/server-uuid"
@@ -63,7 +63,7 @@ export const saveHeartAtom = Atom.family((postId: string) =>
         readonly placement: "post" | "feed"
       }) {
         const { heartCount } = yield* attempt(() => setHeart({ data: { postId, active } }))
-        if (active) captureAnalyticsEvent("post_hearted", { placement })
+        if (active) yield* captureAnalyticsEventEffect("post_hearted", { placement })
         if (!viewerId) return
         yield* applyConfirmedHeart(queryClient, { viewerId, postId, active, heartCount }).pipe(
           Effect.mapError(({ cause }) => SocialActionError.make({ cause })),
@@ -87,7 +87,9 @@ export const createCommentAtom = Atom.family((postId: string) =>
         readonly queryClient: QueryClient
       }) {
         yield* attempt(() => createComment({ data: { postId, content, parentCommentId } }))
-        captureAnalyticsEvent("comment_created", { is_reply: parentCommentId !== undefined })
+        yield* captureAnalyticsEventEffect("comment_created", {
+          is_reply: parentCommentId !== undefined,
+        })
         yield* refreshAfterCommentChange(queryClient, postId).pipe(
           Effect.mapError(({ cause }) => SocialActionError.make({ cause })),
         )

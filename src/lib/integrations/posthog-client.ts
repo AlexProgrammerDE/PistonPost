@@ -287,9 +287,39 @@ const initializePostHog = Effect.gen(function* () {
   })
 })
 
+/**
+ * Buffer a short burst during SDK startup without delaying a completed mutation.
+ * Keep the earliest events, then release all references even if startup fails.
+ */
+export function makeCaptureBuffer(capacity: number) {
+  type Capture = (client: PostHog) => Effect.Effect<void>
+  const pending: Capture[] = []
+  let ready: PostHog | null | undefined
+  return {
+    offer: (capture: Capture) =>
+      Effect.suspend(() => {
+        if (ready) return capture(ready)
+        if (ready === undefined && pending.length < capacity) pending.push(capture)
+        return Effect.void
+      }),
+    finish: (client: PostHog | null) =>
+      Effect.suspend(() => {
+        ready = client
+        const events = pending.splice(0)
+        return client
+          ? Effect.forEach(events, (capture) => capture(client), { concurrency: 1, discard: true })
+          : Effect.void
+      }),
+  }
+}
+const captureBuffer = makeCaptureBuffer(32)
+
 /** PostHog starts loading once, at import, and every caller shares the result. A failed load leaves it null. */
 const postHogReady = runEffectBoundary(
-  initializePostHog.pipe(Effect.catchCause(() => Effect.succeed(null))),
+  initializePostHog.pipe(
+    Effect.catchCause(() => Effect.succeed(null)),
+    Effect.tap(captureBuffer.finish),
+  ),
 )
 
 const postHogClient = Effect.promise(() => postHogReady)
@@ -318,17 +348,18 @@ export const setAnalyticsConsent = Effect.fn("Analytics.setConsent")(function* (
   globalThis.dispatchEvent(new Event(CONSENT_CHANGE_EVENT))
 })
 
-const captureWhenReady = Effect.fn("Analytics.capture")(function* <Name extends AnalyticsEventName>(
+export const captureAnalyticsEventEffect = <Name extends AnalyticsEventName>(
   name: Name,
   properties: AnalyticsEventProperties<Name>,
-) {
-  const client = yield* postHogClient
-  if (client)
-    yield* Effect.try({
-      try: () => client.capture(name, { ...properties }),
+) =>
+  captureBuffer.offer((client) =>
+    Effect.try({
+      try: () => {
+        client.capture(name, { ...properties })
+      },
       catch: (cause) => PostHogError.make({ cause }),
-    })
-})
+    }).pipe(Effect.catchTag("PostHogError", () => Effect.logDebug("Analytics capture failed"))),
+  )
 
 /**
  * Captures a catalog event. PostHog drops it while the consent choice is pending, and it is a no-op
@@ -342,9 +373,5 @@ export function captureAnalyticsEvent<Name extends AnalyticsEventName>(
 
   // Better Auth fetch hooks, React event handlers and TanStack Query callbacks call this
   // synchronously and do not wait. A failed capture is dropped.
-  void runEffectBoundary(
-    captureWhenReady(name, properties).pipe(
-      Effect.catchTag("PostHogError", () => Effect.logDebug("Analytics capture failed")),
-    ),
-  )
+  void runEffectBoundary(captureAnalyticsEventEffect(name, properties))
 }

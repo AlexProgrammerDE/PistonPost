@@ -5,7 +5,7 @@ import { toast } from "sonner"
 
 import { MAX_IMAGES_PER_POST, postDraftInputSchema } from "@/domain/validation"
 import { appRuntime } from "@/lib/atom-runtime"
-import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
+import { captureAnalyticsEventEffect } from "@/lib/integrations/posthog-client"
 import { sharedText, type SharedContent } from "@/lib/pwa/share-intake"
 import { ownedMediaStatusQueryOptions } from "@/lib/queries/media"
 import { markPostFeedsStale } from "@/lib/queries/posts"
@@ -332,7 +332,7 @@ const publish = Effect.fn("PostComposer.publish")(function* ({
     const published = yield* attempt(() =>
       publishPost({ data: { id: draft.id, version: draft.version } }),
     )
-    captureAnalyticsEvent("post_created", {
+    yield* captureAnalyticsEventEffect("post_created", {
       post_type: draftInput.type,
       visibility: draftInput.visibility,
       media_count: draftInput.type === "text" ? 0 : uploads.length,
