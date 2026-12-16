@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, onTestFinished, test } from "bun:test"
 
-import { Cause, Context, Effect, Exit, Latch, Layer, Scope } from "effect"
+import { Cause, Context, Effect, Exit, Layer, Scope } from "effect"
 import { TestClock, TestConsole } from "effect/testing"
 
 import { exitValue, runTestExit } from "./run-test-effect"
@@ -56,15 +56,26 @@ function run<A, E, RS, ES, ROut, LE, T extends boolean>(
   }).pipe(Effect.scoped)
   // Bun stops waiting for a test that timed out. The test end then interrupts the body, and Bun
   // already failed the test, so the interruption ends it without another error.
-  const ended = Latch.makeUnsafe()
+  let finished = false
+  let notify: (() => void) | undefined
+  const ended = Effect.callback<undefined>((resume) => {
+    notify = () => {
+      resume(Effect.undefined)
+    }
+    if (finished) notify()
+    return Effect.sync(() => {
+      notify = undefined
+    })
+  })
   const exit = runTestExit(
     // The body type only allows services that the scope, the shared layer and the test layers provide.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion -- TypeScript cannot reduce the excluded generic services to never.
-    (program as Effect.Effect<A, E | ES | LE>).pipe(Effect.asVoid, Effect.raceFirst(ended.await)),
+    (program as Effect.Effect<A, E | ES | LE>).pipe(Effect.asVoid, Effect.raceFirst(ended)),
   )
   // The race returns after the interrupted body's finalizers ran.
   onTestFinished(() => {
-    ended.openUnsafe()
+    finished = true
+    notify?.()
     return exit
   })
   return exitValue(exit)

@@ -119,8 +119,8 @@ export function createWebPushTransport<E>(config: {
         }).pipe(
           // Classify when the failure arrives, so a Retry-After date counts from then.
           Effect.catchTag("PushSendFailure", ({ cause }) =>
-            Effect.flatMap(Clock.currentTimeMillis, (now) =>
-              Effect.fail(classifyPushFailure(cause, now)),
+            Clock.currentTimeMillis.pipe(
+              Effect.flatMap((now) => Effect.fail(classifyPushFailure(cause, now))),
             ),
           ),
         )

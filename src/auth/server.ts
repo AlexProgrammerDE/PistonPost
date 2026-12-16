@@ -195,7 +195,7 @@ const sendsEmailCodeToNewAddress = Effect.fn("Auth.sendsEmailCodeToNewAddress")(
     Effect.map(decodeEmailCodeType),
     Effect.orElseSucceed(() => Option.none()),
   )
-  const type = Option.map(body, (value) => value.type).pipe(Option.getOrUndefined)
+  const type = Option.isSome(body) ? body.value.type : undefined
   // Verification and change-email codes come from screens that render no
   // captcha. They only reach an address that already belongs to an account.
   return type !== "email-verification" && type !== "change-email"

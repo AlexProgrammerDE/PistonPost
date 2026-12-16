@@ -10,7 +10,7 @@ export function utcDate(input: DateTime.DateTime.Input): Date {
 }
 
 /** The current time as a `Date`. It reads the `Clock`, so `TestClock` controls it. */
-export const currentDate: Effect.Effect<Date> = Effect.map(DateTime.now, DateTime.toDateUtc)
+export const currentDate: Effect.Effect<Date> = DateTime.now.pipe(Effect.map(DateTime.toDateUtc))
 
 /**
  * Waits one timer tick on the real clock, so pending promise callbacks and fibers on the

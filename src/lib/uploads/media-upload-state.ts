@@ -112,20 +112,22 @@ export function createUploadItem(
   kind: UploadKind,
   metadata: { filename?: string; mimeType?: string; thumbnailTimestampPct?: number } = {},
 ): Effect.Effect<UploadItem> {
-  return Effect.map(randomUuid, (clientId) => ({
-    clientId,
-    file,
-    filename: metadata.filename ?? file.name,
-    mimeType: metadata.mimeType ?? file.type,
-    kind,
-    previewUrl: kind === "image" ? URL.createObjectURL(file) : null,
-    assetId: null,
-    altText: "",
-    progress: 0,
-    thumbnailTimestampPct: metadata.thumbnailTimestampPct ?? null,
-    status: "queued" as const,
-    error: null,
-  }))
+  return randomUuid.pipe(
+    Effect.map((clientId) => ({
+      clientId,
+      file,
+      filename: metadata.filename ?? file.name,
+      mimeType: metadata.mimeType ?? file.type,
+      kind,
+      previewUrl: kind === "image" ? URL.createObjectURL(file) : null,
+      assetId: null,
+      altText: "",
+      progress: 0,
+      thumbnailTimestampPct: metadata.thumbnailTimestampPct ?? null,
+      status: "queued" as const,
+      error: null,
+    })),
+  )
 }
 
 export function releaseUploadPreviews(items: UploadItem[]) {

@@ -49,7 +49,9 @@ export const databaseClient = Database.pipe(Effect.map(({ client }) => client))
 
 /** Runs one query on the current session and names it for failures. */
 export function query<A>(operation: string, run: (database: D1DatabaseClient) => PromiseLike<A>) {
-  return Effect.flatMap(databaseClient, (client) => databaseOperation(operation, () => run(client)))
+  return databaseClient.pipe(
+    Effect.flatMap((client) => databaseOperation(operation, () => run(client))),
+  )
 }
 
 type BatchStatements = Parameters<D1DatabaseClient["batch"]>[0]

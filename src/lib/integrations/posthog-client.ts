@@ -1,4 +1,4 @@
-import { Effect, Option, Record, Result, Schema } from "effect"
+import { pipe, Effect, Option, Record, Result, Schema } from "effect"
 import * as Predicate from "effect/Predicate"
 import type { CaptureResult, PostHog, PostHogConfig, Properties } from "posthog-js/dist/module.slim"
 
@@ -165,7 +165,10 @@ function sanitizeExceptionValue(value: unknown, location: AnalyticsLocation): un
   }
   if (Array.isArray(value)) return value.map((item) => sanitizeExceptionValue(item, location))
   if (Predicate.isObject(value)) {
-    return Record.map(value, (item) => sanitizeExceptionValue(item, location))
+    return pipe(
+      value,
+      Record.map((item) => sanitizeExceptionValue(item, location)),
+    )
   }
   return value
 }

@@ -140,7 +140,7 @@ const ban = (banExpires: Date | null) =>
 
 /** The current time moved by whole days, for bans that end relative to the database clock. */
 const daysFromNow = (days: number) =>
-  Effect.map(DateTime.now, (now) => now.pipe(DateTime.add({ days }), DateTime.toDateUtc))
+  DateTime.now.pipe(Effect.map((now) => now.pipe(DateTime.add({ days }), DateTime.toDateUtc)))
 
 const publicView = Effect.gen(function* () {
   const [

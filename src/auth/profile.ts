@@ -34,10 +34,12 @@ function usernameFromEmail(email: string) {
 }
 
 function withRandomSuffix(base: string) {
-  return Effect.map(randomUuid, (uuid) => {
-    const suffix = uuid.replaceAll("-", "").slice(0, SUFFIX_LENGTH)
-    return `${base.slice(0, MAX_USERNAME_LENGTH - SUFFIX_LENGTH - 1)}-${suffix}`
-  })
+  return randomUuid.pipe(
+    Effect.map((uuid) => {
+      const suffix = uuid.replaceAll("-", "").slice(0, SUFFIX_LENGTH)
+      return `${base.slice(0, MAX_USERNAME_LENGTH - SUFFIX_LENGTH - 1)}-${suffix}`
+    }),
+  )
 }
 
 /** Find a profile other than `exceptUserId` that already owns this username. */
