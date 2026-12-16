@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm"
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
-import { runTestPromise } from "@/tests/run-test-effect"
+import { failedRequest, runTestPromise } from "@/tests/run-test-effect"
 
 import { batch, DatabaseError, query } from "./database-service"
 import { createUser } from "./factories"
@@ -63,7 +63,7 @@ describe("Database", () => {
     () =>
       Effect.gen(function* () {
         const cause = new Error("no such table")
-        const exit = yield* query("posts.missing", () => Promise.reject(cause)).pipe(Effect.exit)
+        const exit = yield* query("posts.missing", () => failedRequest(cause)).pipe(Effect.exit)
         expect(exit).toStrictEqual(
           Exit.fail(DatabaseError.make({ operation: "posts.missing", cause })),
         )

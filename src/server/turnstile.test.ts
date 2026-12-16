@@ -7,7 +7,7 @@ import { TestClock } from "effect/testing"
 import { TURNSTILE_ACTIONS } from "@/lib/turnstile"
 import { effectTest } from "@/tests/effect-test"
 import { type TestFetch, withFetch } from "@/tests/fetch-layer"
-import { runTestPromise } from "@/tests/run-test-effect"
+import { failedRequest, runTestPromise } from "@/tests/run-test-effect"
 
 import { allowedTurnstileHostnames, verifyTurnstile } from "./turnstile"
 
@@ -157,7 +157,7 @@ describe("Turnstile verification", () => {
     () =>
       Effect.gen(function* () {
         const attempts = [
-          () => Promise.reject(new Error(`provider exposed ${input.secret}`)),
+          () => failedRequest(new Error(`provider exposed ${input.secret}`)),
           () => Promise.resolve(new Response("not json")),
           () => Promise.resolve(new Response(null, { status: 503 })),
         ]

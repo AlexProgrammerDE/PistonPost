@@ -7,6 +7,7 @@ import { InvalidCursorError, NotFoundError, RepositoryError } from "@/domain/err
 import { effectTest } from "@/tests/effect-test"
 import { jsonText } from "@/tests/json-text"
 import { rejection } from "@/tests/rejection"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import { bindingOperation, OperationError } from "./operation"
 import {
@@ -101,7 +102,7 @@ effectTest("preserves composed application failures and hides operational causes
     expect(rejected).toBe(expected)
     const privateFailure = yield* rejection(
       bindingOperation("save-draft", () =>
-        Promise.reject(new Error("private database detail")),
+        failedRequest(new Error("private database detail")),
       ).pipe(runServerEffect),
     )
     expect(privateFailure).toMatchObject({
@@ -174,7 +175,7 @@ describe("public server function chain", () => {
       const reported: unknown[] = []
       const result = yield* rejection(
         runPublicServerFunctionChain(
-          () => Promise.reject(redirect),
+          () => failedRequest(redirect),
           (error) =>
             Effect.sync(() => {
               reported.push(error)
@@ -192,7 +193,7 @@ describe("public server function chain", () => {
       const reported: unknown[] = []
       const result = yield* rejection(
         runPublicServerFunctionChain(
-          () => Promise.reject(conflictFailure("The draft changed in another session.")),
+          () => failedRequest(conflictFailure("The draft changed in another session.")),
           (error) =>
             Effect.sync(() => {
               reported.push(error)

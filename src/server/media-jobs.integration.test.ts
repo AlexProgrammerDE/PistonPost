@@ -8,6 +8,7 @@ import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { migratedTestDatabaseLayer, TestSqlite } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest } from "@/tests/run-test-effect"
 import { currentDate, utcDate } from "@/tests/test-time"
 
 import { cacheInvalidationJob, mediaCleanupJob } from "./jobs"
@@ -123,7 +124,7 @@ describe("post video access", () => {
           .where(eq(schema.posts.id, "post"))
           .run()
         const removed = yield* syncPostVideoAccess("post", () =>
-          Promise.reject(
+          failedRequest(
             Object.assign(new Error("Video not found"), {
               name: "NotFoundError",
               code: 10_003,

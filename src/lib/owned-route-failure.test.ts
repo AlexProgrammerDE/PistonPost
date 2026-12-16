@@ -4,17 +4,13 @@ import { isNotFound, isRedirect } from "@tanstack/react-router"
 import { Cause, Effect, Exit, Schema } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import { loadOwned } from "./owned-route-failure"
 import { ServerFunctionClientError } from "./server-function-error"
 
-function rejectWith(error: unknown): Promise<never> {
-  // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- server function failures can arrive as plain objects.
-  return Promise.reject(error)
-}
-
-function failureOf(error: unknown) {
-  return loadOwned(() => rejectWith(error), "/post/abc/edit").pipe(Effect.flip)
+function failureOf(error: object) {
+  return loadOwned(() => failedRequest(error), "/post/abc/edit").pipe(Effect.flip)
 }
 
 describe("loadOwned", () => {
@@ -49,7 +45,7 @@ describe("loadOwned", () => {
   effectTest("passes other failures through", () =>
     Effect.gen(function* () {
       const failure = new TypeError("Failed to fetch")
-      const exit = yield* Effect.exit(loadOwned(() => rejectWith(failure), "/"))
+      const exit = yield* Effect.exit(loadOwned(() => failedRequest(failure), "/"))
       expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(failure)
     }),
   )

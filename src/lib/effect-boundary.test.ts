@@ -5,6 +5,7 @@ import { Effect, Exit, Scope } from "effect"
 import { NotFoundError } from "@/domain/errors"
 import { effectTest } from "@/tests/effect-test"
 import { rejection } from "@/tests/rejection"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import { runEffectBoundary } from "./effect-boundary"
 
@@ -29,7 +30,7 @@ describe("Effect boundary", () => {
     Effect.gen(function* () {
       const defect = new Error("unexpected")
 
-      const rejected = yield* Effect.promise(() => Promise.reject(defect)).pipe(
+      const rejected = yield* Effect.promise(() => failedRequest(defect)).pipe(
         runEffectBoundary,
         rejection,
       )

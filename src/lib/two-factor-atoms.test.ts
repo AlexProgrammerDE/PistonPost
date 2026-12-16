@@ -11,6 +11,7 @@ import {
   verifyTwoFactorAtom,
 } from "@/lib/two-factor-atoms"
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest } from "@/tests/run-test-effect"
 import { settle } from "@/tests/test-time"
 
 function card() {
@@ -169,7 +170,7 @@ describe("two-factor atoms", () => {
 
       registry.set(disableTwoFactorAtom, {
         ...state.feedback,
-        client: client({ disable: () => Promise.reject(new Error("offline")) }),
+        client: client({ disable: () => failedRequest(new Error("offline")) }),
         password: "hunter22",
         refetch,
       })

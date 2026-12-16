@@ -5,6 +5,7 @@ import { FetchHttpClient } from "effect/http"
 
 import { effectTest } from "@/tests/effect-test"
 import { type TestFetch, withFetch } from "@/tests/fetch-layer"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import {
   readyVideoDownloadUrl,
@@ -68,7 +69,7 @@ describe("Stream video downloads", () => {
       let retrieved = 0
       const metadata = yield* refreshVideoDownload(
         {
-          generate: () => Promise.reject(new Error("generate should not be called")),
+          generate: () => failedRequest(new Error("generate should not be called")),
           get: () => {
             retrieved += 1
             return Promise.resolve({
@@ -203,7 +204,7 @@ describe("signed video downloads", () => {
       Effect.gen(function* () {
         const result = yield* sign({
           requireSignedURLs: true,
-          fetch: () => Promise.reject(new TypeError("network down")),
+          fetch: () => failedRequest(new TypeError("network down")),
         })
 
         expect(Result.isFailure(result) && result.failure.operation).toBe("token")

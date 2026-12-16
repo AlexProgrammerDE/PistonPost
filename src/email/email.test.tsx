@@ -4,6 +4,7 @@ import { Clock, Effect, Result, Exit, Layer } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 import { jsonText } from "@/tests/json-text"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import { decodeEmailDeliveryJob, securityEmailJob } from "./jobs"
 import {
@@ -26,7 +27,7 @@ import { signUnsubscribeToken, UnsubscribeTokenError, verifyUnsubscribeToken } f
 /** Returns whether the Cloudflare transport marks a provider error code as retryable. */
 const providerErrorIsRetryable = Effect.fn("providerErrorIsRetryable")(function* (code: string) {
   const transport = createCloudflareEmailTransport({
-    send: () => Promise.reject(Object.assign(new Error("Provider error"), { code })),
+    send: () => failedRequest(Object.assign(new Error("Provider error"), { code })),
   })
   const result = yield* transport
     .send({
@@ -306,7 +307,7 @@ describe("transactional email", () => {
         code: "E_RECIPIENT_SUPPRESSED",
       })
       const transport = createCloudflareEmailTransport({
-        send: () => Promise.reject(providerError),
+        send: () => failedRequest(providerError),
       })
       const rendered = yield* renderEmail(
         authenticationMessage({

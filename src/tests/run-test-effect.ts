@@ -17,6 +17,11 @@ function runForTestRunner<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
   return Effect.runPromise(effect)
 }
 
+/** SDK and server fakes must preserve plain failure objects as well as Error instances. */
+export function failedRequest(error: object): Promise<never> {
+  return runForTestRunner(Effect.fail(error))
+}
+
 /** Runs an Effect for a test runner. The Promise resolves with the Exit and never rejects. */
 export function runTestExit<A, E>(effect: Effect.Effect<A, E>): Promise<Exit.Exit<A, E>> {
   return effect.pipe(Effect.exit, runForTestRunner)

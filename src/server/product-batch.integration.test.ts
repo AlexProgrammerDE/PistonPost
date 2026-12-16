@@ -8,6 +8,7 @@ import * as schema from "@/db/schema"
 import { migratedTestDatabaseLayer, TestSqlite } from "@/db/test-database"
 import { productEmailBatchJob, productEmailJob } from "@/email/jobs"
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest } from "@/tests/run-test-effect"
 import { utcDate } from "@/tests/test-time"
 
 import { outboxRepositoryLayer } from "./outbox-repository"
@@ -64,7 +65,7 @@ describe("product campaign batch workflow", () => {
         const sent: { type: string; idempotencyKey: string }[][] = []
         const dispatch = yield* queueDispatch((jobs) => {
           if (jobs.length > 100) {
-            return Promise.reject(new Error("Queues accepts at most 100 messages per batch."))
+            return failedRequest(new Error("Queues accepts at most 100 messages per batch."))
           }
           for (const next of jobs)
             expect(
@@ -102,7 +103,7 @@ describe("product campaign batch workflow", () => {
       Effect.gen(function* () {
         const db = yield* setup(2)
         const unavailable = yield* queueDispatch(() =>
-          Promise.reject(new Error("queue unavailable")),
+          failedRequest(new Error("queue unavailable")),
         )
         const dispatchFailure = yield* deliverProductBatch(job).pipe(
           Effect.provideService(ProductBatchDispatch, unavailable),

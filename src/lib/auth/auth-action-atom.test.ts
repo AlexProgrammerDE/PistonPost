@@ -5,7 +5,7 @@ import { Deferred, Duration, Effect, Exit, Option } from "effect"
 import { AtomRegistry } from "effect/reactivity"
 
 import { effectTest } from "@/tests/effect-test"
-import { runTestExit, runTestPromise } from "@/tests/run-test-effect"
+import { failedRequest, runTestExit, runTestPromise } from "@/tests/run-test-effect"
 import { settle } from "@/tests/test-time"
 
 import {
@@ -93,7 +93,7 @@ effectTest("settles two forms that submit at the same time on their own outcomes
     const failing = runPromise(
       atoms,
       failingAtom,
-      authCall(() => Promise.reject(rejection)),
+      authCall(() => failedRequest(rejection)),
     )
 
     // The failure settles while the other form is still waiting for its server.

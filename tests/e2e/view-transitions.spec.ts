@@ -11,14 +11,7 @@ type TransitionOptions = {
 
 function trackViewTransitions(page: Page) {
   return page.addInitScript(() => {
-    const nativeCssSupports = CSS.supports.bind(CSS)
-    Object.defineProperty(CSS, "supports", {
-      configurable: true,
-      value: (condition: string, value?: string) =>
-        condition.includes(":active-view-transition-type(") ||
-        (value === undefined ? nativeCssSupports(condition) : nativeCssSupports(condition, value)),
-    })
-
+    const startViewTransition = document.startViewTransition.bind(document)
     Object.defineProperty(document, "startViewTransition", {
       configurable: true,
       value: (options: TransitionOptions | (() => Promise<void> | void)) => {
@@ -30,18 +23,7 @@ function trackViewTransitions(page: Page) {
         root.dataset["viewTransitionCalls"] = String(calls)
         root.dataset["viewTransitionTypes"] = types.join(" ")
 
-        // The browser invokes the update in a microtask, even for a synchronous callback.
-        const pending = Promise.withResolvers<Awaited<ReturnType<TransitionOptions["update"]>>>()
-        queueMicrotask(() => {
-          pending.resolve(Promise.try(update))
-        })
-        const updateCallbackDone = pending.promise
-        return {
-          ready: Promise.resolve(),
-          updateCallbackDone,
-          finished: updateCallbackDone,
-          skipTransition() {},
-        }
+        return startViewTransition({ update, types: [...types] })
       },
     })
   })
@@ -64,6 +46,10 @@ test.describe("route view transitions", () => {
           ),
         )
 
+        // Let the forward animation finish before Back starts a second transition.
+        yield* Effect.promise(() =>
+          page.locator("html:active-view-transition").waitFor({ state: "detached" }),
+        )
         yield* Effect.promise(() => page.goBack())
         yield* Effect.promise(() => expect(page).toHaveURL(/\/privacy$/u))
         yield* Effect.promise(() =>

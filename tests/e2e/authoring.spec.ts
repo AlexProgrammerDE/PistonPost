@@ -988,17 +988,18 @@ https://youtu.be/dQw4w9WgXcQ`
           page.evaluateHandle(() => {
             const canvas = new OffscreenCanvas(2400, 1000)
             const drawing = canvas.getContext("2d")
-            if (!drawing) return Promise.reject(new Error("Canvas rendering is unavailable."))
+            if (!drawing) return null
             drawing.fillStyle = "#e8735a"
             drawing.fillRect(0, 0, 2400, 1000)
             return canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 })
           }),
         )
         const bytes = yield* Effect.promise(() =>
-          blob.evaluateHandle((jpegBlob) => jpegBlob.arrayBuffer()),
+          blob.evaluateHandle((jpegBlob) => jpegBlob?.arrayBuffer() ?? null),
         )
         const jpeg = yield* Effect.promise(() =>
           bytes.evaluate((buffer) => {
+            if (!buffer) return null
             const encoded = new Uint8Array(buffer)
             const tiff = [
               0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0,
@@ -1009,6 +1010,7 @@ https://youtu.be/dQw4w9WgXcQ`
           }),
         )
 
+        assert.ok(jpeg, "Canvas rendering is unavailable.")
         const uploadResponse = page.waitForResponse(
           (response) =>
             response.url().includes("/media/upload/") && response.request().method() === "PUT",

@@ -4,6 +4,7 @@ import { APIError } from "better-auth/api"
 import { Effect, Exit } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import { AuthApiError, authApiOperation, OperationError } from "./operation"
 
@@ -20,7 +21,7 @@ describe("Better Auth API calls", () => {
   effectTest("keep the status and message of an APIError", () =>
     Effect.gen(function* () {
       const exit = yield* authApiOperation("viewer.session", () =>
-        Promise.reject(APIError.fromStatus("UNAUTHORIZED", { message: "Invalid session." })),
+        failedRequest(APIError.fromStatus("UNAUTHORIZED", { message: "Invalid session." })),
       ).pipe(Effect.exit)
       expect(exit).toStrictEqual(
         Exit.fail(
@@ -37,7 +38,7 @@ describe("Better Auth API calls", () => {
   effectTest("report any other failure as an operation error", () =>
     Effect.gen(function* () {
       const cause = new TypeError("D1 unavailable")
-      const exit = yield* authApiOperation("viewer.session", () => Promise.reject(cause)).pipe(
+      const exit = yield* authApiOperation("viewer.session", () => failedRequest(cause)).pipe(
         Effect.exit,
       )
       expect(exit).toStrictEqual(

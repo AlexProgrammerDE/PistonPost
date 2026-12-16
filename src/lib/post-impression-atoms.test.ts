@@ -154,6 +154,21 @@ describe("post impression tracking", () => {
     }),
   )
 
+  effectTest("processes consecutive observer callbacks in delivery order", () =>
+    Effect.gen(function* () {
+      const target = new FakeElement("post-fast")
+      const { registry, stop } = yield* startTracking("fast", target)
+      intersect(target, 300)
+      intersect(target, 0)
+      yield* settle
+      yield* advance(registry, 500)
+      yield* advance(registry, 150)
+      stop()
+      yield* settle
+      expect(trackPostViews).not.toHaveBeenCalled()
+    }),
+  )
+
   effectTest("sends the pending batch when tracking stops", () =>
     Effect.gen(function* () {
       const target = new FakeElement("post-3")

@@ -3,6 +3,7 @@ import { describe, expect } from "bun:test"
 import { Context, Effect, Exit, Layer } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import {
   purgeAccountMedia,
@@ -50,7 +51,7 @@ describe("account media purge", () => {
     {
       layer: purgeLayer({
         deleteR2: () => Promise.resolve(),
-        deleteStream: () => Promise.reject(new Error("temporary Stream failure")),
+        deleteStream: () => failedRequest(new Error("temporary Stream failure")),
       }),
     },
   )
@@ -68,7 +69,7 @@ describe("account media purge", () => {
       layer: purgeLayer({
         deleteR2: () => Promise.resolve(),
         deleteStream: () =>
-          Promise.reject(
+          failedRequest(
             Object.assign(new Error("Video not found"), {
               name: "NotFoundError",
               code: 10_003,
@@ -98,7 +99,7 @@ describe("account media purge", () => {
       layer: purgeLayer({
         deleteR2: (key) =>
           key === "users/one/a"
-            ? Promise.reject(new Error("temporary R2 failure"))
+            ? failedRequest(new Error("temporary R2 failure"))
             : Promise.resolve(),
         deleteStream: () => Promise.resolve(),
       }),

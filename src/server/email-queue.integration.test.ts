@@ -16,6 +16,7 @@ import { productEmailJob } from "@/email/jobs"
 import { commentPushJob } from "@/push/jobs"
 import { PushTransport } from "@/push/transport"
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest } from "@/tests/run-test-effect"
 import { currentDate, utcDate } from "@/tests/test-time"
 
 import { FEED_CACHE_TAG } from "./cache-tags"
@@ -38,7 +39,7 @@ const { deliverPushJob, handleQueue } = await import("./email-queue")
 type TestDatabase = ReturnType<typeof createMigratedTestDatabase>
 
 function unused(binding: string) {
-  return () => Promise.reject(new Error(`${binding} is not used in these tests.`))
+  return () => failedRequest(new Error(`${binding} is not used in these tests.`))
 }
 
 function testEnv(database: TestDatabase): QueueEnv {

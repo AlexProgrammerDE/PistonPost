@@ -6,13 +6,14 @@ import { Effect } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 import { rejection } from "@/tests/rejection"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import { submitMutation } from "./mutation-submit"
 
 function failingSave() {
   const errors: unknown[] = []
   const mutation = new MutationObserver(new QueryClient(), {
-    mutationFn: (_value: { subject: string }) => Promise.reject(new Error("save failed")),
+    mutationFn: (_value: { subject: string }) => failedRequest(new Error("save failed")),
     onError: (error) => {
       errors.push(error)
     },

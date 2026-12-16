@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import { requestAllowed, requestCredential, routeClass } from "./request-rate-limit"
 
@@ -44,7 +45,7 @@ function limiter(allowed = true) {
 
 function failingLimiter(): RateLimit {
   return {
-    limit: () => Promise.reject(new Error("binding unavailable")),
+    limit: () => failedRequest(new Error("binding unavailable")),
   }
 }
 
@@ -205,7 +206,7 @@ describe("request rate limits", () => {
       const token = yield* signedToken("session-token")
       const cookie = `pistonpost.session_token=${token}`
       const failingSecret: SecretsStoreSecret = {
-        get: () => Promise.reject(new Error("secret unavailable")),
+        get: () => failedRequest(new Error("secret unavailable")),
       }
 
       yield* allowRequest(request("/", { headers: { cookie } }), {

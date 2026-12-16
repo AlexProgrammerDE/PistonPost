@@ -12,7 +12,7 @@ import {
   TestSqlite,
 } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
-import { runTestPromise } from "@/tests/run-test-effect"
+import { failedRequest, runTestPromise } from "@/tests/run-test-effect"
 import { utcDate } from "@/tests/test-time"
 
 import { mediaCleanupJob } from "./jobs"
@@ -295,7 +295,7 @@ describe("Stream reconciliation", () => {
         const { db, videos, status } = yield* setupVideos(["gone", "a", "b", "c", "d", "e"])
         const lookup = streamLookup((uid) =>
           uid === "gone"
-            ? Promise.reject(Object.assign(new Error("Not found"), { name: "NotFoundError" }))
+            ? failedRequest(Object.assign(new Error("Not found"), { name: "NotFoundError" }))
             : Effect.sleep("5 millis").pipe(Effect.as(streamVideo()), runTestPromise),
         )
 
@@ -329,7 +329,7 @@ describe("Stream reconciliation", () => {
         const { videos, status } = yield* setupVideos(["broken", "a", "b", "c", "d", "e"])
         const lookup = streamLookup((uid) =>
           uid === "broken"
-            ? Promise.reject(new Error("Stream is unavailable"))
+            ? failedRequest(new Error("Stream is unavailable"))
             : Effect.sleep("5 millis").pipe(Effect.as(streamVideo()), runTestPromise),
         )
 
@@ -419,7 +419,7 @@ describe("video download reconciliation", () => {
           downloads: {
             generate: () =>
               streamUid === "gone-video"
-                ? Promise.reject(new Error("Video not found"))
+                ? failedRequest(new Error("Video not found"))
                 : Effect.sleep("10 millis").pipe(Effect.as({ default: pending }), runTestPromise),
             get: () => Promise.resolve({}),
           },

@@ -2,8 +2,10 @@
 
 import { useAtomSet } from "@effect/atom-react"
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile"
+import { Effect } from "effect"
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, type Ref } from "react"
 
+import { runEffectBoundary } from "@/lib/effect-boundary"
 import { isTurnstileTestSiteKey, TURNSTILE_TEST_TOKEN, type TurnstileAction } from "@/lib/turnstile"
 import { challengeError, runChallengeAtom } from "@/lib/turnstile-challenge-atom"
 
@@ -54,7 +56,7 @@ export function TurnstileChallenge({ action, ref, siteKey }: TurnstileChallengeP
       execute: () => {
         if (testSiteKey) return Promise.resolve(TURNSTILE_TEST_TOKEN)
         // A second run would replace this one, so it fails while one is pending.
-        if (rejectPending.current) return Promise.reject(challengeError())
+        if (rejectPending.current) return challengeError().pipe(Effect.fail, runEffectBoundary)
         return runChallenge({ widget: turnstile, pending: rejectPending })
       },
       reset: () => {

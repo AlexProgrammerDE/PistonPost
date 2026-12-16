@@ -5,6 +5,7 @@ import { FetchHttpClient } from "effect/http"
 
 import { effectTest } from "@/tests/effect-test"
 import { type TestFetch, withFetch } from "@/tests/fetch-layer"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import { resolveTumblrEmbedHref } from "./tumblr-embed"
 
@@ -93,7 +94,7 @@ describe("Tumblr embed resolver", () => {
             Effect.exit(
               resolve({
                 url: sourceUrl,
-                fetch: () => Promise.reject(new Error("nope")),
+                fetch: () => failedRequest(new Error("nope")),
               }),
             ),
             Effect.exit(

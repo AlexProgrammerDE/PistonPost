@@ -10,6 +10,7 @@ import { appRuntime } from "@/lib/atom-runtime"
 import { HUMAN_VERIFICATION_ERROR_MESSAGE, TURNSTILE_ACTIONS } from "@/lib/turnstile"
 import { runChallengeAtom } from "@/lib/turnstile-challenge-atom"
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest, runTestPromise } from "@/tests/run-test-effect"
 import { settle } from "@/tests/test-time"
 
 const challengeAtom = runChallengeAtom(TURNSTILE_ACTIONS.createPost)
@@ -100,7 +101,7 @@ describe("turnstile challenge atom", () => {
     Effect.gen(function* () {
       const registry = testRegistry()
       // The widget never answers.
-      const instance = widget(Promise.withResolvers<string>().promise)
+      const instance = Effect.never.pipe(runTestPromise, widget)
       const refs: Refs = { widget: { current: instance }, pending: { current: null } }
       const outcome = yield* run(registry, refs)
       yield* settle
@@ -117,7 +118,7 @@ describe("turnstile challenge atom", () => {
   effectTest("fails with the same message when the response times out", () =>
     Effect.gen(function* () {
       const registry = testRegistry()
-      const instance = widget(Promise.reject(new Error("timeout")))
+      const instance = widget(failedRequest(new Error("timeout")))
       const outcome = yield* run(registry, {
         widget: { current: instance },
         pending: { current: null },

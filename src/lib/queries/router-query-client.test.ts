@@ -5,7 +5,7 @@ import { Deferred, Effect } from "effect"
 import { startQuery } from "@/lib/route-effect"
 import { effectTest } from "@/tests/effect-test"
 import { rejection } from "@/tests/rejection"
-import { runTestPromise } from "@/tests/run-test-effect"
+import { failedRequest, runTestPromise } from "@/tests/run-test-effect"
 
 import { RouterQueryClient } from "./router-query-client"
 
@@ -21,7 +21,7 @@ function failingQuery() {
     calls: () => calls,
     queryFn: () => {
       calls += 1
-      return Promise.reject(new Error("unavailable"))
+      return failedRequest(new Error("unavailable"))
     },
   }
 }

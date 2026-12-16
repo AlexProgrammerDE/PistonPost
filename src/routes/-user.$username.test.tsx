@@ -37,8 +37,6 @@ function loaderContext(username: string, queryClient: QueryClient): LoaderContex
     deps: { cursor: undefined },
     context: { queryClient },
     // The loader does not wait for the root match.
-    parentMatchPromise:
-      Promise.withResolvers<Awaited<LoaderContext["parentMatchPromise"]>>().promise,
     route: Route,
   }
 }

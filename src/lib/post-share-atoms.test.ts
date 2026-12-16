@@ -9,6 +9,7 @@ import { toast } from "sonner"
 import { appRuntime } from "@/lib/atom-runtime"
 import { copyPostLinkAtom, copyShareLinksAtom } from "@/lib/post-share-atoms"
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest } from "@/tests/run-test-effect"
 import { settle } from "@/tests/test-time"
 
 const toastError = spyOn(toast, "error")
@@ -95,7 +96,7 @@ describe("post share atoms", () => {
 
   effectTest("reports a failed copy without a confirmation", () =>
     Effect.gen(function* () {
-      writeText = mock((_value: string) => Promise.reject(new Error("denied")))
+      writeText = mock((_value: string) => failedRequest(new Error("denied")))
       const registry = testRegistry()
       registry.mount(copyPostLinkAtom("button-1"))
       registry.set(copyPostLinkAtom("button-1"), "https://pistonpost.test/post/1")
@@ -118,7 +119,7 @@ describe("post share atoms", () => {
       yield* settle
       expect(toastSuccess).toHaveBeenCalledWith("2 image links copied.")
 
-      writeText = mock((_value: string) => Promise.reject(new Error("denied")))
+      writeText = mock((_value: string) => failedRequest(new Error("denied")))
       registry.set(copyShareLinksAtom, {
         value: "one\ntwo",
         successMessage: "2 image links copied.",

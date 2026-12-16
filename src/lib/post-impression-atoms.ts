@@ -1,4 +1,4 @@
-import { Cause, Clock, Effect, Fiber, Queue } from "effect"
+import { Cause, Clock, Effect, Fiber, FiberSet, Queue } from "effect"
 import { Atom } from "effect/reactivity"
 
 import type { PostViewSurface } from "@/domain/post-view"
@@ -60,6 +60,7 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
       readonly lastViewedAt: Map<string, number>
     }) {
       const queue = yield* Queue.unbounded<ImpressionEvent>()
+      const runEvent = yield* FiberSet.makeRuntime()
       const pendingPostIds = new Set<string>()
       // A timer can fire after a later event cancels it, so each exposure carries its timer id.
       const exposureTimers = new Map<
@@ -115,7 +116,7 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
 
       const observer = new IntersectionObserver(
         (entries) => {
-          Queue.offerUnsafe(queue, { type: "entries", entries: Array.from(entries) })
+          runEvent(Queue.offer(queue, { type: "entries", entries: Array.from(entries) }))
         },
         { threshold: OBSERVER_THRESHOLDS },
       )
@@ -128,7 +129,7 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
       }
 
       const handleVisibilityChange = () => {
-        Queue.offerUnsafe(queue, { type: "visibility" })
+        runEvent(Queue.offer(queue, { type: "visibility" }))
       }
 
       if (document.visibilityState === "visible") observePostTargets()
@@ -223,6 +224,6 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
       return yield* Effect.forever(Queue.take(queue).pipe(Effect.flatMap(handleEvent))).pipe(
         Effect.ensuring(cleanup),
       )
-    }),
+    }, Effect.scoped),
   ),
 )

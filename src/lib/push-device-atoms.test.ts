@@ -1,12 +1,13 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn } from "bun:test"
 
-import { Effect } from "effect"
+import { Deferred, Effect } from "effect"
 import { AtomRegistry } from "effect/reactivity"
 import { toast } from "sonner"
 
 import { disablePushAtom, enablePushAtom, pushDeviceStateAtom } from "@/lib/push-device-atoms"
 import * as pushNotifications from "@/lib/push-notifications"
 import { effectTest } from "@/tests/effect-test"
+import { runTestPromise } from "@/tests/run-test-effect"
 import { settle } from "@/tests/test-time"
 
 const supportsPushNotifications = spyOn(pushNotifications, "supportsPushNotifications")
@@ -88,8 +89,8 @@ describe("push device atoms", () => {
     Effect.gen(function* () {
       const registry = mountDevice()
       yield* settle
-      const permission = Promise.withResolvers<NotificationPermission>()
-      requestPermission = () => permission.promise
+      const permission = yield* Deferred.make<NotificationPermission>()
+      requestPermission = () => permission.pipe(Deferred.await, runTestPromise)
 
       registry.set(enablePushAtom(key), undefined)
       getOwnedPushSubscription.mockReturnValue(owned(subscription))
@@ -98,7 +99,7 @@ describe("push device atoms", () => {
 
       expect(registry.get(pushDeviceStateAtom(key))).toBe("disabled")
 
-      permission.resolve("denied")
+      yield* Deferred.succeed(permission, "denied")
       yield* settle
 
       expect(registry.get(pushDeviceStateAtom(key))).toBe("denied")

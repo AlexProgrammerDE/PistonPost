@@ -8,6 +8,7 @@ import { createPost, createUser } from "@/db/factories"
 import * as schema from "@/db/schema"
 import { migratedTestDatabaseLayer, TestSqlite } from "@/db/test-database"
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import {
   accountDeletionStoreLayer,
@@ -66,7 +67,7 @@ describe("native account deletion steps", () => {
             },
             deleteStream: () => {
               providers.push("stream")
-              return fail ? Promise.reject(new Error("unavailable")) : Promise.resolve()
+              return fail ? failedRequest(new Error("unavailable")) : Promise.resolve()
             },
             deleteRecord: (id) => {
               db.delete(schema.mediaAssets).where(eq(schema.mediaAssets.id, id)).run()
@@ -225,7 +226,7 @@ function workflowBinding(statuses: Record<string, string>) {
   const binding: AccountDeletionWorkflowBinding = {
     create: (options) => {
       if (statuses[options.id] !== undefined)
-        return Promise.reject(new Error("instance.already_exists"))
+        return failedRequest(new Error("instance.already_exists"))
       statuses[options.id] = "queued"
       created.push(options)
       return Promise.resolve()

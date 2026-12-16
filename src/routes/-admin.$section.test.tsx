@@ -36,8 +36,6 @@ function loaderContext(section: string, queryClient: QueryClient): LoaderContext
     deps: defaultSearch,
     context: { queryClient },
     // The loader does not wait for the parent match.
-    parentMatchPromise:
-      Promise.withResolvers<Awaited<LoaderContext["parentMatchPromise"]>>().promise,
     route: Route,
   }
 }

@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from "bun:test"
 import { Effect, Result } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
+import { failedRequest } from "@/tests/run-test-effect"
 
 import {
   resolveVideoPlaybackUrl,
@@ -109,9 +110,9 @@ describe("video playback URLs", () => {
   effectTest("maps provider failures to a typed playback error", () =>
     Effect.gen(function* () {
       const result = yield* resolveVideoPlaybackUrl({
-        details: () => Promise.reject(new Error("provider unavailable")),
-        update: () => Promise.reject(new Error("unexpected update")),
-        generateToken: () => Promise.reject(new Error("unexpected token")),
+        details: () => failedRequest(new Error("provider unavailable")),
+        update: () => failedRequest(new Error("unexpected update")),
+        generateToken: () => failedRequest(new Error("unexpected token")),
       }).pipe(Effect.result)
 
       expect(Result.isFailure(result)).toBeTrue()

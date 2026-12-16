@@ -4,7 +4,12 @@ import { Effect, Exit, FileSystem } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 import { rejection } from "@/tests/rejection"
-import { runNodeTestPromise, runTestExit, runTestPromise } from "@/tests/run-test-effect"
+import {
+  failedRequest,
+  runNodeTestPromise,
+  runTestExit,
+  runTestPromise,
+} from "@/tests/run-test-effect"
 
 effectTest("resolves with the value of the Effect", () =>
   Effect.gen(function* () {
@@ -17,10 +22,7 @@ effectTest("rejects with the original error of a failure or a defect", () =>
   Effect.gen(function* () {
     const failure = new Error("the server is offline")
     const failed = yield* Effect.fail(failure).pipe(runTestPromise, rejection)
-    const died = yield* Effect.promise(() => Promise.reject(failure)).pipe(
-      runTestPromise,
-      rejection,
-    )
+    const died = yield* Effect.promise(() => failedRequest(failure)).pipe(runTestPromise, rejection)
     expect(failed).toBe(failure)
     expect(died).toBe(failure)
   }),

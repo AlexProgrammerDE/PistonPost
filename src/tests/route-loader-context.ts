@@ -1,13 +1,17 @@
 import type { LoaderFnContext } from "@tanstack/react-router"
+import { Effect } from "effect"
+
+import { runTestPromise } from "@/tests/run-test-effect"
 
 type SharedLoaderContext = Pick<
   LoaderFnContext,
   "abortController" | "preload" | "cause" | "location" | "navigate"
->
+> & { parentMatchPromise: Promise<never> }
 
 /** The route-independent fields of the context that the router passes to a loader on entry. */
 export function sharedLoaderContext(pathname: string): SharedLoaderContext {
   return {
+    parentMatchPromise: runTestPromise(Effect.never),
     abortController: new AbortController(),
     preload: false,
     cause: "enter",
