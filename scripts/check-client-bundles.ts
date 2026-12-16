@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url"
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
-import { Console, Effect, Schema, Stream } from "effect"
+import { Config, Console, Effect, Schema, Stream } from "effect"
 
 const clientDirectory = fileURLToPath(
   new URL("../.cloudflare/output/v1/workers/default/assets/assets", import.meta.url),
@@ -54,6 +54,17 @@ const checkClientBundles = Effect.gen(function* () {
 
   const totalBytes = files.reduce((total, file) => total + file.bytes, 0)
 
+  // The deploy workflow builds again with a different Vite mode after the CI gate.
+  // Verify that this final build includes the configured public analytics settings.
+  const markers = new Map<string, string>()
+  if (Bun.argv.includes("--production-analytics")) {
+    for (const name of ["VITE_PUBLIC_POSTHOG_HOST", "VITE_PUBLIC_POSTHOG_KEY"]) {
+      const value = (yield* Config.String(name)).trim()
+      if (!value) return yield* failure(`${name} is empty in the production build.`)
+      markers.set(name, value)
+    }
+  }
+
   yield* Effect.forEach(
     files,
     (file) =>
@@ -66,10 +77,19 @@ const checkClientBundles = Effect.gen(function* () {
         if (secretValues.some((secret) => source.includes(secret))) {
           return yield* failure(`A local secret value leaked into ${file.path}.`)
         }
+        for (const [name, value] of markers) {
+          if (source.includes(value)) markers.delete(name)
+        }
         return undefined
       }),
     { concurrency: "unbounded", discard: true },
   )
+
+  if (markers.size > 0) {
+    return yield* failure(
+      `Missing production settings in the client bundles: ${Array.from(markers.keys()).join(", ")}.`,
+    )
+  }
 
   yield* Console.log(
     `Client bundle boundary passed: ${files.length.toString()} chunks, ${totalBytes.toString()} bytes.`,

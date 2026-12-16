@@ -88,6 +88,7 @@ jobs:
         run: |
           test -n "$POSTHOG_PERSONAL_API_KEY" || { echo "Missing POSTHOG_PERSONAL_API_KEY in the production environment"; exit 1; }
           bun run build:production
+          bun run bundle:check --production-analytics
 
       - name: Verify production deployment
         env:

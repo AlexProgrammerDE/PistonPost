@@ -8,7 +8,7 @@ import { readTestBody } from "@/tests/read-test-body"
 const token = "phc_test"
 const consentKey = `__ph_opt_in_out_${token}`
 
-type Step = "none" | "decline" | "accept-then-decline"
+type Step = "accept" | "none" | "decline" | "accept-then-decline"
 
 // posthog-js reads browser globals when it loads, and Bun shares globals and modules between test
 // files. Run the SDK in a child process with a minimal browser environment instead.
@@ -33,7 +33,7 @@ const document = {
     if (/max-age=0/i.test(value) || (expires && Date.parse(expires) <= Date.now())) cookies.delete(name)
     else cookies.set(name, pair.slice(name.length + 1))
   },
-  location, readyState: "complete", referrer: "", title: "",
+  location, visibilityState: "visible", readyState: "complete", referrer: "", title: "",
   addEventListener() {}, removeEventListener() {}, createElement: () => ({}),
 }
 Object.assign(globalThis, {
@@ -42,18 +42,22 @@ Object.assign(globalThis, {
   addEventListener() {}, removeEventListener() {},
 })
 const { PostHog } = await import("posthog-js/dist/module.slim")
-const { applyAnalyticsConsent, initializePostHogWithConsent } = await import(process.env.TEST_MODULE)
+const { applyAnalyticsConsent, initializePostHogWithConsent, sanitizePostHogCapture } = await import(process.env.TEST_MODULE)
 const sent = []
 const client = initializePostHogWithConsent(new PostHog(), "${token}", {
   api_host: "https://posthog.invalid",
   advanced_disable_flags: true,
-  capture_pageview: false,
+  capture_pageview: "history_change",
   before_send: (capture) => {
-    if (capture) sent.push({ event: capture.event, distinctId: String(capture.properties.distinct_id) })
+    const safe = sanitizePostHogCapture(capture, location)
+    if (safe) sent.push({ event: safe.event, distinctId: String(safe.properties.distinct_id), url: safe.properties.$current_url, token: safe.properties.token })
     return null
   },
 })
+// Drain the SDK’s next-tick initial pageview before changing consent.
+await Bun.sleep(2)
 const step = process.env.TEST_STEP
+if (step === "accept") applyAnalyticsConsent(client, "${token}", "granted")
 if (step === "accept-then-decline") {
   applyAnalyticsConsent(client, "${token}", "granted")
   client.capture("accepted")
@@ -67,7 +71,14 @@ process.exit(0)
 
 const browserResultSchema = Schema.fromJsonString(
   Schema.Struct({
-    sent: Schema.Array(Schema.Struct({ event: Schema.String, distinctId: Schema.String })),
+    sent: Schema.Array(
+      Schema.Struct({
+        event: Schema.String,
+        distinctId: Schema.String,
+        url: Schema.String,
+        token: Schema.String,
+      }),
+    ),
     stored: Schema.Array(Schema.String),
     cookies: Schema.Array(Schema.String),
   }),
@@ -110,11 +121,20 @@ describe("PostHog consent", () => {
     }),
   )
 
+  effectTest("sends a sanitized initial pageview when the visitor accepts", () =>
+    Effect.gen(function* () {
+      const result = yield* runPostHog("accept")
+      expect(result.sent.map(({ event }) => event)).toEqual(["$pageview", "probe"])
+      expect(result.sent[0]?.url).toBe("https://post.example/__route/profile")
+      expect(result.sent[0]?.token).toBe(token)
+    }),
+  )
+
   effectTest("captures without browser identifiers after a decline", () =>
     Effect.gen(function* () {
       const result = yield* runPostHog("decline")
 
-      expect(result.sent.map(({ event }) => event)).toEqual(["probe"])
+      expect(result.sent.map(({ event }) => event)).toEqual(["$pageview", "probe"])
       expect(result.sent[0]?.distinctId).toBe("$posthog_cookieless")
       expect(result.stored).toEqual([consentKey])
       expect(result.cookies).toEqual([])
@@ -125,7 +145,7 @@ describe("PostHog consent", () => {
     Effect.gen(function* () {
       const result = yield* runPostHog("none", { [consentKey]: "1" })
 
-      expect(result.sent.map(({ event }) => event)).toEqual(["probe"])
+      expect(result.sent.map(({ event }) => event)).toEqual(["$pageview", "probe"])
       expect(result.sent[0]?.distinctId).not.toBe("$posthog_cookieless")
       expect(result.stored.some((key) => key.startsWith("ph_"))).toBe(true)
     }),
@@ -135,8 +155,8 @@ describe("PostHog consent", () => {
     Effect.gen(function* () {
       const result = yield* runPostHog("accept-then-decline", { [`ph_conv_${token}`]: "{}" })
 
-      expect(result.sent.map(({ event }) => event)).toEqual(["accepted", "probe"])
-      expect(result.sent[1]?.distinctId).toBe("$posthog_cookieless")
+      expect(result.sent.map(({ event }) => event)).toEqual(["$pageview", "accepted", "probe"])
+      expect(result.sent[2]?.distinctId).toBe("$posthog_cookieless")
       expect(result.stored).toEqual([consentKey])
       expect(result.cookies).toEqual([])
     }),
