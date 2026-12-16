@@ -203,6 +203,15 @@ export function sanitizePostHogCapture(
     } else if (!sensitivePropertyName.test(name)) properties[name] = value
   }
 
+  // PostHog drops cookieless events without the browser input for its daily hash.
+  if (
+    capture.properties["$cookieless_mode"] === true &&
+    capture.properties["distinct_id"] === "$posthog_cookieless" &&
+    typeof capture.properties["$raw_user_agent"] === "string"
+  ) {
+    properties["$raw_user_agent"] = capture.properties["$raw_user_agent"]
+  }
+
   properties["$current_url"] = new URL(routePath, location.origin).toString()
   properties["$pathname"] = routePath
   properties["route"] = route

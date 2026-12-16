@@ -50,7 +50,7 @@ const client = initializePostHogWithConsent(new PostHog(), "${token}", {
   capture_pageview: "history_change",
   before_send: (capture) => {
     const safe = sanitizePostHogCapture(capture, location)
-    if (safe) sent.push({ event: safe.event, distinctId: String(safe.properties.distinct_id), url: safe.properties.$current_url, token: safe.properties.token })
+    if (safe) sent.push({ event: safe.event, distinctId: String(safe.properties.distinct_id), url: safe.properties.$current_url, token: safe.properties.token, host: safe.properties.$host, agent: safe.properties.$raw_user_agent, cookieless: safe.properties.$cookieless_mode })
     return null
   },
 })
@@ -77,6 +77,9 @@ const browserResultSchema = Schema.fromJsonString(
         distinctId: Schema.String,
         url: Schema.String,
         token: Schema.String,
+        host: Schema.String,
+        agent: Schema.optional(Schema.String),
+        cookieless: Schema.optional(Schema.Boolean),
       }),
     ),
     stored: Schema.Array(Schema.String),
@@ -136,6 +139,9 @@ describe("PostHog consent", () => {
 
       expect(result.sent.map(({ event }) => event)).toEqual(["$pageview", "probe"])
       expect(result.sent[0]?.distinctId).toBe("$posthog_cookieless")
+      for (const event of result.sent) {
+        expect(event).toMatchObject({ host: "post.example", agent: "test", cookieless: true })
+      }
       expect(result.stored).toEqual([consentKey])
       expect(result.cookies).toEqual([])
     }),
@@ -156,6 +162,8 @@ describe("PostHog consent", () => {
       const result = yield* runPostHog("accept-then-decline", { [`ph_conv_${token}`]: "{}" })
 
       expect(result.sent.map(({ event }) => event)).toEqual(["$pageview", "accepted", "probe"])
+      expect(result.sent[1]?.agent).toBeUndefined()
+      expect(result.sent[2]?.agent).toBe("test")
       expect(result.sent[2]?.distinctId).toBe("$posthog_cookieless")
       expect(result.stored).toEqual([consentKey])
       expect(result.cookies).toEqual([])
