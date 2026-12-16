@@ -1,4 +1,4 @@
-import { type Context, Effect, Schema, SchemaIssue } from "effect"
+import { Cause, type Context, Effect, Schema, SchemaIssue } from "effect"
 
 import {
   AuthorizationError,
@@ -10,6 +10,7 @@ import { UnsubscribeTokenError } from "@/email/unsubscribe"
 import { runEffectBoundary } from "@/lib/effect-boundary"
 import {
   parseServerFunctionError,
+  transportFailure,
   serverFunctionErrorSchema,
   isServerFunctionClientError,
   type ServerFunctionError,
@@ -160,17 +161,15 @@ export function runPublicServerFunctionChain<A>(
   passesThrough: (cause: unknown) => boolean,
 ) {
   return runEffectBoundary(
-    // A rejection of the chain is a defect here, which the boundary rethrows unchanged.
-    Effect.promise(next).pipe(
-      Effect.catchDefect((error) =>
-        passesThrough(error)
-          ? Effect.die(error)
-          : Effect.gen(function* () {
-              const normalized = yield* normalizeServerFunctionFailure(error)
-              const publicError = yield* publicServerFunctionError(normalized)
-              yield* report(publicError, normalized)
-              return yield* Effect.fail(publicError)
-            }),
+    Effect.tryPromise({ try: next, catch: (cause) => new Cause.UnknownError(cause) }).pipe(
+      Effect.catch(({ cause }) =>
+        Effect.gen(function* () {
+          if (passesThrough(cause)) return yield* Effect.fail(transportFailure(cause))
+          const normalized = yield* normalizeServerFunctionFailure(cause)
+          const publicError = yield* publicServerFunctionError(normalized)
+          yield* report(publicError, normalized)
+          return yield* Effect.fail(publicError)
+        }),
       ),
     ),
   )

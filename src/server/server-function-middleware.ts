@@ -8,7 +8,11 @@ import { isBannedUser } from "@/db/account-ban"
 import { Database, query, withDatabase } from "@/db/database-service"
 import * as schema from "@/db/schema"
 import { runEffectBoundary } from "@/lib/effect-boundary"
-import { serverFunctionErrorStatus, toServerFunctionClientError } from "@/lib/server-function-error"
+import {
+  serverFunctionErrorStatus,
+  toServerFunctionClientError,
+  transportFailure,
+} from "@/lib/server-function-error"
 import type { AppRequestContext } from "@/server"
 import { logError } from "@/server/error-log"
 import { runRequestEffect } from "@/server/request-effect"
@@ -25,14 +29,17 @@ function getFailureName(cause: unknown) {
   return typeof cause
 }
 
+function clientFailure(error: unknown) {
+  return toServerFunctionClientError(error) ?? transportFailure(error)
+}
+
 export const serverFunctionErrorMiddleware = createMiddleware({ type: "function" })
   .client(({ next }) =>
-    // A rejection is a defect here. The boundary rejects with the rebuilt client error, or with
-    // the original one.
     runEffectBoundary(
-      Effect.promise(() => next()).pipe(
-        Effect.catchDefect((error) => Effect.die(toServerFunctionClientError(error) ?? error)),
-      ),
+      Effect.tryPromise({
+        try: () => next(),
+        catch: clientFailure,
+      }),
     ),
   )
   .server(({ next, serverFnMeta }) =>

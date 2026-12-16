@@ -1,4 +1,4 @@
-import { Schema, Result } from "effect"
+import { Cause, Schema, Result } from "effect"
 
 const messageSchema = Schema.Trim.check(Schema.isMinLength(1)).check(Schema.isMaxLength(500))
 
@@ -121,4 +121,15 @@ const MAX_QUERY_RETRIES = 3
 export function shouldRetryQuery(failureCount: number, error: unknown) {
   if (isServerFunctionClientError(error) && error.code !== "INTERNAL_ERROR") return false
   return failureCount < MAX_QUERY_RETRIES
+}
+
+const isMissingRoute = Schema.is(Schema.Struct({ isNotFound: Schema.Literal(true) }))
+
+/** Keep router control flow and transport errors intact at the Promise boundary. */
+export function transportFailure(
+  cause: unknown,
+): Error | Response | { readonly isNotFound: boolean } {
+  return cause instanceof Error || cause instanceof Response || isMissingRoute(cause)
+    ? cause
+    : new Cause.UnknownError(cause, "Server function request failed")
 }
