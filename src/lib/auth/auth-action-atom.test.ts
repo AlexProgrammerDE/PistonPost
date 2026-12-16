@@ -1,7 +1,7 @@
 import { expect } from "bun:test"
 import assert from "node:assert/strict"
 
-import { Deferred, Duration, Effect, Exit, Option } from "effect"
+import { Console, Deferred, Duration, Effect, Exit, Option } from "effect"
 import { AtomRegistry } from "effect/reactivity"
 
 import { effectTest } from "@/tests/effect-test"
@@ -10,6 +10,7 @@ import { settle } from "@/tests/test-time"
 
 import {
   authActionAtom,
+  redactAuthConsole,
   authCall,
   type AuthCallError,
   authPromiseActionAtom,
@@ -108,5 +109,31 @@ effectTest("settles two forms that submit at the same time on their own outcomes
     yield* Deferred.succeed(finish, undefined)
     const succeeded = yield* settleWithin(succeeding, "200 millis")
     expect(Option.isSome(succeeded) && Exit.isSuccess(succeeded.value)).toBe(true)
+  }),
+)
+
+effectTest("auth logs omit raw provider errors and unknown labels", () =>
+  Effect.gen(function* () {
+    const lines: unknown[][] = []
+    const sink = yield* Console.Console
+    yield* Effect.all(
+      [
+        Console.error("[Better Auth UI] Image operation failed", new Error("private")),
+        Console.error("private", { token: "private" }),
+      ],
+      { concurrency: 1 },
+    ).pipe(
+      redactAuthConsole,
+      Effect.provideService(Console.Console, {
+        ...sink,
+        error: (...args: unknown[]) => {
+          lines.push(args)
+        },
+      }),
+    )
+    expect(lines).toEqual([
+      ["auth.action.failed", { operation: "image" }],
+      ["auth.action.failed", { operation: "request" }],
+    ])
   }),
 )

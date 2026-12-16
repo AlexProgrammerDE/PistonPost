@@ -1,5 +1,5 @@
 import { useAtomSet } from "@effect/atom-react"
-import { Effect, Schema } from "effect"
+import { Console, Effect, Schema } from "effect"
 import { Atom } from "effect/reactivity"
 import { useId } from "react"
 
@@ -16,12 +16,27 @@ export function authCall<A>(call: () => Promise<A>) {
   return Effect.tryPromise({ try: call, catch: (cause) => AuthCallError.make({ cause }) })
 }
 
+/** Upstream components pass full provider errors to Console.error. Only forward known operations. */
+export const redactAuthConsole = Effect.updateService(Console.Console, (sink) => ({
+  ...sink,
+  error: (label: unknown) => {
+    const operation =
+      label === "[Better Auth UI] Copy failed"
+        ? "copy"
+        : label === "[Better Auth UI] Image operation failed"
+          ? "image"
+          : "request"
+    sink.error("auth.action.failed", { operation })
+  },
+}))
+
 const makeAuthActionAtom = () =>
   appRuntime
     .fn(
       (action: Effect.Effect<unknown, AuthCallError>) =>
         // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The promise-mode rejection must be the original Better Auth error, which TanStack Form and TanStack Query read.
         action.pipe(
+          redactAuthConsole,
           Effect.asVoid,
           Effect.mapError(({ cause }) => cause),
         ),
