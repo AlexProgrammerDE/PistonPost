@@ -249,7 +249,7 @@ effectTest(
       const exit = yield* Fiber.join(fiber)
       expect(Exit.isFailure(exit)).toBe(true)
       if (Exit.isFailure(exit))
-        expect(exit.cause.pipe(Cause.findErrorOption, Option.getOrThrow)).toMatchObject({
+        expect(exit.cause.pipe(Cause.findErrorOption, Option.getOrUndefined)).toMatchObject({
           reason: "provider",
         })
       expect(attempts).toBe(1)

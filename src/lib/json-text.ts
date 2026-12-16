@@ -1,8 +1,4 @@
-import { Result, Schema } from "effect"
+import { Schema } from "effect"
 
-const encodeJson = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown))
-
-/** Writes plain data as JSON text. Data that JSON cannot hold, such as a cycle, throws. */
-export function jsonText(value: unknown) {
-  return Result.getOrThrow(encodeJson(value))
-}
+/** Encode a value for a JSON sink without throwing for cycles or unsupported input. */
+export const encodeJsonText = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown))

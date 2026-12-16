@@ -9,6 +9,7 @@ import {
   createPushSubscription,
   getExistingPushSubscription,
   getOwnedPushSubscription,
+  decodeVapidPublicKey,
   pushSubscriptionUsesKey,
   recordPushOwner,
   serializePushSubscription,
@@ -143,12 +144,14 @@ export const enablePushAtom = Atom.family((key: PushDeviceKey) =>
         return
       }
       yield* Effect.gen(function* () {
+        // Reject malformed configuration before retiring an existing subscription.
+        const applicationServerKey = yield* Effect.fromResult(decodeVapidPublicKey(vapidPublicKey))
         const existing = yield* getOwnedPushSubscription(userId)
         const subscription = !existing
-          ? yield* createPushSubscription(vapidPublicKey)
-          : pushSubscriptionUsesKey(existing, vapidPublicKey)
+          ? yield* createPushSubscription(applicationServerKey)
+          : pushSubscriptionUsesKey(existing, applicationServerKey)
             ? existing
-            : yield* replaceOutdatedSubscription(existing, vapidPublicKey)
+            : yield* replaceOutdatedSubscription(existing, applicationServerKey)
         const data = yield* serializePushSubscription(subscription)
         yield* Effect.tryPromise({
           try: () => upsertPushSubscription({ data }),

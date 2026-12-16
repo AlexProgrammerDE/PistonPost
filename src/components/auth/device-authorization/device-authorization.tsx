@@ -308,7 +308,11 @@ function DeviceCodeForm({
   useEffect(() => {
     form.setFieldValue("userCode", initialUserCode)
     if (initialUserCode.length === userCodeLength) {
-      startAuthAction(Effect.ignore(onSubmitCode(initialUserCode)))
+      startAuthAction(
+        onSubmitCode(initialUserCode).pipe(
+          Effect.catch(() => Effect.logDebug("Device authorization failed")),
+        ),
+      )
     }
   }, [form.setFieldValue, initialUserCode, onSubmitCode, startAuthAction, userCodeLength])
 
@@ -348,7 +352,11 @@ function DeviceCodeForm({
                         field.handleChange(nextCode)
                         onCodeChange(nextCode)
                         if (nextCode.length === userCodeLength)
-                          startAuthAction(Effect.ignore(onSubmitCode(nextCode)))
+                          startAuthAction(
+                            onSubmitCode(nextCode).pipe(
+                              Effect.catch(() => Effect.logDebug("Device authorization failed")),
+                            ),
+                          )
                       }}
                     >
                       <InputOTPGroup>

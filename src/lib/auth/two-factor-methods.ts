@@ -1,6 +1,6 @@
 import { Option, Result, Schema } from "effect"
 
-import { jsonText } from "@/lib/json-text"
+import { encodeJsonText } from "@/lib/json-text"
 
 const decodeStoredMethods = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
@@ -46,7 +46,9 @@ export function storeTwoFactorMethods(methods?: unknown) {
 
   // The challenge falls back to every method when storage is unavailable.
   Result.try(() => {
-    sessionStorage.setItem(TWO_FACTOR_METHODS_STORAGE_KEY, jsonText(parseTwoFactorMethods(methods)))
+    const encoded = encodeJsonText(parseTwoFactorMethods(methods))
+    if (Result.isSuccess(encoded))
+      sessionStorage.setItem(TWO_FACTOR_METHODS_STORAGE_KEY, encoded.success)
   })
 }
 

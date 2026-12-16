@@ -100,7 +100,7 @@ export function EditMemberRolesDialog({
             }),
           ).pipe(
             // The mutation reports the error through its configured handler.
-            Effect.ignore,
+            Effect.catch(() => Effect.logDebug("Member role update failed")),
           )
         }),
       ),

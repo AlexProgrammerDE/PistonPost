@@ -92,7 +92,7 @@ export const publicServerFunctionError = Effect.fn("ServerFunction.publicError")
   const normalized = yield* normalizeServerFunctionFailure(cause)
   return yield* Schema.decodeEffect(serverFunctionErrorSchema)(normalized.error, {
     errors: "all",
-  }).pipe(Effect.orDie)
+  })
 })
 
 export function mapEffectFailure(cause: unknown) {

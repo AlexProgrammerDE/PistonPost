@@ -32,7 +32,6 @@ const commentCursorSchema = Schema.fromJsonString(
 function encodeCommentCursor(createdAt: Date, id: string) {
   return Schema.encodeEffect(commentCursorSchema)({ createdAt: createdAt.getTime(), id }).pipe(
     Effect.map((json) => btoa(json)),
-    Effect.orDie,
   )
 }
 

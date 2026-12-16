@@ -1,8 +1,13 @@
-import { Console } from "effect"
+import { Console, Result } from "effect"
 
-import { jsonText } from "@/lib/json-text"
+import { encodeJsonText } from "@/lib/json-text"
 
 /** Writes one structured error line to Workers Logs, which collects console output. */
 export function logError(event: string, fields: Readonly<Record<string, unknown>> = {}) {
-  return Console.error(jsonText({ level: "error", event, ...fields }))
+  const entry = encodeJsonText({ level: "error", event, ...fields })
+  return Console.error(
+    Result.isSuccess(entry)
+      ? entry.success
+      : '{"level":"error","event":"log-serialization-failed"}',
+  )
 }

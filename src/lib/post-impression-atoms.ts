@@ -80,7 +80,7 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
         Effect.sleep(delay).pipe(
           Effect.andThen(Queue.offer(queue, event)),
           Effect.asVoid,
-          Effect.forkDetach,
+          Effect.forkChild,
         )
 
       const cancelExposure = (target: Element) =>
@@ -101,13 +101,16 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
           })
         })
 
-      const flush = Effect.gen(function* () {
-        batchTimer = undefined
-        if (pendingPostIds.size === 0) return
-        const postIds = Array.from(pendingPostIds)
-        pendingPostIds.clear()
-        yield* Effect.forkDetach(submitPostViews(postIds, surface))
-      })
+      const flush = (stopping = false) =>
+        Effect.gen(function* () {
+          batchTimer = undefined
+          if (pendingPostIds.size === 0) return
+          const postIds = Array.from(pendingPostIds)
+          pendingPostIds.clear()
+          const submission = submitPostViews(postIds, surface).pipe(Effect.uninterruptible)
+          if (stopping) yield* submission
+          else yield* Effect.forkChild(submission, { startImmediately: true })
+        })
 
       const observer = new IntersectionObserver(
         (entries) => {
@@ -199,7 +202,7 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
             return
           }
           case "batch": {
-            yield* flush
+            yield* flush()
           }
         }
       })
@@ -213,7 +216,7 @@ export const postImpressionTrackingAtom = Atom.family((_instance: string) =>
           batchTimer = undefined
           yield* Fiber.interrupt(timer)
         }
-        yield* flush
+        yield* flush(true)
       })
 
       return yield* Effect.forever(Queue.take(queue).pipe(Effect.flatMap(handleEvent))).pipe(

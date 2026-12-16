@@ -78,7 +78,7 @@ const activate = Effect.gen(function* () {
   if ("navigationPreload" in self.registration) {
     yield* attempt("Navigation preload could not start.", () =>
       self.registration.navigationPreload.enable(),
-    ).pipe(Effect.ignore)
+    ).pipe(Effect.catch(() => Effect.logDebug("Navigation preload could not be enabled")))
   }
   yield* attempt("The worker could not claim its pages.", () => self.clients.claim())
 })
@@ -197,7 +197,7 @@ self.addEventListener("fetch", (event) => {
 const clearBadge = Effect.suspend(() =>
   "clearAppBadge" in self.navigator
     ? attempt("The badge could not be cleared.", () => self.navigator.clearAppBadge()).pipe(
-        Effect.ignore,
+        Effect.catch(() => Effect.logDebug("Application badge could not be cleared")),
       )
     : Effect.void,
 )
@@ -226,7 +226,7 @@ self.addEventListener("push", (event) => {
         if (clients.some((client) => client.visibilityState === "visible")) yield* clearBadge
         else if ("setAppBadge" in self.navigator) {
           yield* attempt("The badge could not be set.", () => self.navigator.setAppBadge()).pipe(
-            Effect.ignore,
+            Effect.catch(() => Effect.logDebug("Application badge could not be set")),
           )
         }
       }),
@@ -249,7 +249,7 @@ self.addEventListener("pushsubscriptionchange", (event) => {
         yield* attempt("Push could not resubscribe.", () =>
           pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }),
         )
-      }).pipe(Effect.ignore),
+      }).pipe(Effect.catch(() => Effect.logDebug("Push subscription renewal failed"))),
     ),
   )
 })

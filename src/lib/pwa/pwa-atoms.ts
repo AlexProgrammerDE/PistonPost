@@ -9,7 +9,7 @@ import { registerAppWorker } from "./registration"
 const clearAppBadge = Effect.suspend(() =>
   "clearAppBadge" in navigator
     ? Effect.tryPromise({ try: () => navigator.clearAppBadge(), catch: () => undefined }).pipe(
-        Effect.ignore,
+        Effect.catch(() => Effect.logDebug("Application badge could not be cleared")),
       )
     : Effect.void,
 )
@@ -24,7 +24,10 @@ export const clearSeenBadgeAtom = appRuntime.fn(() => clearBadgeIfSeen)
 
 /** Registers the service worker, then clears the badge if the page is visible. */
 export const registerAppWorkerAtom = appRuntime.fn(() =>
-  registerAppWorker.pipe(Effect.andThen(clearBadgeIfSeen), Effect.ignore),
+  registerAppWorker.pipe(
+    Effect.andThen(clearBadgeIfSeen),
+    Effect.catch(() => Effect.logDebug("Service worker registration failed")),
+  ),
 )
 
 /**
@@ -34,9 +37,16 @@ export const registerAppWorkerAtom = appRuntime.fn(() =>
 export const reconcileLocalAccountAtom = appRuntime.fn(
   Effect.fn("Pwa.reconcileLocalAccount")(function* (userId: string | null) {
     // Composing still works without local storage.
-    yield* reconcileDraftAccount(userId).pipe(Effect.ignore)
+    yield* reconcileDraftAccount(userId).pipe(
+      Effect.catch(() => Effect.logDebug("Local draft account could not be reconciled")),
+    )
     yield* Effect.all(
-      [reconcileLocalAccount(userId).pipe(Effect.ignore), userId ? Effect.void : clearAppBadge],
+      [
+        reconcileLocalAccount(userId).pipe(
+          Effect.catch(() => Effect.logDebug("Local push account could not be reconciled")),
+        ),
+        userId ? Effect.void : clearAppBadge,
+      ],
       { concurrency: "unbounded", discard: true },
     )
   }),

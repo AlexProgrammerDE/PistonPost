@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Cause, Effect } from "effect"
 
 import { runEffectBoundary } from "@/lib/effect-boundary"
 
@@ -16,9 +16,13 @@ export function runRouteEffect<A, E>(program: Effect.Effect<A, E>) {
  * page shows the query's own pending and error states, so the loader ignores its failure.
  */
 export function startQuery(query: () => Promise<unknown>) {
-  return Effect.promise(query).pipe(
-    Effect.ignoreCause,
-    Effect.forkDetach({ startImmediately: true }),
-    Effect.asVoid,
-  )
+  return Effect.sync(() => {
+    // TanStack Query owns the request and its cancellation after the loader returns.
+    void runRouteEffect(
+      Effect.tryPromise({
+        try: query,
+        catch: (cause) => new Cause.UnknownError(cause, "Query prefetch failed"),
+      }).pipe(Effect.catch((error) => Effect.logDebug(error.message))),
+    )
+  })
 }

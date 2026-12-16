@@ -47,7 +47,7 @@ const encodeAdminCursorJson = Schema.encodeEffect(Schema.fromJsonString(adminCur
 
 /** Encodes the position after a row as an opaque cursor string. */
 export function encodeAdminCursor(value: (typeof adminCursor)["Type"]) {
-  return encodeAdminCursorJson(value).pipe(Effect.orDie, Effect.map(btoa))
+  return encodeAdminCursorJson(value).pipe(Effect.map(btoa))
 }
 
 /** Selects the rows after the cursor in the list order. */

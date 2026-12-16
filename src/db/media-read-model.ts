@@ -16,7 +16,7 @@ export const ownedMediaStatusQuery = Effect.fn("MediaRead.ownedStatusQuery")(fun
   ownerId: string,
   mediaIds: readonly string[],
 ) {
-  const mediaIdsJson = yield* encodeMediaIds(mediaIds).pipe(Effect.orDie)
+  const mediaIdsJson = yield* encodeMediaIds(mediaIds)
   return database
     .select({ id: mediaAssets.id, status: mediaAssets.status })
     .from(mediaAssets)

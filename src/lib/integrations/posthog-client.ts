@@ -8,7 +8,6 @@ import {
   type AnalyticsEventName,
   type AnalyticsEventProperties,
 } from "@/lib/integrations/analytics-events"
-import { jsonText } from "@/lib/json-text"
 import { parseUrl } from "@/lib/url"
 
 // Only `.env.production` sets these, so local development and tests never reach production
@@ -298,17 +297,15 @@ export const setAnalyticsConsent = Effect.fn("Analytics.setConsent")(function* (
   else {
     // A blocked SDK still remembers the choice, so the banner does not return on every page.
     // Without storage the banner asks again on the next visit.
-    yield* Effect.ignore(
-      Effect.try({
-        try: () => {
-          globalThis.localStorage.setItem(
-            postHogConsentKey(POSTHOG_KEY),
-            jsonText(status === "granted" ? 1 : 0),
-          )
-        },
-        catch: (cause) => PostHogError.make({ cause }),
-      }),
-    )
+    yield* Effect.try({
+      try: () => {
+        globalThis.localStorage.setItem(
+          postHogConsentKey(POSTHOG_KEY),
+          status === "granted" ? "1" : "0",
+        )
+      },
+      catch: (cause) => PostHogError.make({ cause }),
+    }).pipe(Effect.catch(() => Effect.logDebug("Consent storage failed")))
   }
   globalThis.dispatchEvent(new Event(CONSENT_CHANGE_EVENT))
 })

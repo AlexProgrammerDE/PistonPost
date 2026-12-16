@@ -37,6 +37,8 @@
     "pedantic": "error"
   },
   "rules": {
+    "promise/no-multiple-resolved": "error",
+    "promise/no-nesting": "error",
     "unicorn/no-useless-switch-case": "error",
     "effect-native/require-disable-reason": "error",
     "effect-native/no-fallible-promise": "error",
@@ -259,7 +261,7 @@
         "null": "ignore"
       }
     ],
-    "eslint/no-await-in-loop": "off",
+    "eslint/no-await-in-loop": "error",
     "typescript/ban-ts-comment": [
       "error",
       {
@@ -301,7 +303,7 @@
     "eslint/no-negated-condition": "off",
     "unicorn/no-negated-condition": "off",
     // Duplicates typescript/require-await, which knows about type information.
-    "eslint/require-await": "off",
+    "eslint/require-await": "error",
     // Conflicts with the prefer-nullish-coalescing ignorePrimitives setup above.
     "typescript/strict-boolean-expressions": "off",
     "typescript/consistent-type-definitions": ["error", "type"],

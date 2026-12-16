@@ -12,9 +12,9 @@ import {
   type AdminRolePermissions,
   hasAdminRolePermission,
 } from "@/lib/auth/use-admin-role-permission"
-import { jsonText } from "@/lib/json-text"
 import { randomUuid } from "@/lib/server-uuid"
 import { effectTest } from "@/tests/effect-test"
+import { jsonText } from "@/tests/json-text"
 import { runTestPromise } from "@/tests/run-test-effect"
 import { currentDate } from "@/tests/test-time"
 
@@ -64,7 +64,7 @@ const setup = Effect.fnUntraced(function* (
     turnstileSecret: options.production ? "1x0000000000000000000000000000000AA" : "unused",
     production: options.production ?? false,
     isManagedUserAvatar,
-    initializeProfile: (user) => initializeUserProfile(user).pipe(Effect.orDie),
+    initializeProfile: (user) => initializeUserProfile(user),
     beforeDeleteUser: (userId) =>
       Effect.sync(() => {
         deletionsStarted.push(userId)

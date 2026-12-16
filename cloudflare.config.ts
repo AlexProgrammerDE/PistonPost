@@ -1,3 +1,5 @@
+import assert from "node:assert/strict"
+
 import { bindings, defineConfig, triggers, exports } from "cf/config"
 import { Result } from "effect"
 import { loadEnv } from "vite"
@@ -204,12 +206,12 @@ export default defineConfig((ctx) => {
     }
     case "prod": {
       // An invalid setting stops the deployment with its message.
-      const input = Result.getOrThrow(
-        readProductionDeployInput({
-          ...loadEnv("production", process.cwd(), ""),
-          ...process.env,
-        }),
-      )
+      const parsed = readProductionDeployInput({
+        ...loadEnv("production", process.cwd(), ""),
+        ...process.env,
+      })
+      if (Result.isFailure(parsed)) assert.fail(parsed.failure.message)
+      const input = parsed.success
       return defineConfig({
         worker: {
           name: "pistonpost-production",

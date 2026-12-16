@@ -102,8 +102,7 @@ export const xEmbedAtom = appRuntime.fn(
           catch: (cause) => new Cause.UnknownError(cause, "The X embed could not be rendered."),
         }),
       ),
-      Effect.tapError(() => Effect.sync(onFailure)),
-      Effect.ignore,
+      Effect.catch(() => Effect.sync(onFailure)),
     ),
   { concurrent: true },
 )

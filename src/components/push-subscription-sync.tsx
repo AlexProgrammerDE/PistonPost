@@ -10,6 +10,7 @@ import { appRuntime } from "@/lib/atom-runtime"
 import {
   getOwnedPushSubscription,
   PushDeviceError,
+  decodeVapidPublicKey,
   pushSubscriptionUsesKey,
   serializePushSubscription,
   supportsPushNotifications,
@@ -34,17 +35,19 @@ const pushSubscriptionSyncAtom = Atom.family(
       Effect.gen(function* () {
         if (!sessionId || !userId || !vapidPublicKey || !supportsPushNotifications()) return
         if (Notification.permission !== "granted") return
+        // Reject malformed configuration before retiring an existing subscription.
+        const applicationServerKey = yield* Effect.fromResult(decodeVapidPublicKey(vapidPublicKey))
         const owned = yield* getOwnedPushSubscription(userId)
         if (!owned) return
-        const subscription = pushSubscriptionUsesKey(owned, vapidPublicKey)
+        const subscription = pushSubscriptionUsesKey(owned, applicationServerKey)
           ? owned
-          : yield* replaceOutdatedSubscription(owned, vapidPublicKey)
+          : yield* replaceOutdatedSubscription(owned, applicationServerKey)
         const data = yield* serializePushSubscription(subscription)
         yield* Effect.tryPromise({
           try: () => upsertPushSubscription({ data }),
           catch: (cause) => PushDeviceError.make({ cause }),
         })
-      }).pipe(Effect.ignore),
+      }).pipe(Effect.catch(() => Effect.logDebug("Push subscription sync failed"))),
     ),
 )
 

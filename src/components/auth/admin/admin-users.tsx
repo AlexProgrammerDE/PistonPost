@@ -678,7 +678,7 @@ function CreateUserDialog({
           ),
         ).pipe(
           // The mutation reports the error through its configured handler.
-          Effect.ignore,
+          Effect.catch(() => Effect.logDebug("User creation failed")),
         ),
       ),
   })
@@ -987,7 +987,7 @@ function UserInspector({
               }),
             ),
             // Mutation errors are rendered next to the form.
-            Effect.ignore,
+            Effect.catch(() => Effect.logDebug("User update failed")),
           )
         }),
       ),

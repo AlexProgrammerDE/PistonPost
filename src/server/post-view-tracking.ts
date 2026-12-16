@@ -94,7 +94,7 @@ function writeAnalyticsEvent(
       blobs: [event, post.id, post.type, post.visibility, surface],
       doubles: [1],
     })
-    .pipe(Effect.ignore)
+    .pipe(Effect.catch(() => Effect.logDebug("Post view tracking failed")))
 }
 
 export const recordPostView = Effect.fn("PostView.record")(

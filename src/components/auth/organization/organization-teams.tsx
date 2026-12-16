@@ -282,7 +282,7 @@ function TeamDialog({
             team ? updateTeam.mutateAsync({ teamId: team.id, data }) : createTeam.mutateAsync(data),
           ).pipe(
             // The mutation reports the error through its configured handler.
-            Effect.ignore,
+            Effect.catch(() => Effect.logDebug("Organization teams failed")),
           )
         }),
       ),

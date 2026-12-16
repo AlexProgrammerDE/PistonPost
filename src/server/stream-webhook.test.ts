@@ -3,8 +3,8 @@ import { describe, expect, it } from "bun:test"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 
-import { jsonText } from "@/lib/json-text"
 import { effectTest } from "@/tests/effect-test"
+import { jsonText } from "@/tests/json-text"
 import { utcDate } from "@/tests/test-time"
 
 import { decodeStreamWebhookPayload, verifyStreamWebhook } from "./stream-webhook"

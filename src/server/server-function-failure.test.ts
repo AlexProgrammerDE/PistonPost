@@ -4,8 +4,8 @@ import assert from "node:assert/strict"
 import { Effect, Schema, Result } from "effect"
 
 import { InvalidCursorError, NotFoundError, RepositoryError } from "@/domain/errors"
-import { jsonText } from "@/lib/json-text"
 import { effectTest } from "@/tests/effect-test"
+import { jsonText } from "@/tests/json-text"
 import { rejection } from "@/tests/rejection"
 
 import { bindingOperation, OperationError } from "./operation"

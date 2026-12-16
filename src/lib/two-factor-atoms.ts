@@ -66,7 +66,7 @@ function securityChange<A>(
 
 /** The card already shows each failure, so the action ends quietly. */
 function ignoreFailure<A, E, R>(effect: Effect.Effect<A, E, R>) {
-  return Effect.ignore(effect)
+  return effect.pipe(Effect.catch(() => Effect.logDebug("Two-factor authentication action failed")))
 }
 
 function refetchSession(refetch: () => Promise<unknown>) {

@@ -16,7 +16,7 @@ export function supportsPushNotifications() {
 }
 
 export function decodeVapidPublicKey(value: string) {
-  return Uint8Array.from(Result.getOrThrow(Base64Url.decode(value)))
+  return Base64Url.decode(value).pipe(Result.map((bytes) => Uint8Array.from(bytes)))
 }
 
 /** A browser push request failed. */
@@ -39,12 +39,11 @@ export const getExistingPushSubscription = Effect.gen(function* () {
 /** Tells whether a subscription was created with the server key the app uses now. */
 export function pushSubscriptionUsesKey(
   subscription: { readonly options: { readonly applicationServerKey: ArrayBuffer | null } },
-  vapidPublicKey: string,
+  expected: Uint8Array,
 ) {
   const current = subscription.options.applicationServerKey
   if (!current) return false
   const actual = new Uint8Array(current)
-  const expected = decodeVapidPublicKey(vapidPublicKey)
   return (
     actual.length === expected.length && actual.every((byte, index) => byte === expected[index])
   )
@@ -64,7 +63,9 @@ const readPushOwnerOrUnknown = readPushOwner.pipe(Effect.orElseSucceed(() => nul
 
 /** Records the account that turned on push in this browser. Local storage failures are ignored. */
 export const recordPushOwner = Effect.fn("Push.recordOwner")(function* (userId: string | null) {
-  yield* writePushOwner(userId).pipe(Effect.ignore)
+  yield* writePushOwner(userId).pipe(
+    Effect.catch(() => Effect.logDebug("Could not save push subscription ownership")),
+  )
 })
 
 /**
@@ -89,13 +90,13 @@ export const getOwnedPushSubscription = Effect.fn("Push.getOwnedSubscription")(f
 })
 
 export const createPushSubscription = Effect.fn("Push.createSubscription")(function* (
-  vapidPublicKey: string,
+  applicationServerKey: Uint8Array<ArrayBuffer>,
 ) {
   const registration = yield* getActiveAppWorker
   return yield* attempt(() =>
     registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: decodeVapidPublicKey(vapidPublicKey),
+      applicationServerKey,
     }),
   )
 })

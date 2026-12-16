@@ -1,6 +1,7 @@
 import type { APIContainerComponent, ButtonStyle, ComponentType } from "discord-api-types/v10"
+import { Result } from "effect"
 
-import { jsonText } from "./json-text"
+import { encodeJsonText } from "./json-text"
 
 // The package ships its enums as CommonJS, so a value import puts all of discord-api-types (about
 // 90 KB) in the client entry: createSeoHead runs in route heads on the client too. TypeScript still
@@ -66,7 +67,9 @@ function publicUrl(value: string, maximum = 512) {
 }
 
 export function serializeDiscordEmbed(component: APIContainerComponent) {
-  return jsonText({ component }).replaceAll("<", String.raw`\u003c`)
+  const result = encodeJsonText({ component })
+  if (Result.isFailure(result)) return undefined
+  return result.success.replaceAll("<", String.raw`\u003c`)
 }
 
 export function createDiscordEmbed(
@@ -134,8 +137,9 @@ export function createDiscordEmbed(
           : []),
       ],
     }
-    if (new TextEncoder().encode(serializeDiscordEmbed(component)).byteLength <= 3000)
-      return component
+    const serialized = serializeDiscordEmbed(component)
+    if (!serialized) return undefined
+    if (new TextEncoder().encode(serialized).byteLength <= 3000) return component
     if (images.length > 0) images.pop()
     else if (links.length > 1) links.pop()
     else if (description.length > 0)
@@ -148,12 +152,13 @@ export function createDiscordEmbed(
 export function discordEmbedScript(options: DiscordEmbedOptions) {
   const component = createDiscordEmbed(options)
   // TanStack's HeadContent renders script children with dangerouslySetInnerHTML.
-  return component
+  const children = component && serializeDiscordEmbed(component)
+  return children
     ? [
         {
           id: "discord:component-embed",
           type: "application/json",
-          children: serializeDiscordEmbed(component),
+          children,
         },
       ]
     : []

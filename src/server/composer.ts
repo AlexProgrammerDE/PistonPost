@@ -481,7 +481,9 @@ export const createVideoUploadIntent = createServerFn({ method: "POST" })
             Effect.tapError(() =>
               bindingOperation("video-upload.cleanup", () =>
                 context.env.STREAM.video(upload.id).delete(),
-              ).pipe(Effect.ignore),
+              ).pipe(
+                Effect.catch(() => Effect.logDebug("Failed to clean up an unlinked video upload")),
+              ),
             ),
           )
 

@@ -19,10 +19,10 @@ export function decodeRuntimeConfig(input: unknown) {
   return Schema.decodeUnknownEffect(runtimeConfigSchema)(input, { errors: "all" })
 }
 
-/** A bad deployment config is a defect: the Worker cannot serve any request with it. */
+/** Validate the deployment before serving requests. */
 export const resolveRuntimeEnv = Effect.fn("RuntimeEnv.resolve")(function* (
   bindings: Cloudflare.Env,
 ) {
-  const config = yield* decodeRuntimeConfig(bindings).pipe(Effect.orDie)
+  const config = yield* decodeRuntimeConfig(bindings)
   return { bindings, config } satisfies RuntimeEnv
 })

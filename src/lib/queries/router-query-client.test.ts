@@ -1,9 +1,11 @@
 import { describe, expect } from "bun:test"
 
-import { Effect } from "effect"
+import { Deferred, Effect } from "effect"
 
+import { startQuery } from "@/lib/route-effect"
 import { effectTest } from "@/tests/effect-test"
 import { rejection } from "@/tests/rejection"
+import { runTestPromise } from "@/tests/run-test-effect"
 
 import { RouterQueryClient } from "./router-query-client"
 
@@ -25,6 +27,30 @@ function failingQuery() {
 }
 
 describe("router query client", () => {
+  effectTest("a loader leaves its pending prefetch under QueryClient cancellation", () =>
+    Effect.gen(function* () {
+      const client = createClient()
+      const queryKey = ["prefetch"]
+      const finish = yield* Deferred.make<string>()
+      let request: AbortSignal | undefined
+      yield* startQuery(() =>
+        client.query({
+          queryKey,
+          queryFn: ({ signal }) => {
+            request = signal
+            return finish.pipe(Deferred.await, runTestPromise)
+          },
+        }),
+      )
+      expect(client.isFetching({ queryKey })).toBe(1)
+      expect(request?.aborted).toBe(false)
+      yield* Effect.promise(() => client.cancelQueries({ queryKey }))
+      expect(request?.aborted).toBe(true)
+      yield* Deferred.succeed(finish, "late result")
+      expect(client.getQueryData<string>(queryKey)).toBeUndefined()
+    }),
+  )
+
   effectTest("fails a loader read at once instead of using the default retries", () =>
     Effect.gen(function* () {
       const client = createClient()

@@ -32,7 +32,7 @@ function submitAction(form: AnyFormApi, action: Effect.Effect<unknown, AuthCallE
     action.pipe(
       showInvalidPasswordOnField(form, "password", localization),
       Effect.mapError(({ cause }) => cause),
-      Effect.orDie,
+
       runTestPromise,
     ),
   )

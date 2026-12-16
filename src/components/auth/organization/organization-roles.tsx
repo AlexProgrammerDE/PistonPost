@@ -625,7 +625,7 @@ function RoleDialog({
           }
         }).pipe(
           // The mutation reports the error through its configured handler.
-          Effect.ignore,
+          Effect.catch(() => Effect.logDebug("Organization roles failed")),
         ),
       ),
   })

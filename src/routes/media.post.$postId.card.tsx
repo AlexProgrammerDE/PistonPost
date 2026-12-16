@@ -1,12 +1,13 @@
 import outfitLatinExtendedFontSource from "@fontsource-variable/outfit/files/outfit-latin-ext-wght-normal.woff2?inline"
 import outfitLatinFontSource from "@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2?inline"
 import { createFileRoute } from "@tanstack/react-router"
-import { Effect, Schema, Result } from "effect"
+import { Effect, Result, Schema } from "effect"
 import { Base64 } from "effect/encoding"
 import { ImageResponse } from "takumi-js/response"
 
 import { TextPostSocialCard } from "@/components/TextPostSocialCard"
 import { getPublishedPostRead } from "@/db/public-read-model"
+import { runEffectBoundary } from "@/lib/effect-boundary"
 import { postMarkdownToPlainText } from "@/lib/markdown"
 import { textPostCardUrl } from "@/lib/post-seo"
 import { SOCIAL_IMAGE_HEIGHT, SOCIAL_IMAGE_WIDTH } from "@/lib/seo"
@@ -19,8 +20,11 @@ import { routeHandler } from "@/server/request-effect"
 // The inline imports are base64 data URLs. Takumi loads them once per isolate and caches them by name.
 function inlineFont(source: string) {
   return () =>
-    Promise.resolve(
-      Result.getOrThrow(Base64.decode(source.slice(source.indexOf(",") + 1))).slice().buffer,
+    runEffectBoundary(
+      Base64.decode(source.slice(source.indexOf(",") + 1)).pipe(
+        Effect.fromResult,
+        Effect.map((bytes) => bytes.slice().buffer),
+      ),
     )
 }
 

@@ -15,7 +15,12 @@ import { createComment, deleteComment, setHeart } from "@/server/social"
 
 /** Keep optimistic UI pending until the mutation settles. The mutation reports its own failure. */
 export function waitForSocialTransition(pending: Promise<unknown>) {
-  return runEffectBoundary(attempt(() => pending).pipe(Effect.ignore))
+  return runEffectBoundary(
+    attempt(() => pending).pipe(
+      Effect.asVoid,
+      Effect.catch(() => Effect.logDebug("Social mutation failed")),
+    ),
+  )
 }
 
 export type DiscussionComment = Awaited<ReturnType<typeof getDiscussion>>["comments"][number]

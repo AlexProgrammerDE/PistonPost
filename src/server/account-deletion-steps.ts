@@ -9,7 +9,7 @@ import { randomUuid } from "@/lib/server-uuid"
 import { purgeAccountMedia, type OwnedMediaForDeletion } from "./account-media-purge"
 import { FEED_CACHE_TAG, ownerCacheTag, SITEMAP_CACHE_TAG } from "./cache-tags"
 import { cacheInvalidationTagsJob, type InternalJob } from "./jobs"
-import { bindingOperation, type OperationError } from "./operation"
+import { bindingOperation, OperationError } from "./operation"
 
 export type AccountDeletionParams = { userId: string; mediaIds: string[] }
 
@@ -108,7 +108,9 @@ export function accountDeletionStoreLayer(send: (job: InternalJob) => Promise<un
             : Schema.encodeEffect(Schema.String.pipe(Schema.Array, Schema.fromJsonString))(
                 ids,
               ).pipe(
-                Effect.orDie,
+                Effect.mapError((cause) =>
+                  OperationError.make({ operation: "account-deletion.encode-media-ids", cause }),
+                ),
                 Effect.flatMap((idsJson) =>
                   run("account-deletion.media", (database) =>
                     database

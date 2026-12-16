@@ -1,7 +1,5 @@
-import { DateTime, Effect, Result, Schema } from "effect"
+import { DateTime, Effect, Schema } from "effect"
 import { Base64Url } from "effect/encoding"
-
-import { jsonText } from "@/lib/json-text"
 
 import { InvalidCursorError } from "./errors"
 import type { PublicPostCursor } from "./model"
@@ -17,15 +15,19 @@ const encodedCursorSchema = Schema.Struct({
   id: Schema.String,
 })
 
+const encodeCursor = Schema.encodeEffect(Schema.fromJsonString(encodedCursorSchema))
+
 export function encodePublicPostCursor(cursor: PublicPostCursor) {
-  return Base64Url.encode(jsonText({ publishedAt: cursor.publishedAt.getTime(), id: cursor.id }))
+  return encodeCursor({ publishedAt: cursor.publishedAt.getTime(), id: cursor.id }).pipe(
+    Effect.map((json) => Base64Url.encode(json)),
+  )
 }
 
 export function decodePublicPostCursor(value: string) {
-  return Effect.try({
-    try: () => Result.getOrThrow(Base64Url.decodeString(value)),
-    catch: () => InvalidCursorError.make({ reason: "The cursor is not valid base64 JSON." }),
-  }).pipe(
+  return Effect.fromResult(Base64Url.decodeString(value)).pipe(
+    Effect.mapError(() =>
+      InvalidCursorError.make({ reason: "The cursor is not valid base64 JSON." }),
+    ),
     Effect.flatMap((json) =>
       Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(json).pipe(
         Effect.mapError(() =>

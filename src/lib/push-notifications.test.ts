@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import assert from "node:assert/strict"
+
+import { Result } from "effect"
 
 import { decodeVapidPublicKey, pushOwnership, pushSubscriptionUsesKey } from "./push-notifications"
 
@@ -9,7 +12,9 @@ const previousKey =
 
 function subscriptionWith(key: string | null) {
   if (key === null) return { options: { applicationServerKey: null } }
-  const bytes = decodeVapidPublicKey(key)
+  const decoded = decodeVapidPublicKey(key)
+  assert.ok(Result.isSuccess(decoded))
+  const bytes = decoded.success
   const buffer = new ArrayBuffer(bytes.byteLength)
   new Uint8Array(buffer).set(bytes)
   return { options: { applicationServerKey: buffer } }
@@ -17,15 +22,22 @@ function subscriptionWith(key: string | null) {
 
 describe("VAPID public key decoding", () => {
   test("decodes URL-safe base64 with omitted padding", () => {
-    expect(Array.from(decodeVapidPublicKey("AQIDBA"))).toEqual([1, 2, 3, 4])
+    const decoded = decodeVapidPublicKey("AQIDBA")
+    assert.ok(Result.isSuccess(decoded))
+    expect(Array.from(decoded.success)).toEqual([1, 2, 3, 4])
+  })
+  test("rejects malformed keys", () => {
+    expect(Result.isFailure(decodeVapidPublicKey("!"))).toBe(true)
   })
 })
 
 describe("push subscription checks", () => {
   test("detects a subscription made with a different server key", () => {
-    expect(pushSubscriptionUsesKey(subscriptionWith(currentKey), currentKey)).toBe(true)
-    expect(pushSubscriptionUsesKey(subscriptionWith(previousKey), currentKey)).toBe(false)
-    expect(pushSubscriptionUsesKey(subscriptionWith(null), currentKey)).toBe(false)
+    const key = decodeVapidPublicKey(currentKey)
+    assert.ok(Result.isSuccess(key))
+    expect(pushSubscriptionUsesKey(subscriptionWith(currentKey), key.success)).toBe(true)
+    expect(pushSubscriptionUsesKey(subscriptionWith(previousKey), key.success)).toBe(false)
+    expect(pushSubscriptionUsesKey(subscriptionWith(null), key.success)).toBe(false)
   })
 
   test("keeps push with the account that turned it on", () => {

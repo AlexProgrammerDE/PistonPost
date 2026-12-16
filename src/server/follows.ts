@@ -73,7 +73,7 @@ export const getFollowingFeed = createServerFn({ method: "GET" })
 
         return {
           posts: page.posts,
-          nextCursor: page.nextCursor ? encodePublicPostCursor(page.nextCursor) : null,
+          nextCursor: page.nextCursor ? yield* encodePublicPostCursor(page.nextCursor) : null,
         }
       }),
     ),

@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test"
 
 import { Clock, Effect, Result, Exit, Layer } from "effect"
 
-import { jsonText } from "@/lib/json-text"
 import { effectTest } from "@/tests/effect-test"
+import { jsonText } from "@/tests/json-text"
 
 import { decodeEmailDeliveryJob, securityEmailJob } from "./jobs"
 import {

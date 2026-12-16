@@ -14,7 +14,8 @@ describe("public post cursors", () => {
   effectTest("round trips a published timestamp and stable ID", () =>
     Effect.gen(function* () {
       const cursor = { id: "01K123", publishedAt: utcDate("2026-01-02T03:04:05.000Z") }
-      const decoded = yield* decodePublicPostCursor(encodePublicPostCursor(cursor))
+      const encoded = yield* encodePublicPostCursor(cursor)
+      const decoded = yield* decodePublicPostCursor(encoded)
 
       expect(decoded).toEqual(cursor)
     }),
@@ -41,7 +42,8 @@ describe("public post cursors", () => {
   effectTest("accepts the largest valid date", () =>
     Effect.gen(function* () {
       const cursor = { id: "01K123", publishedAt: utcDate(8.64e15) }
-      const decoded = yield* decodePublicPostCursor(encodePublicPostCursor(cursor))
+      const encoded = yield* encodePublicPostCursor(cursor)
+      const decoded = yield* decodePublicPostCursor(encoded)
       expect(decoded).toEqual(cursor)
     }),
   )

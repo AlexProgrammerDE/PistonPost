@@ -42,7 +42,10 @@ describe("scheduled maintenance lifetime", () => {
       expect(cleaned).toBe(true)
       expect(Exit.isFailure(exit)).toBe(true)
       if (!Exit.isFailure(exit)) return
-      const error = exit.cause.pipe(Cause.findErrorOption, Option.getOrThrow)
+      const failure = Cause.findErrorOption(exit.cause)
+      expect(Option.isSome(failure)).toBe(true)
+      if (Option.isNone(failure)) return
+      const error = failure.value
       expect(error).toBeInstanceOf(MaintenanceError)
       expect(error.failures.map(({ task }) => task)).toEqual(["failed", "defect"])
       expect(Cause.hasFails(error.failures[0]?.cause ?? Cause.empty)).toBe(true)

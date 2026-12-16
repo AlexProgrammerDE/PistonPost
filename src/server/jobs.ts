@@ -53,7 +53,7 @@ export function videoAccessJob(
   }
 }
 
-/** Without an idempotency key, each call creates a new job. Invalid tags are a defect. */
+/** Without an idempotency key, each call creates a new job. */
 export const cacheInvalidationTagsJob = Effect.fn("cacheInvalidationTagsJob")(function* (
   scope: string,
   tags: readonly string[],
@@ -66,7 +66,7 @@ export const cacheInvalidationTagsJob = Effect.fn("cacheInvalidationTagsJob")(fu
     type: "cache.invalidate",
     idempotencyKey: key,
     tags: [...new Set(tags)],
-  }).pipe(Effect.orDie)
+  })
   return job
 })
 

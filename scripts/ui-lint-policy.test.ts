@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { Effect, Record as EffectRecord, Schema, Stream } from "effect"
+import { Cause, Effect, Record as EffectRecord, Schema, Stream } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 
@@ -125,13 +125,13 @@ function measureApplyExceptions(css: string) {
 
 const loadCss = Stream.fromAsyncIterable(
   new Bun.Glob("src/**/*.css").scan({ cwd: new URL("..", import.meta.url).pathname }),
-  (cause) => cause,
+  (cause) => new Cause.UnknownError(cause, "Could not enumerate CSS files."),
 ).pipe(
   Stream.mapEffect((file) =>
     readTestBody(() => Bun.file(new URL(`../${file}`, import.meta.url)).text()),
   ),
   Stream.runCollect,
-  Effect.orDie,
+
   Effect.map((sources) => sources.join("\n")),
 )
 

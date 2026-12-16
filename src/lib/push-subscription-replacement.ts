@@ -9,15 +9,15 @@ import { removePushSubscription } from "@/server/push-subscriptions"
  */
 export const replaceOutdatedSubscription = Effect.fn("Push.replaceOutdatedSubscription")(function* (
   subscription: PushSubscription,
-  vapidPublicKey: string,
+  applicationServerKey: Uint8Array<ArrayBuffer>,
 ) {
   yield* Effect.tryPromise({
     try: () => removePushSubscription({ data: { endpoint: subscription.endpoint } }),
     catch: (cause) => PushDeviceError.make({ cause }),
-  }).pipe(Effect.ignore)
+  }).pipe(Effect.catch(() => Effect.logDebug("Could not remove the previous push endpoint")))
   yield* Effect.tryPromise({
     try: () => subscription.unsubscribe(),
     catch: (cause) => PushDeviceError.make({ cause }),
   })
-  return yield* createPushSubscription(vapidPublicKey)
+  return yield* createPushSubscription(applicationServerKey)
 })

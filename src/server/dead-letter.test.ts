@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { jsonText } from "@/lib/json-text"
+import { jsonText } from "@/tests/json-text"
 
 import { deadLetterMetadata } from "./dead-letter"
 

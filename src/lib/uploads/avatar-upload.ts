@@ -36,7 +36,9 @@ export const uploadManagedAvatar = Effect.fn("Avatar.upload")(function* (file: F
   yield* uploadImage(intent.uploadUrl, prepared.file, prepared.metadata, () => undefined).pipe(
     // A failed upload releases its slot. The upload failure is what the person sees.
     Effect.tapError(() =>
-      request(() => cancelAvatarUpload({ data: { id: intent.assetId } })).pipe(Effect.ignore),
+      request(() => cancelAvatarUpload({ data: { id: intent.assetId } })).pipe(
+        Effect.catch(() => Effect.logDebug("Could not cancel avatar upload")),
+      ),
     ),
   )
   return mediaImageUrl(intent.assetId, "avatar")

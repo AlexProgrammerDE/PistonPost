@@ -6,9 +6,9 @@ export type Statement = { sql: string; params: (string | number | null)[] }
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
-/** Encodes a JSON statement parameter. Statement values are plain data, so a failure is a defect. */
+/** Encodes a JSON statement parameter. */
 export function jsonParam(value: unknown) {
-  return encodeJson(value).pipe(Effect.orDie)
+  return encodeJson(value)
 }
 
 type AuditEvent = {

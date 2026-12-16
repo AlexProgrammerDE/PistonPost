@@ -1,4 +1,4 @@
-import { Clock, Effect, Result, Schema } from "effect"
+import { Clock, Effect, Schema } from "effect"
 import { Base64Url } from "effect/encoding"
 
 import type { EmailNotificationPreference } from "@/domain/validation"
@@ -75,23 +75,19 @@ export const verifyUnsubscribeToken = Effect.fn("Email.verifyUnsubscribeToken")(
     return yield* UnsubscribeTokenError.make({ message: "The link is invalid." })
   }
   const key = yield* signingKey(secret)
+  const bytes = yield* Effect.fromResult(Base64Url.decode(signature)).pipe(
+    Effect.mapError(() => UnsubscribeTokenError.make({ message: "The link is invalid." })),
+  )
   const valid = yield* Effect.tryPromise({
     try: () =>
-      crypto.subtle.verify(
-        "HMAC",
-        key,
-        Uint8Array.from(Result.getOrThrow(Base64Url.decode(signature))),
-        new TextEncoder().encode(payload),
-      ),
+      crypto.subtle.verify("HMAC", key, Uint8Array.from(bytes), new TextEncoder().encode(payload)),
     catch: () => UnsubscribeTokenError.make({ message: "The link is invalid." }),
   })
   if (!valid) {
     return yield* UnsubscribeTokenError.make({ message: "The link is invalid." })
   }
-  const claims = yield* Effect.try({
-    try: () => Result.getOrThrow(Base64Url.decodeString(payload)),
-    catch: () => UnsubscribeTokenError.make({ message: "The link is invalid." }),
-  }).pipe(
+  const claims = yield* Effect.fromResult(Base64Url.decodeString(payload)).pipe(
+    Effect.mapError(() => UnsubscribeTokenError.make({ message: "The link is invalid." })),
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(claimsSchema))),
     Effect.catchTag("SchemaError", () =>
       Effect.fail(UnsubscribeTokenError.make({ message: "The link is invalid." })),

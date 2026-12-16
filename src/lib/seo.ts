@@ -1,7 +1,8 @@
+import { Result } from "effect"
 import type { ComponentProps } from "react"
 
 import { discordEmbedScript, type DiscordEmbedOptions } from "./discord-embed"
-import { jsonText } from "./json-text"
+import { encodeJsonText } from "./json-text"
 import { mediaImageUrl, parseManagedAvatarMediaId } from "./media-image"
 
 export const SITE_NAME = "PistonPost"
@@ -214,15 +215,16 @@ export function createSeoHead(options: SeoOptions) {
     meta.push({ name: "robots", content: "noindex, follow" })
   }
 
+  const metadata = options.jsonLd && encodeJsonText(options.jsonLd)
   return {
     meta,
     links: [{ rel: "canonical", href: canonical }],
     scripts: [
-      ...(options.jsonLd
+      ...(metadata && Result.isSuccess(metadata)
         ? [
             {
               type: "application/ld+json",
-              children: jsonText(options.jsonLd)
+              children: metadata.success
                 .replaceAll("<", String.raw`\u003c`)
                 .replaceAll("\u2028", String.raw`\u2028`)
                 .replaceAll("\u2029", String.raw`\u2029`),

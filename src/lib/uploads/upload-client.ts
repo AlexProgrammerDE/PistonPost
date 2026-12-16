@@ -73,6 +73,6 @@ export function uploadVideo(
     return Effect.tryPromise({
       try: () => upload.abort(true),
       catch: () => uploadClientError(INTERRUPTED),
-    }).pipe(Effect.ignore)
+    }).pipe(Effect.catch(() => Effect.logDebug("Could not abort interrupted upload")))
   })
 }
