@@ -1,4 +1,5 @@
 import { expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import { Deferred, Duration, Effect, Exit, Option } from "effect"
 import { AtomRegistry } from "effect/reactivity"
@@ -69,7 +70,7 @@ effectTest("settles a form action that a submit started after an asynchronous va
     )
     yield* Effect.sleep("10 millis")
 
-    if (!inner) return yield* Effect.die(new Error("The submit did not start its form action."))
+    if (!inner) assert.fail("The submit did not start its form action.")
     const exit = yield* settleWithin(inner, "200 millis")
     expect(Option.isSome(exit) && Exit.isSuccess(exit.value)).toBe(true)
   }),

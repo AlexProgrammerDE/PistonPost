@@ -1,3 +1,5 @@
+import assert from "node:assert/strict"
+
 import { Cause, Effect, Exit } from "effect"
 
 /**
@@ -6,6 +8,6 @@ import { Cause, Effect, Exit } from "effect"
  */
 export const rejection = Effect.fnUntraced(function* (promise: PromiseLike<unknown>) {
   const exit = yield* Effect.exit(Effect.promise(() => promise))
-  if (Exit.isSuccess(exit)) return yield* Effect.die(new Error("Expected the Promise to reject."))
+  if (Exit.isSuccess(exit)) assert.fail("Expected the Promise to reject.")
   return Cause.squash(exit.cause)
 })

@@ -28,7 +28,7 @@ export function runTestExit<A, E>(effect: Effect.Effect<A, E>): Promise<Exit.Exi
  */
 export function runTestPromise<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
   return effect.pipe(
-    Effect.catchCause((cause) => cause.pipe(toError, Effect.die)),
+    Effect.catchCause((cause) => cause.pipe(toError, Effect.fail)),
     runForTestRunner,
   )
 }

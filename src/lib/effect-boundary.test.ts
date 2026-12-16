@@ -29,7 +29,10 @@ describe("Effect boundary", () => {
     Effect.gen(function* () {
       const defect = new Error("unexpected")
 
-      const rejected = yield* Effect.die(defect).pipe(runEffectBoundary, rejection)
+      const rejected = yield* Effect.promise(() => Promise.reject(defect)).pipe(
+        runEffectBoundary,
+        rejection,
+      )
       expect(rejected).toBe(defect)
     }),
   )

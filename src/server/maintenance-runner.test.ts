@@ -17,7 +17,7 @@ describe("scheduled maintenance lifetime", () => {
       let settled = false
       const result = yield* runMaintenanceTasks([
         { name: "failed", run: Effect.fail("provider-error") },
-        { name: "defect", run: Effect.die(new Error("unexpected")) },
+        { name: "defect", run: Effect.sync(() => decodeURIComponent("%")).pipe(Effect.asVoid) },
         {
           name: "cleanup",
           run: Effect.gen(function* () {

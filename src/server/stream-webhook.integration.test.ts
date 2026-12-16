@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import assert from "node:assert/strict"
 
 import { eq } from "drizzle-orm"
 import { Effect, Schema } from "effect"
@@ -25,7 +26,7 @@ const payload = Effect.fn(function* (state: string, readyToStream: boolean) {
     input: { width: 640, height: 360 },
   })
   const decoded = decodeStreamWebhookPayload(body)
-  if (!decoded) return yield* Effect.die(new Error("The test payload did not decode."))
+  if (!decoded) assert.fail("The test payload did not decode.")
   return decoded
 })
 

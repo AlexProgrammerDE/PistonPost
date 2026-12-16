@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, onTestFinished, test } from "bun:test"
 
-import { Context, Effect, Exit, Latch, Layer, Scope } from "effect"
+import { Cause, Context, Effect, Exit, Latch, Layer, Scope } from "effect"
 import { TestClock, TestConsole } from "effect/testing"
 
 import { exitValue, runTestExit } from "./run-test-effect"
@@ -127,7 +127,9 @@ export function effectDescribe<RS, E>(
 ): void {
   describe(name, () => {
     const scope = Scope.makeUnsafe()
-    let services: Services<RS, E> = Effect.die(new Error(`The layer of "${name}" is not built.`))
+    let services: Services<RS, E | Cause.NoSuchElementError> = Effect.fail(
+      new Cause.NoSuchElementError(`The layer of "${name}" is not built.`),
+    )
     beforeAll(() =>
       runTestExit(
         layer.pipe(

@@ -17,7 +17,10 @@ effectTest("rejects with the original error of a failure or a defect", () =>
   Effect.gen(function* () {
     const failure = new Error("the server is offline")
     const failed = yield* Effect.fail(failure).pipe(runTestPromise, rejection)
-    const died = yield* Effect.die(failure).pipe(runTestPromise, rejection)
+    const died = yield* Effect.promise(() => Promise.reject(failure)).pipe(
+      runTestPromise,
+      rejection,
+    )
     expect(failed).toBe(failure)
     expect(died).toBe(failure)
   }),

@@ -294,11 +294,9 @@ describe("Stream reconciliation", () => {
       Effect.gen(function* () {
         const { db, videos, status } = yield* setupVideos(["gone", "a", "b", "c", "d", "e"])
         const lookup = streamLookup((uid) =>
-          runTestPromise(
-            uid === "gone"
-              ? Effect.die(Object.assign(new Error("Not found"), { name: "NotFoundError" }))
-              : Effect.as(Effect.sleep("5 millis"), streamVideo()),
-          ),
+          uid === "gone"
+            ? Promise.reject(Object.assign(new Error("Not found"), { name: "NotFoundError" }))
+            : Effect.sleep("5 millis").pipe(Effect.as(streamVideo()), runTestPromise),
         )
 
         const exit = yield* Effect.exit(reconcileStreamAssets(lookup))
@@ -330,11 +328,9 @@ describe("Stream reconciliation", () => {
       Effect.gen(function* () {
         const { videos, status } = yield* setupVideos(["broken", "a", "b", "c", "d", "e"])
         const lookup = streamLookup((uid) =>
-          runTestPromise(
-            uid === "broken"
-              ? Effect.die(new Error("Stream is unavailable"))
-              : Effect.as(Effect.sleep("5 millis"), streamVideo()),
-          ),
+          uid === "broken"
+            ? Promise.reject(new Error("Stream is unavailable"))
+            : Effect.sleep("5 millis").pipe(Effect.as(streamVideo()), runTestPromise),
         )
 
         const exit = yield* Effect.exit(reconcileStreamAssets(lookup))
@@ -422,11 +418,9 @@ describe("video download reconciliation", () => {
           details: () => Promise.resolve(streamVideo()),
           downloads: {
             generate: () =>
-              runTestPromise(
-                streamUid === "gone-video"
-                  ? Effect.die(new Error("Video not found"))
-                  : Effect.as(Effect.sleep("10 millis"), { default: pending }),
-              ),
+              streamUid === "gone-video"
+                ? Promise.reject(new Error("Video not found"))
+                : Effect.sleep("10 millis").pipe(Effect.as({ default: pending }), runTestPromise),
             get: () => Promise.resolve({}),
           },
         })

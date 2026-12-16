@@ -90,7 +90,9 @@ describe("outbox job lifetime", () => {
     () =>
       Effect.gen(function* () {
         const db = yield* TestSqlite
-        yield* withOutboxClaim(job, () => Effect.die(new Error("defect"))).pipe(Effect.exit)
+        yield* withOutboxClaim(job, () =>
+          Effect.sync(() => decodeURIComponent("%")).pipe(Effect.asVoid),
+        ).pipe(Effect.exit)
         expect(db.select().from(schema.outbox).get()?.leaseExpiresAt).toBeNull()
         db.update(schema.outbox)
           .set({ availableAt: utcDate(0) })

@@ -121,7 +121,7 @@ const createVerifiedSession = Effect.fnUntraced(function* (context: BrowserConte
   )
   const verificationCode = latest.code
   if (!verificationCode) {
-    return yield* Effect.die(new Error("The local verification email was not written."))
+    assert.fail("The local verification email was not written.")
   }
 
   const verification = yield* Effect.promise(() =>

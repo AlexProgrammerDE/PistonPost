@@ -52,9 +52,11 @@ effectTest("rejects with the original error and its message", () =>
 
 effectTest("reports every reason when the cause holds several", () =>
   Effect.gen(function* () {
-    const cause = Cause.fail(Boom.make({ message: "first failure" })).pipe(
-      Cause.combine(Cause.die(new Error("second failure"))),
+    const defect = yield* Effect.sync(() => expect.unreachable("second failure")).pipe(
+      Effect.sandbox,
+      Effect.flip,
     )
+    const cause = Cause.fail(Boom.make({ message: "first failure" })).pipe(Cause.combine(defect))
     const failure = yield* rejection(runEffectTest(() => Effect.failCause(cause)))
     expect(failure).not.toBeInstanceOf(Boom)
     expect(failure).toBeInstanceOf(Error)
@@ -110,7 +112,9 @@ effectTest(
   { testServices: true },
 )
 
-effectTest.skip("skips a test", () => Effect.die(new Error("a skipped test must not run")))
+effectTest.skip("skips a test", () =>
+  Effect.fail(Boom.make({ message: "a skipped test must not run" })),
+)
 
 const eachCases: string[] = []
 
