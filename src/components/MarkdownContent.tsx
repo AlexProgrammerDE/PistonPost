@@ -60,6 +60,8 @@ import { externalLinkDestination, safeUserGeneratedUrl } from "@/lib/user-genera
 import { cn } from "@/lib/utils"
 import { xEmbedAtom } from "@/lib/x-embed-atom"
 
+import { appendNode } from "../lib/append-node"
+
 type MarkdownContextValue = {
   readonly postId?: string
   readonly variant: MarkdownVariant
@@ -153,7 +155,7 @@ function XEmbed({ embed }: { embed: Extract<MarkdownEmbed, { provider: "x" }> })
     const link = document.createElement("a")
     link.href = embed.url
     link.textContent = "View this post on X"
-    blockquote.appendChild(link)
+    appendNode(blockquote, link)
     container.replaceChildren(blockquote)
 
     let active = true
@@ -196,7 +198,7 @@ function TumblrWidget({
     const link = document.createElement("a")
     link.href = embed.url
     link.textContent = "View this post on Tumblr"
-    post.appendChild(link)
+    appendNode(post, link)
     container.replaceChildren(post)
 
     const script = document.createElement("script")
@@ -210,7 +212,7 @@ function TumblrWidget({
       },
       { once: true },
     )
-    container.appendChild(script)
+    appendNode(container, script)
     return () => {
       active = false
       container.replaceChildren()

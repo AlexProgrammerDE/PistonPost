@@ -45,9 +45,8 @@ class FakeScript extends EventTarget {
 class FakePage {
   scripts: FakeScript[] = []
   readonly head = {
-    appendChild: (script: FakeScript) => {
+    append: (script: FakeScript) => {
       this.scripts.push(script)
-      return script
     },
   }
 

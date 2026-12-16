@@ -47,6 +47,7 @@ test("receives a share locally and preserves its handoff through the sign-in lin
   runNodeTestPromise(
     Effect.gen(function* () {
       yield* Effect.promise(() => page.goto("/posts/new"))
+      yield* Effect.promise(() => page.evaluate(() => navigator.serviceWorker.ready))
       yield* Effect.promise(() =>
         expect
           .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
@@ -61,8 +62,13 @@ test("receives a share locally and preserves its handoff through the sign-in lin
           const text = document.createElement("input")
           text.name = "text"
           text.value = "A locally staged share"
-          form.appendChild(text)
-          document.body.appendChild(form)
+          function isPageParent(node: Node): node is ParentNode {
+            return node.ownerDocument === form.ownerDocument && "append" in node
+          }
+          const textParent: Node = form
+          if (isPageParent(textParent)) textParent.append(text)
+          const formParent: Node = document.body
+          if (isPageParent(formParent)) formParent.append(form)
           form.submit()
         }),
       )
@@ -90,6 +96,7 @@ test("rejects unsupported shared files", ({ page }) =>
   runNodeTestPromise(
     Effect.gen(function* () {
       yield* Effect.promise(() => page.goto("/posts/new"))
+      yield* Effect.promise(() => page.evaluate(() => navigator.serviceWorker.ready))
       yield* Effect.promise(() =>
         expect
           .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
@@ -107,8 +114,13 @@ test("rejects unsupported shared files", ({ page }) =>
           const transfer = new DataTransfer()
           transfer.items.add(new File(["unsupported"], "file.svg", { type: "image/svg+xml" }))
           input.files = transfer.files
-          form.appendChild(input)
-          document.body.appendChild(form)
+          function isPageParent(node: Node): node is ParentNode {
+            return node.ownerDocument === form.ownerDocument && "append" in node
+          }
+          const inputParent: Node = form
+          if (isPageParent(inputParent)) inputParent.append(input)
+          const formParent: Node = document.body
+          if (isPageParent(formParent)) formParent.append(form)
           form.submit()
         }),
       )

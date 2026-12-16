@@ -297,8 +297,13 @@ test.describe.serial("authenticated authoring", () => {
                 new File([new Uint8Array(bytes)], "shared.png", { type: "image/png" }),
               )
               input.files = transfer.files
-              form.appendChild(input)
-              document.body.appendChild(form)
+              function isPageParent(node: Node): node is ParentNode {
+                return node.ownerDocument === form.ownerDocument && "append" in node
+              }
+              const inputParent: Node = form
+              if (isPageParent(inputParent)) inputParent.append(input)
+              const formParent: Node = document.body
+              if (isPageParent(formParent)) formParent.append(form)
               form.submit()
             },
             [...VALID_PNG],

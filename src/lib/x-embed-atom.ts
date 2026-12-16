@@ -2,6 +2,8 @@ import { Cause, Effect } from "effect"
 
 import { appRuntime } from "@/lib/atom-runtime"
 
+import { appendNode } from "./append-node"
+
 type XWidgets = {
   readonly load: (element?: HTMLElement) => unknown
 }
@@ -45,7 +47,7 @@ function addXScript() {
     },
     { once: true },
   )
-  document.head.appendChild(script)
+  appendNode(document.head, script)
   return script
 }
 

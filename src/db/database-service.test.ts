@@ -89,9 +89,17 @@ describe("Database", () => {
           ),
         ).pipe(Effect.forkChild)
         yield* Effect.yieldNow
-        const interruption = yield* Fiber.interrupt(fiber).pipe(Effect.forkChild)
+        let interrupted = false
+        const interruption = yield* Fiber.interrupt(fiber).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              interrupted = true
+            }),
+          ),
+          Effect.forkChild,
+        )
         yield* Effect.yieldNow
-        expect(interruption.pollUnsafe()).toBeUndefined()
+        expect(interrupted).toBe(false)
         yield* Deferred.succeed(settled, undefined)
         yield* Fiber.join(interruption)
         expect(finished).toBe(true)

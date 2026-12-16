@@ -40,6 +40,8 @@
     "unicorn/no-await-expression-member": "error",
     "unicorn/no-array-method-this-argument": "error",
     "unicorn/no-array-reverse": "error",
+    "react/no-clone-element": "error",
+    "react/no-react-children": "error",
     "unicorn/no-array-sort": "error",
     "unicorn/prefer-dom-node-text-content": "error",
     "effect-native/no-get-or-throw": "error",
@@ -301,7 +303,7 @@
     "eslint/max-lines": "off",
     "eslint/max-lines-per-function": "off",
     "eslint/max-depth": "off",
-    "eslint/max-nested-callbacks": "off",
+    "eslint/max-nested-callbacks": "error",
     "eslint/max-classes-per-file": "off",
     "import/max-dependencies": "off",
     "eslint/no-inline-comments": "off",
@@ -317,7 +319,7 @@
     "unicorn/no-useless-undefined": "off",
     // The Cloudflare HTMLRewriter Element type merges into the DOM Element type, so
     // Element.append only accepts strings, streams and responses in this project.
-    "unicorn/prefer-dom-node-append": "off",
+    "unicorn/prefer-dom-node-append": "error",
     // TypeScript reports real redeclarations. This rule flags Effect Schema values that
     // share a name with their type, such as `PushDeliveryJob`.
     "eslint/no-redeclare": "off",
@@ -610,6 +612,8 @@
     "effecttsgo/unstable-api-usage": "off"
   },
   "overrides": [
+    // TypeScript checks duplicate declarations and permits matching type and value names.
+    { "files": ["**/*.{js,jsx,mjs,cjs}"], "rules": { "eslint/no-redeclare": "error" } },
     {
       "files": ["**/*.{ts,tsx,mts,cts}"],
       "rules": {
