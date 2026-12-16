@@ -10,7 +10,6 @@ import {
 } from "@better-auth-ui/react/plugins/organization"
 import { useAtomValue } from "@effect/atom-react"
 import type { Invitation } from "better-auth/client"
-import { DateTime } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { BriefcaseBusiness, Check, X } from "lucide-react"
 
@@ -20,6 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { FieldDescription } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
+import { authTimestamp } from "@/lib/auth-date"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { nowAtom } from "@/lib/clock-atom"
 import { cn } from "@/lib/utils"
@@ -35,7 +35,7 @@ export type AcceptInvitationProps = {
 function isPendingInvitation(invitation: UserInvitation | undefined, now: number) {
   if (invitation?.status !== "pending") return false
 
-  return DateTime.toEpochMillis(DateTime.makeUnsafe(invitation.expiresAt)) > now
+  return authTimestamp(invitation.expiresAt) > now
 }
 
 /**

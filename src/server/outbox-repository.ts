@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm"
-import { DateTime, Clock, Context, Effect, Layer, Schema } from "effect"
+import { DateTime, Context, Effect, Layer, Schema } from "effect"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
 import { Database, query } from "@/db/database-service"
@@ -96,16 +96,15 @@ export const makeOutboxRepository = Effect.gen(function* (): Effect.fn.Return<
         db.insert(schema.outbox).values({ id, kind, payload }).onConflictDoNothing(),
       ).pipe(Effect.asVoid),
     claim: Effect.fn("Outbox.claim")(function* (id) {
-      const now = yield* DateTime.nowAsDate
+      const instant = yield* DateTime.now
+      const now = DateTime.toDateUtc(instant)
       // Return the attempt from the claiming statement. A later read could observe a successor.
       const claimed = yield* repositoryOperation("claim", (db) =>
         db
           .update(schema.outbox)
           .set({
             attempts: sql`${schema.outbox.attempts} + 1`,
-            leaseExpiresAt: DateTime.toDateUtc(
-              DateTime.makeUnsafe(now.getTime() + leaseDurationMs),
-            ),
+            leaseExpiresAt: instant.pipe(DateTime.addDuration(leaseDurationMs), DateTime.toDateUtc),
             lastError: null,
           })
           .where(outboxClaimCondition(id, now))
@@ -178,13 +177,13 @@ export const makeOutboxRepository = Effect.gen(function* (): Effect.fn.Return<
       )
     }),
     release: Effect.fn("Outbox.release")(function* (id, attempt, errorCode, minimumDelayMs) {
-      const now = yield* Clock.currentTimeMillis
+      const now = yield* DateTime.now
       const delayMs = Math.max(outboxRetryDelayMs(attempt), minimumDelayMs ?? 0)
       yield* repositoryOperation("release", (db) =>
         db
           .update(schema.outbox)
           .set({
-            availableAt: DateTime.toDateUtc(DateTime.makeUnsafe(now + delayMs)),
+            availableAt: now.pipe(DateTime.addDuration(delayMs), DateTime.toDateUtc),
             leaseExpiresAt: null,
             lastError: errorCode.slice(0, 120),
           })

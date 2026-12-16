@@ -137,8 +137,8 @@ describe("product campaign batch workflow", () => {
     () =>
       Effect.gen(function* () {
         const db = yield* setup(1)
-        const started = Deferred.makeUnsafe<undefined>()
-        const finish = Deferred.makeUnsafe<undefined>()
+        const started = yield* Deferred.make<undefined>()
+        const finish = yield* Deferred.make<undefined>()
         let submissions = 0
         const dispatch = ProductBatchDispatch.of({
           send: () =>

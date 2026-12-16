@@ -1,5 +1,7 @@
-import { DateTime, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { Base64Url } from "effect/encoding"
+
+import { dateFromMillis } from "@/lib/epoch-date"
 
 import { InvalidCursorError } from "./errors"
 import type { PublicPostCursor } from "./model"
@@ -43,7 +45,7 @@ export function decodePublicPostCursor(value: string) {
     Effect.mapBoth({
       onSuccess: ({ id, publishedAt }) => ({
         id,
-        publishedAt: DateTime.toDateUtc(DateTime.makeUnsafe(publishedAt)),
+        publishedAt: dateFromMillis(publishedAt),
       }),
       onFailure: (error) =>
         Schema.is(InvalidCursorError)(error)

@@ -1,8 +1,12 @@
-import { DateTime, Effect } from "effect"
+import assert from "node:assert/strict"
+
+import { DateTime, Effect, Option } from "effect"
 
 /** A fixed fixture `Date`, for example `utcDate("2026-01-01T00:00:00.000Z")`. */
 export function utcDate(input: DateTime.DateTime.Input): Date {
-  return DateTime.toDateUtc(DateTime.makeUnsafe(input))
+  const parsed = DateTime.make(input)
+  assert.ok(Option.isSome(parsed), "Invalid fixture date")
+  return DateTime.toDateUtc(parsed.value)
 }
 
 /** The current time as a `Date`. It reads the `Clock`, so `TestClock` controls it. */

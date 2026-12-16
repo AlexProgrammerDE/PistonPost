@@ -48,3 +48,14 @@ describe("public post cursors", () => {
     }),
   )
 })
+
+effectTest("preserves pre-epoch timestamps and subsecond precision", () =>
+  Effect.gen(function* () {
+    for (const milliseconds of [-1, 1_767_225_600_001, 8_639_999_999_999_999]) {
+      const cursor = { id: "01K123", publishedAt: utcDate(milliseconds) }
+      const encoded = yield* encodePublicPostCursor(cursor)
+      const decoded = yield* decodePublicPostCursor(encoded)
+      expect(decoded.publishedAt.getTime()).toBe(milliseconds)
+    }
+  }),
+)

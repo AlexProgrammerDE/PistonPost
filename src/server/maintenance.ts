@@ -203,7 +203,7 @@ export function abandonedDraftStatements(postId: string, now: number): Maintenan
 const removeAbandonedDrafts = Effect.fn("Maintenance.removeAbandonedDrafts")(function* (
   env: Cloudflare.Env,
 ) {
-  const now = yield* Clock.currentTimeMillis
+  const now = yield* DateTime.now
   const drafts = yield* query("maintenance.removeAbandonedDrafts", (database) =>
     database
       .select({ id: schema.posts.id })
@@ -213,13 +213,13 @@ const removeAbandonedDrafts = Effect.fn("Maintenance.removeAbandonedDrafts")(fun
           eq(schema.posts.status, "draft"),
           lt(
             schema.posts.updatedAt,
-            DateTime.toDateUtc(DateTime.makeUnsafe(now - ABANDONED_DRAFT_AGE_MS)),
+            now.pipe(DateTime.subtractDuration(ABANDONED_DRAFT_AGE_MS), DateTime.toDateUtc),
           ),
         ),
       )
       .limit(25),
   )
-  const statements = drafts.flatMap(({ id }) => abandonedDraftStatements(id, now))
+  const statements = drafts.flatMap(({ id }) => abandonedDraftStatements(id, now.epochMilliseconds))
   if (statements.length === 0) return
   const results = yield* query("maintenance.removeAbandonedDrafts", (database) =>
     database.$client.batch<{ mediaId: string }>(

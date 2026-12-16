@@ -199,7 +199,7 @@ effectTest(
                     },
                     { once: true },
                   )
-                  Deferred.doneUnsafe(bodyRead, Effect.undefined)
+                  return bodyRead.pipe(Deferred.succeed(undefined), Effect.asVoid, runTestPromise)
                 },
               },
               { highWaterMark: 0 },
@@ -228,19 +228,22 @@ effectTest(
         verify({
           ...input,
           fetch: (_url, init) =>
-            runTestPromise(
-              Effect.callback<Response>((resume) => {
-                attempts++
-                init?.signal?.addEventListener(
-                  "abort",
-                  () => {
-                    aborted = true
-                    resume(Effect.interrupt)
-                  },
-                  { once: true },
-                )
-                Deferred.doneUnsafe(started, Effect.undefined)
-              }),
+            started.pipe(
+              Deferred.succeed(undefined),
+              Effect.andThen(
+                Effect.callback<Response>((resume) => {
+                  attempts++
+                  init?.signal?.addEventListener(
+                    "abort",
+                    () => {
+                      aborted = true
+                      resume(Effect.interrupt)
+                    },
+                    { once: true },
+                  )
+                }),
+              ),
+              runTestPromise,
             ),
         }).pipe(Effect.exit),
       )

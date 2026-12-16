@@ -41,7 +41,7 @@ type PendingPreparation = (
 let imagePreparationWorker: Worker | null = null
 const pendingPreparations = new Map<string, PendingPreparation>()
 // Preparation runs one image at a time to cap peak memory.
-const preparationQueue = Semaphore.makeUnsafe(1)
+let preparationQueue: Semaphore.Semaphore | undefined
 
 function discardWorker(worker: Worker, error: ImagePreparationError) {
   worker.terminate()
@@ -115,6 +115,10 @@ export const prepareImageForUpload = Effect.fn("ImagePreparation.prepare")(funct
     return yield* preparationFailed("Choose a JPEG, PNG, GIF, WebP, or AVIF image.")
   }
 
+  if (!preparationQueue) {
+    const queue = yield* Semaphore.make(1)
+    preparationQueue ??= queue
+  }
   const response = yield* preparationQueue.withPermit(
     Effect.tryPromise({
       try: () => file.arrayBuffer(),

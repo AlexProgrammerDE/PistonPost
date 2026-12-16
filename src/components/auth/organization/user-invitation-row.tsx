@@ -7,7 +7,6 @@ import {
   useRejectInvitation,
 } from "@better-auth-ui/react/plugins/organization"
 import type { Invitation } from "better-auth/client"
-import { DateTime } from "effect"
 import { Check, Clock, X } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -21,6 +20,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item"
 import { Spinner } from "@/components/ui/spinner"
+import { formatAuthDate } from "@/lib/auth-date"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 
 export type UserInvitationRowProps = {
@@ -49,7 +49,7 @@ export function UserInvitationRow({ invitation }: UserInvitationRowProps) {
           <Badge variant="secondary">{roles?.[invitation.role] ?? invitation.role}</Badge>
         </ItemTitle>
         <ItemDescription>
-          {DateTime.formatLocal(DateTime.makeUnsafe(invitation.createdAt), {
+          {formatAuthDate(invitation.createdAt, {
             dateStyle: "medium",
             timeStyle: "short",
           })}

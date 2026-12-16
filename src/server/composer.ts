@@ -86,9 +86,12 @@ function userRateLimit(limiter: RateLimit, key: string, message: string) {
 }
 
 function enforceRecentPostLimit(userId: string) {
-  return Clock.currentTimeMillis.pipe(
+  return DateTime.now.pipe(
     Effect.flatMap((now) => {
-      const recentWindow = DateTime.toDateUtc(DateTime.makeUnsafe(now - RECENT_POST_WINDOW_MS))
+      const recentWindow = now.pipe(
+        DateTime.subtractDuration(RECENT_POST_WINDOW_MS),
+        DateTime.toDateUtc,
+      )
       return query("recentPostLimit.count", (database) =>
         database
           .select({ value: count() })

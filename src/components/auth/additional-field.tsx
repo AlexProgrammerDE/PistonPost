@@ -78,9 +78,10 @@ function toDate(value: unknown): Date | undefined {
 /** Returns a copy of `date` at the given local time of day, as `Date.setHours` would. */
 function withLocalTime(date: Date, time: string) {
   const [hours = "0", minutes = "0", seconds = "0"] = time.split(":")
-  const local = DateTime.makeZonedUnsafe(date, { timeZone: DateTime.zoneMakeLocal() })
+  const local = DateTime.makeZoned(date, { timeZone: DateTime.zoneMakeLocal() })
+  if (Option.isNone(local)) return null
   return DateTime.toDateUtc(
-    DateTime.setParts(local, {
+    DateTime.setParts(local.value, {
       hour: Number(hours),
       minute: Number(minutes),
       second: Number(seconds),

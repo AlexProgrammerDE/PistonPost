@@ -1,5 +1,5 @@
 import { and, eq, lte, or } from "drizzle-orm"
-import { DateTime } from "effect"
+import { DateTime, Option } from "effect"
 
 import { user } from "@/db/schema"
 
@@ -20,7 +20,9 @@ export function isSearchIndexingTrusted(account: SearchIndexingAccount, now: Dat
 }
 
 export function searchIndexingTrustCondition(now: Date) {
-  const cutoff = DateTime.makeUnsafe(now).pipe(
+  const instant = DateTime.make(now)
+  if (Option.isNone(instant)) return eq(user.role, "admin")
+  const cutoff = instant.value.pipe(
     DateTime.subtract({ days: SEARCH_INDEXING_PROBATION_DAYS }),
     DateTime.toDateUtc,
   )

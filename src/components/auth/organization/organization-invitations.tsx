@@ -12,7 +12,7 @@ import {
   useListOrganizationInvitations,
 } from "@better-auth-ui/react/plugins/organization"
 import type { Invitation } from "better-auth/client"
-import { DateTime, Effect, Result, Record as EffectRecord } from "effect"
+import { Effect, Result, Record as EffectRecord } from "effect"
 import { Filter, Search, X } from "lucide-react"
 import type { ReactNode } from "react"
 import { type ComponentProps, useState } from "react"
@@ -37,6 +37,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { authTimestamp } from "@/lib/auth-date"
 import { authCall } from "@/lib/auth/auth-action-atom"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
@@ -63,13 +64,10 @@ const invitationColumns = invitationColumnHelper.columns([
     enableHiding: false,
     filterFn: "includesString",
   }),
-  invitationColumnHelper.accessor(
-    (invitation) => DateTime.toEpochMillis(DateTime.makeUnsafe(invitation.createdAt)),
-    {
-      id: "createdAt",
-      enableGlobalFilter: false,
-    },
-  ),
+  invitationColumnHelper.accessor((invitation) => authTimestamp(invitation.createdAt), {
+    id: "createdAt",
+    enableGlobalFilter: false,
+  }),
   invitationColumnHelper.accessor("role", {
     enableGlobalFilter: false,
     filterFn: (row, columnId, value) =>

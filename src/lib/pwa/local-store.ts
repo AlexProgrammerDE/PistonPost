@@ -1,7 +1,6 @@
 import * as Clock from "effect/Clock"
-import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
-import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -84,17 +83,27 @@ function transaction<A>(
     const database = yield* openDatabase
     const tx = database.transaction(["shares", "meta"], "readwrite")
     // Listen from the start, so the commit cannot be missed.
-    const completion = Deferred.makeUnsafe<undefined, LocalStoreError>()
-    tx.addEventListener("complete", () => {
-      Deferred.doneUnsafe(completion, Exit.succeed(undefined))
-    })
-    const failed = () => {
-      Deferred.doneUnsafe(completion, Effect.fail(storeError(NOT_SAVED, tx.error)))
-    }
-    tx.addEventListener("abort", failed)
-    tx.addEventListener("error", failed)
+    const completion = yield* Effect.forkChild(
+      Effect.callback<undefined, LocalStoreError>((resume) => {
+        const committed = () => {
+          resume(Effect.undefined)
+        }
+        const failed = () => {
+          resume(Effect.fail(storeError(NOT_SAVED, tx.error)))
+        }
+        tx.addEventListener("complete", committed)
+        tx.addEventListener("abort", failed)
+        tx.addEventListener("error", failed)
+        return Effect.sync(() => {
+          tx.removeEventListener("complete", committed)
+          tx.removeEventListener("abort", failed)
+          tx.removeEventListener("error", failed)
+        })
+      }),
+      { startImmediately: true },
+    )
     const value = yield* run(tx.objectStore("shares"), tx.objectStore("meta"))
-    yield* Deferred.await(completion)
+    yield* Fiber.join(completion)
     return value
   }).pipe(Effect.scoped)
 }

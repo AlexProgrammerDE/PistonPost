@@ -2,6 +2,7 @@ import { and, asc, count, countDistinct, desc, eq, inArray, lt, ne, or, sql } fr
 import { DateTime, Effect, Number } from "effect"
 
 import type { PublicPostCursor } from "@/domain/model"
+import { dateFromMillis } from "@/lib/epoch-date"
 import { isSearchIndexingTrusted, searchIndexingTrustCondition } from "@/lib/search-indexing"
 
 import { notBannedAccount } from "./account-ban"
@@ -683,7 +684,7 @@ export const listPublicProfileSitemapRecords = Effect.fn("listPublicProfileSitem
     )
     return rows.map((row): PublicProfileSitemapRecord => ({
       username: row.username,
-      updatedAt: sitemapDate(row.updatedAt),
+      updatedAt: dateFromMillis(row.updatedAt),
     }))
   },
 )
@@ -709,14 +710,9 @@ export const listPublicTagSitemapRecords = Effect.fn("listPublicTagSitemapRecord
   )
   return rows.map((row): PublicTagSitemapRecord => ({
     tag: row.tag,
-    updatedAt: sitemapDate(row.updatedAt),
+    updatedAt: dateFromMillis(row.updatedAt),
   }))
 })
-
-/** SQLite returns aggregated timestamps as epoch milliseconds. */
-function sitemapDate(epochMillis: number) {
-  return DateTime.toDateUtc(DateTime.makeUnsafe(epochMillis))
-}
 
 const hydratePublicPosts = Effect.fn("hydratePublicPosts")(function* (
   postRows: readonly BasePostRow[],

@@ -34,7 +34,7 @@ import { useDebouncedValue } from "@tanstack/react-pacer"
 import { keepPreviousData, useMutation } from "@tanstack/react-query"
 import type { SortingState } from "@tanstack/react-table"
 import type { BetterFetchError } from "better-auth/react"
-import { DateTime, Effect } from "effect"
+import { Effect } from "effect"
 import {
   BanIcon,
   CheckIcon,
@@ -113,6 +113,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { authTimestamp, formatAuthDate } from "@/lib/auth-date"
 import { adminPlugin } from "@/lib/auth/admin-plugin"
 import {
   authActionAtom,
@@ -138,7 +139,7 @@ export type AdminUsersProps = {
 }
 
 const formatDate = (value: Date | string | undefined | null) =>
-  value ? DateTime.formatLocal(DateTime.makeUnsafe(value), { dateStyle: "medium" }) : "–"
+  value ? formatAuthDate(value, { dateStyle: "medium" }) : "–"
 
 const asAdminRoles = (roles: string[]) => roles as ("user" | "admin")[]
 
@@ -179,12 +180,9 @@ const adminColumns = adminColumnHelper.columns([
     id: "status",
     enableSorting: false,
   }),
-  adminColumnHelper.accessor(
-    (user) => DateTime.toEpochMillis(DateTime.makeUnsafe(user.createdAt)),
-    {
-      id: "createdAt",
-    },
-  ),
+  adminColumnHelper.accessor((user) => authTimestamp(user.createdAt), {
+    id: "createdAt",
+  }),
 ])
 const EMPTY_USERS: AdminUser[] = []
 const INITIAL_ADMIN_SORTING: SortingState = [{ id: "createdAt", desc: true }]

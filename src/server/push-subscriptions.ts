@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start"
 import { and, eq } from "drizzle-orm"
-import { DateTime, Clock, Schema, Effect } from "effect"
+import { DateTime, Option, Clock, Schema, Effect } from "effect"
 
 import { query } from "@/db/database-service"
 import { listActivePushSubscriptionIds } from "@/db/push-subscription-queries"
@@ -51,6 +51,13 @@ const saveSubscription = Effect.fn("saveSubscription")(function* (
   if (input.expirationTime !== null && input.expirationTime <= (yield* Clock.currentTimeMillis)) {
     return yield* invalidInputFailure("This push subscription has already expired.")
   }
+  let expirationTime: Date | null = null
+  if (input.expirationTime !== null) {
+    const parsed = DateTime.make(input.expirationTime)
+    if (Option.isNone(parsed))
+      return yield* invalidInputFailure("This push subscription has an invalid expiration time.")
+    expirationTime = DateTime.toDateUtc(parsed.value)
+  }
   const endpointHash = yield* hashPushEndpoint(input.endpoint)
   const existing = yield* query("saveSubscription.existing", (database) =>
     database
@@ -68,10 +75,6 @@ const saveSubscription = Effect.fn("saveSubscription")(function* (
 
   const now = yield* DateTime.nowAsDate
   const id = existing?.id ?? (yield* randomUuid)
-  const expirationTime =
-    input.expirationTime === null
-      ? null
-      : DateTime.toDateUtc(DateTime.makeUnsafe(input.expirationTime))
   yield* query("saveSubscription.operation", (database) =>
     database
       .insert(schema.pushSubscriptions)

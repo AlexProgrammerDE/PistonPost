@@ -12,7 +12,7 @@ import {
   useInviteMember,
 } from "@better-auth-ui/react/plugins/organization"
 import type { Invitation } from "better-auth/client"
-import { DateTime, Record as EffectRecord } from "effect"
+import { Record as EffectRecord } from "effect"
 import { Send, X } from "lucide-react"
 import type { ReactNode } from "react"
 import { toast } from "sonner"
@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { TableCell, TableRow } from "@/components/ui/table"
+import { formatAuthDate } from "@/lib/auth-date"
 import { organizationPlugin } from "@/lib/auth/organization-plugin"
 import { cn } from "@/lib/utils"
 
@@ -118,7 +119,7 @@ export function OrganizationInvitationRow({
         key="createdAt"
         className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
       >
-        {DateTime.formatLocal(DateTime.makeUnsafe(invitation.createdAt), {
+        {formatAuthDate(invitation.createdAt, {
           dateStyle: "short",
           timeStyle: "short",
         })}

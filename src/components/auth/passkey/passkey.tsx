@@ -1,7 +1,6 @@
 "use client"
 
 import { useAuth, useAuthPlugin } from "@better-auth-ui/react"
-import { DateTime } from "effect"
 import { Fingerprint, Pencil, X } from "lucide-react"
 import { useState } from "react"
 
@@ -14,6 +13,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item"
+import { formatAuthDate } from "@/lib/auth-date"
 import { passkeyPlugin } from "@/lib/auth/passkey-plugin"
 
 import { DeletePasskeyDialog, type ListedPasskey } from "./delete-passkey-dialog"
@@ -39,7 +39,7 @@ export function Passkey({ passkey }: PasskeyProps) {
       <ItemContent>
         <ItemTitle>{passkeyName}</ItemTitle>
         <ItemDescription>
-          {DateTime.toDateUtc(DateTime.makeUnsafe(passkey.createdAt)).toLocaleString(undefined, {
+          {formatAuthDate(passkey.createdAt, {
             dateStyle: "medium",
             timeStyle: "short",
           })}

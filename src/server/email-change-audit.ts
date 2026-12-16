@@ -1,9 +1,9 @@
 import { and, eq, isNotNull, lt, sql } from "drizzle-orm"
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core"
-import { DateTime } from "effect"
 
 import * as schema from "@/db/schema"
 import type { AuditMetadata } from "@/db/schema"
+import { dateFromMillis } from "@/lib/epoch-date"
 
 type Database = BaseSQLiteDatabase<"sync" | "async", unknown, typeof schema>
 
@@ -33,10 +33,7 @@ export function redactExpiredPreviousEmails(database: Database, now: number) {
     .where(
       and(
         eq(schema.auditEvents.action, EMAIL_CHANGE_AUDIT_ACTION),
-        lt(
-          schema.auditEvents.createdAt,
-          DateTime.toDateUtc(DateTime.makeUnsafe(now - PREVIOUS_EMAIL_RETENTION_MS)),
-        ),
+        lt(schema.auditEvents.createdAt, dateFromMillis(now - PREVIOUS_EMAIL_RETENTION_MS)),
         isNotNull(sql`json_extract(${schema.auditEvents.metadata}, '$.previousEmail')`),
       ),
     )

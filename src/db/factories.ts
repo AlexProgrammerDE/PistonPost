@@ -7,7 +7,7 @@ import type { user } from "./schema"
 
 type UserInsert = typeof user.$inferInsert
 
-const fixtureTime = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")
+const fixtureTime = DateTime.fromEpochSeconds(1_767_225_600) // 2026-01-01T00:00:00Z
 
 export function createPost(overrides: Partial<Post> = {}): Post {
   const now = DateTime.toDateUtc(fixtureTime)

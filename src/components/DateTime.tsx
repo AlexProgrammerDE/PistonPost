@@ -1,7 +1,7 @@
 "use client"
 
 import { useAtomValue } from "@effect/atom-react"
-import { DateTime as EffectDateTime } from "effect"
+import { DateTime as EffectDateTime, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -25,12 +25,12 @@ export function DateTime({
   readonly className?: string
 }) {
   const clock = useAtomValue(nowAtom)
-  const now = AsyncResult.isSuccess(clock) ? clock.value : null
-  const exact = formatAbsoluteDateTime(value, now === null ? "UTC" : undefined)
+  const now = AsyncResult.isSuccess(clock) ? EffectDateTime.make(clock.value) : Option.none()
+  const exact = formatAbsoluteDateTime(value, Option.isNone(now) ? "UTC" : undefined)
   const label =
-    presentation === "relative" && now !== null
-      ? formatRelativeDateTime(value, EffectDateTime.toDateUtc(EffectDateTime.makeUnsafe(now)))
-      : formatAbsoluteDate(value, now === null ? "UTC" : undefined)
+    presentation === "relative" && Option.isSome(now)
+      ? formatRelativeDateTime(value, EffectDateTime.toDateUtc(now.value))
+      : formatAbsoluteDate(value, Option.isNone(now) ? "UTC" : undefined)
 
   return (
     <Tooltip>

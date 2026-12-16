@@ -126,24 +126,20 @@ export function effectDescribe<RS, E>(
   body: (it: EffectTest<RS, E>) => void,
 ): void {
   describe(name, () => {
-    const scope = Scope.makeUnsafe()
+    let release: Effect.Effect<void> = Effect.void
     let services: Services<RS, E | Cause.NoSuchElementError> = Effect.fail(
       new Cause.NoSuchElementError(`The layer of "${name}" is not built.`),
     )
     beforeAll(() =>
       runTestExit(
-        layer.pipe(
-          Layer.buildWithScope(scope),
-          Effect.exit,
-          Effect.flatMap((built) =>
-            Effect.sync(() => {
-              services = built
-            }),
-          ),
-        ),
+        Effect.gen(function* () {
+          const scope = yield* Scope.make()
+          release = Scope.close(scope, Exit.void)
+          services = yield* layer.pipe(Layer.buildWithScope(scope), Effect.exit)
+        }),
       ),
     )
-    afterAll(() => runTestExit(Scope.close(scope, Exit.void)))
+    afterAll(() => runTestExit(release))
     body(make(Effect.suspend(() => services)))
   })
 }

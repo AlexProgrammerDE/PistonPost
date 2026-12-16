@@ -1,4 +1,4 @@
-import { DateTime } from "effect"
+import { DateTime, Option } from "effect"
 
 import type { PublicAtomFeedRecord } from "@/db/atom-feed-read-model"
 
@@ -14,7 +14,10 @@ function absoluteXmlUrl(origin: string, path: string) {
 function feedUpdatedAt(records: readonly PublicAtomFeedRecord[]) {
   let latest = 0
   for (const record of records) latest = Math.max(latest, record.updatedAt.getTime())
-  return DateTime.formatIso(DateTime.makeUnsafe(latest))
+  return DateTime.make(latest).pipe(
+    Option.getOrElse(() => DateTime.fromEpochSeconds(0)),
+    DateTime.formatIso,
+  )
 }
 
 function feedSummary(record: PublicAtomFeedRecord) {

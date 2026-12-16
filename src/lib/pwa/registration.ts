@@ -51,11 +51,11 @@ let registration: Deferred.Deferred<ServiceWorkerRegistration, AppWorkerError> |
  * Registers the app's service worker once per page. Later calls share the first registration, and a
  * failed or interrupted one is tried again on the next call.
  */
-export const registerAppWorker = Effect.suspend(() => {
-  if (registration) return Deferred.await(registration)
-  const pending = Deferred.makeUnsafe<ServiceWorkerRegistration, AppWorkerError>()
+export const registerAppWorker = Effect.gen(function* () {
+  if (registration) return yield* Deferred.await(registration)
+  const pending = yield* Deferred.make<ServiceWorkerRegistration, AppWorkerError>()
   registration = pending
-  return createAppWorkerRegistration.pipe(
+  return yield* createAppWorkerRegistration.pipe(
     Effect.onExit((exit) => {
       if (Exit.isFailure(exit)) registration = undefined
       return Deferred.done(pending, exit)
