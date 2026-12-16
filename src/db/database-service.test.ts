@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test"
 
 import { eq } from "drizzle-orm"
-import { Effect, Exit, Fiber, Layer } from "effect"
+import { Deferred, Effect, Exit, Fiber, Layer } from "effect"
 
 import { effectTest } from "@/tests/effect-test"
 import { runTestPromise } from "@/tests/run-test-effect"
@@ -75,11 +75,12 @@ describe("Database", () => {
     "lets an executing operation settle before an interruption finishes",
     () =>
       Effect.gen(function* () {
-        const settled = Promise.withResolvers<undefined>()
+        const settled = yield* Deferred.make<undefined>()
         let finished = false
         const fiber = yield* query("slow", () =>
           runTestPromise(
-            Effect.promise(() => settled.promise).pipe(
+            settled.pipe(
+              Deferred.await,
               Effect.map(() => {
                 finished = true
                 return finished
@@ -91,7 +92,7 @@ describe("Database", () => {
         const interruption = yield* Fiber.interrupt(fiber).pipe(Effect.forkChild)
         yield* Effect.yieldNow
         expect(interruption.pollUnsafe()).toBeUndefined()
-        settled.resolve(undefined)
+        yield* Deferred.succeed(settled, undefined)
         yield* Fiber.join(interruption)
         expect(finished).toBe(true)
       }),
