@@ -110,7 +110,7 @@
     "@effect/platform-node": "4.2.1",
     "@effect/tsgo": "0.76.0",
     "@playwright/test": "1.64.0",
-    "@posthog/rollup-plugin": "^1.6.2",
+    "@posthog/rollup-plugin": "^2.0.0",
     "@rolldown/plugin-babel": "0.2.4",
     "@shadcn/lint": "0.2.5",
     "@tailwindcss/vite": "4.3.3",
