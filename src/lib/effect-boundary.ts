@@ -1,11 +1,11 @@
 import { Effect } from "effect"
 
 /**
- * Code leaves Effect only here, for callers that are not Effect-aware and need a Promise:
+ * Runs programs without service requirements for callers that need a Promise:
  *
  * - on the server: the Worker fetch, queue and scheduled handlers, Workflow runs and steps, Better
  *   Auth callbacks, TanStack server function and server route boundaries, Worker background work,
- *   and the lazy font callback of the social card renderer;
+ *   and other callbacks without HTTP services;
  * - in shared and browser code: TanStack Router loaders, `beforeLoad` and `head`, the TanStack
  *   Start client middleware, TanStack Form `onSubmit`, module loaders for `React.lazy` and
  *   `LazyMotion`, analytics that starts at import or from synchronous callbacks, the image
@@ -17,6 +17,6 @@ export function runEffectBoundary<Success, Failure>(
   effect: Effect.Effect<Success, Failure>,
   options?: { readonly signal?: AbortSignal },
 ) {
-  // oxlint-disable-next-line eslint/no-restricted-properties -- The single place where Promise-based framework, Worker and browser callbacks run an Effect.
+  // oxlint-disable-next-line eslint/no-restricted-properties -- Promise boundary for framework, Worker and browser callbacks without HTTP services.
   return Effect.runPromise(effect, options)
 }

@@ -9,7 +9,9 @@
  */
 
 import { Effect, Schedule, Schema } from "effect"
-import { FetchHttpClient, HttpClient } from "effect/http"
+import { HttpClient } from "effect/http"
+
+import { runHttpEffect } from "./http-runtime"
 
 const FONTSOURCE_CDN = "https://cdn.jsdelivr.net/npm"
 const FETCH_ATTEMPTS = 3
@@ -274,8 +276,7 @@ export function socialCardFallbackFonts(family: string, firstRank: number) {
       subsetRank: firstRank + index,
       ranges: face.ranges,
       weight: face.weight,
-      // oxlint-disable-next-line eslint/no-restricted-properties -- Takumi loads a lazy font through a Promise-returning data callback.
-      data: () => Effect.runPromise(fetchFont(url).pipe(Effect.provide(FetchHttpClient.layer))),
+      data: () => runHttpEffect(fetchFont(url)),
     }
   })
 }

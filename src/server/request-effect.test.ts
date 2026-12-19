@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 
 import { sql } from "drizzle-orm"
 import { Context, Deferred, Effect, Exit, Layer, Schema, Scope } from "effect"
+import { HttpClient } from "effect/http"
 
 import { createD1Database } from "@/db/d1-database"
 import { databaseClient, DatabaseError, query } from "@/db/database-service"
@@ -168,3 +169,22 @@ describe("request database", () => {
     }),
   )
 })
+
+effectTest("concurrent HTTP programs keep separate database sessions", () =>
+  Effect.gen(function* () {
+    const signal = yield* Effect.abortSignal
+    const run = () => {
+      const context = requestContext()
+      const database = createD1Database(context.env.DB)
+      const program = Effect.gen(function* () {
+        return { http: yield* HttpClient.HttpClient, session: yield* databaseClient, database }
+      })
+      return Effect.promise(() => runWithRequestServices(program, { ...context, database }, signal))
+    }
+    const [first, second] = yield* Effect.all([run(), run()], { concurrency: "unbounded" })
+    expect(first.http).toBe(second.http)
+    expect(first.session).toBe(first.database)
+    expect(second.session).toBe(second.database)
+    expect(first.session).not.toBe(second.session)
+  }),
+)

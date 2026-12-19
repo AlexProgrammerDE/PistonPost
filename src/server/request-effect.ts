@@ -1,6 +1,6 @@
 import { getRequest } from "@tanstack/react-start/server"
 import { Effect } from "effect"
-import { FetchHttpClient, type HttpClient } from "effect/http"
+import type { HttpClient } from "effect/http"
 
 import type { D1DatabaseClient } from "@/db/d1-database"
 import { Database, withDatabase } from "@/db/database-service"
@@ -31,13 +31,9 @@ export function runWithRequestServices<A, E>(
   signal: AbortSignal,
 ) {
   return runServerEffect(
-    (context.database
+    context.database
       ? Effect.provideService(program, Database, { client: context.database })
-      : program.pipe(withDatabase(context.env.DB))
-    ).pipe(
-      // oxlint-disable-next-line effecttsgo/strict-effect-provide -- FetchHttpClient offers its client only as a Layer, and this runs once per request program.
-      Effect.provide(FetchHttpClient.layer),
-    ),
+      : program.pipe(withDatabase(context.env.DB)),
     { signal },
   )
 }

@@ -1,4 +1,5 @@
 import { Cause, type Context, Effect, Schema, SchemaIssue } from "effect"
+import type { HttpClient } from "effect/http"
 
 import {
   AuthorizationError,
@@ -8,6 +9,7 @@ import {
 } from "@/domain/errors"
 import { UnsubscribeTokenError } from "@/email/unsubscribe"
 import { runEffectBoundary } from "@/lib/effect-boundary"
+import { runHttpEffect } from "@/lib/http-runtime"
 import {
   parseServerFunctionError,
   transportFailure,
@@ -136,10 +138,10 @@ export function mapEffectFailure(cause: unknown) {
 
 /** Rejects with the mapped server function failure, which TanStack Start serializes. */
 export function runServerEffect<Success, Failure>(
-  effect: Effect.Effect<Success, Failure>,
+  effect: Effect.Effect<Success, Failure, HttpClient.HttpClient>,
   options?: { readonly signal?: AbortSignal },
 ) {
-  return runEffectBoundary(
+  return runHttpEffect(
     effect.pipe(
       Effect.matchEffect({
         onFailure: (error) => Effect.flatMap(mapEffectFailure(error), Effect.fail),
