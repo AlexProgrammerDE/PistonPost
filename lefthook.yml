@@ -20,8 +20,20 @@ pre-commit:
       run: >-
         RUSTUP_TOOLCHAIN=stable cargo fmt --manifest-path wasm/image-sanitizer/Cargo.toml --check &&
         RUSTUP_TOOLCHAIN=stable cargo fmt --manifest-path wasm/image-sanitizer/fuzz/Cargo.toml --check
+    whitespace:
+      run: git diff --cached --check
+    secrets:
+      run: bun scripts/check-staged-secrets.ts
 
 pre-push:
+  commands:
+    verify-push:
+      use_stdin: true
+      run: sh .lefthook/push.sh
+
+push-checks:
+  # The pre-push wrapper overrides this default with the actual updated paths.
+  files: git ls-files
   commands:
     clippy:
       glob: *rust_files
@@ -31,6 +43,30 @@ pre-push:
         - "wasm/image-sanitizer/{Cargo.toml,Cargo.lock}"
         - "deny.toml"
       run: RUSTUP_TOOLCHAIN=stable cargo deny --locked --manifest-path wasm/image-sanitizer/Cargo.toml --config deny.toml check
+    sanitizer-tests:
+      glob: ["wasm/image-sanitizer/**"]
+      run: cargo test --locked --manifest-path wasm/image-sanitizer/Cargo.toml
+    validation:
+      glob:
+        [
+          "*.ts",
+          "*.tsx",
+          "*.js",
+          "*.jsx",
+          "*.mjs",
+          "*.cjs",
+          "*.mts",
+          "*.cts",
+          "*.css",
+          "*.json",
+          "*.jsonc",
+          "bun.lock",
+          "package-lock.json",
+          "*.astro",
+          "*.vue",
+          "*.svelte",
+        ]
+      run: bun run check
 
 commit-msg:
   commands:
