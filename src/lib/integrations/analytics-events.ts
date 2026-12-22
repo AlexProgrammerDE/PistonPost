@@ -11,6 +11,14 @@ import { contentReportReasons } from "@/lib/content-report"
  * full URLs. The PostHog sanitizer always keeps the properties declared here for each event.
  */
 export const analyticsEvents = {
+  composer_opened: Schema.Struct({}),
+  composer_started: Schema.Struct({}),
+  post_submission_attempted: Schema.Struct({}),
+  post_submission_failed: Schema.Struct({ stage: Schema.Literals(["validation", "publish"]) }),
+  auth_request_completed: Schema.Struct({
+    action: Schema.Literals(["sign_in", "sign_up"]),
+    success: Schema.Boolean,
+  }),
   signup_completed: Schema.Struct({ method: Schema.Literal("email") }),
   post_created: Schema.Struct({
     post_type: Schema.Literals(["text", "images", "video"]),

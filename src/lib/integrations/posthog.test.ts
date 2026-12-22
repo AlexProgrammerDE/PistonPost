@@ -122,6 +122,36 @@ describe("PostHog privacy boundary", () => {
     expect(result?.properties).not.toHaveProperty("$exception_steps")
   })
 
+  test("keeps failure stages without capturing composer content or credentials", () => {
+    const failure = sanitizePostHogCapture(
+      captureOf("post_submission_failed", {
+        stage: "validation",
+        draft: "unpublished",
+        token: "project",
+        distinct_id: "visitor",
+        $session_id: "session",
+      }),
+      location,
+    )
+    expect(failure?.properties).toMatchObject({
+      stage: "validation",
+      token: "project",
+      distinct_id: "visitor",
+      $session_id: "session",
+    })
+    expect(failure?.properties).not.toHaveProperty("draft")
+    const auth = sanitizePostHogCapture(
+      captureOf("auth_request_completed", {
+        action: "sign_in",
+        success: false,
+        email: "private@example.test",
+      }),
+      location,
+    )
+    expect(auth?.properties["success"]).toBe(false)
+    expect(auth?.properties).not.toHaveProperty("email")
+  })
+
   test("keeps only declared properties on catalog events", () => {
     const result = sanitizePostHogCapture(
       captureOf("post_created", {

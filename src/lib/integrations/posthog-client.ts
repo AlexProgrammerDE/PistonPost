@@ -204,7 +204,12 @@ export function sanitizePostHogCapture(
       properties[name] = sanitizeElementsChain(value, location)
     } else if (capture.event === "$exception" && exceptionProperties.has(name)) {
       properties[name] = sanitizeExceptionValue(value, location)
-    } else if (!sensitivePropertyName.test(name)) properties[name] = value
+    } else if (
+      !sensitivePropertyName.test(name) &&
+      (!catalogProperties || name.startsWith("$") || name === "token" || name === "distinct_id")
+    ) {
+      properties[name] = value
+    }
   }
 
   // PostHog drops cookieless events without the browser input for its daily hash.

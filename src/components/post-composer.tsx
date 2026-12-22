@@ -81,6 +81,7 @@ import { MAX_IMAGES_PER_POST, MAX_POST_MARKDOWN_LENGTH } from "@/domain/validati
 import { useComposerDraft } from "@/hooks/use-composer-draft"
 import { useAppForm } from "@/lib/forms/app-form"
 import { submitFormAtom } from "@/lib/forms/submit-form-atom"
+import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
 import { loadNamedComponent } from "@/lib/lazy-named"
 import {
   abortMediaUploadAtom,
@@ -210,7 +211,10 @@ export function PostComposer({
         page: {
           media,
           queryClient,
-          setSubmitError,
+          setSubmitError: (message) => {
+            if (message) captureAnalyticsEvent("post_submission_failed", { stage: "publish" })
+            setSubmitError(message)
+          },
           setMediaIds: (ids) => {
             form.setFieldValue("mediaIds", ids)
           },
@@ -242,6 +246,20 @@ export function PostComposer({
       }),
   })
 
+  const opened = useRef(false)
+  const started = useRef(false)
+  const dirty = useSelector(form.store, (state) => state.isDirty)
+  useEffect(() => {
+    if (!userId) return
+    if (!opened.current) {
+      opened.current = true
+      captureAnalyticsEvent("composer_opened", {})
+    }
+    if (!started.current && (dirty || uploadCount > 0)) {
+      started.current = true
+      captureAnalyticsEvent("composer_started", {})
+    }
+  }, [dirty, uploadCount, userId])
   const localDraft = useComposerDraft(userId, form)
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting)
 
@@ -325,10 +343,12 @@ export function PostComposer({
         event.preventDefault()
         event.stopPropagation()
         const formElement = event.currentTarget
+        captureAnalyticsEvent("post_submission_attempted", {})
         submitForm({
           submit: () => form.handleSubmit(),
           isValid: () => form.state.isValid,
           focusFirstInvalidField: () => {
+            captureAnalyticsEvent("post_submission_failed", { stage: "validation" })
             focusFirstInvalidField(formElement)
           },
         })
