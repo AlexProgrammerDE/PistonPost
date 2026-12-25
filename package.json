@@ -112,7 +112,7 @@
     "@playwright/test": "1.64.0",
     "@posthog/rollup-plugin": "^1.6.2",
     "@rolldown/plugin-babel": "0.2.4",
-    "@secretlint/core": "13.1.0",
+    "@secretlint/core": "15.2.0",
     "@secretlint/secretlint-rule-preset-recommend": "13.1.0",
     "@shadcn/lint": "0.2.5",
     "@tailwindcss/vite": "4.3.3",
