@@ -12,15 +12,18 @@ Keep each change focused. Avoid unrelated formatting and dependency updates.
 
 ## Prepare a checkout
 
-Use Bun as declared in `package.json`. The application is one Cloudflare Worker. Read [PLAN.md](PLAN.md) and [AGENTS.md](AGENTS.md).
+Use the Bun version in `package.json` and Node.js 20 or newer. Bun runs the
+project scripts. The Cloudflare CLI uses Node.js to load `cloudflare.config.ts`.
+Read [PLAN.md](PLAN.md) and [AGENTS.md](AGENTS.md) before making changes.
 
 ```bash
 bun install --frozen-lockfile
+bunx --no-install lefthook validate
+bunx --no-install lefthook check-install
 bun run dev
 ```
 
 Run the commands below from the repository root unless a command names another directory.
-On Windows, use `gradlew.bat` in place of `./gradlew` for Gradle commands.
 
 ## Repository layout
 
