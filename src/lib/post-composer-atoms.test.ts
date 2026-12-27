@@ -5,6 +5,7 @@ import { Effect, Exit } from "effect"
 import { AtomRegistry } from "effect/reactivity"
 import { toast } from "sonner"
 
+import * as analytics from "@/lib/integrations/posthog-client"
 import {
   defaultComposerValues,
   importSharedContentAtom,
@@ -27,6 +28,7 @@ import * as composer from "@/server/composer"
 import { effectTest } from "@/tests/effect-test"
 import { settle } from "@/tests/test-time"
 
+const capture = spyOn(analytics, "captureAnalyticsEventEffect")
 const createPostDraft = spyOn(composer, "createPostDraft")
 const createImageUploadIntents = spyOn(composer, "createImageUploadIntents")
 const publishPost = spyOn(composer, "publishPost")
@@ -87,6 +89,8 @@ describe("post composer atoms", () => {
     ]) {
       spy.mockReset()
     }
+    capture.mockClear()
+    capture.mockReturnValue(Effect.void)
     toastError.mockReset()
     toastError.mockReturnValue("")
     toastSuccess.mockReset()
@@ -101,6 +105,7 @@ describe("post composer atoms", () => {
       publishPost,
       uploadImage,
       prepareImageForUpload,
+      capture,
       toastError,
       toastSuccess,
     ]) {
@@ -130,6 +135,9 @@ describe("post composer atoms", () => {
       })
       yield* settle
 
+      expect(capture.mock.calls).toEqual([
+        ["post_submission_failed", { stage: "publish", reason: "upload" }],
+      ])
       expect(page.setMediaIds).toHaveBeenCalledWith(["asset-1"])
       expect(media.uploads()[0]).toMatchObject({ status: "failed", error: "The upload failed." })
       expect(page.untrackUpload).toHaveBeenCalledWith(item.clientId)
@@ -153,9 +161,33 @@ describe("post composer atoms", () => {
       })
       yield* settle
 
+      expect(capture.mock.calls).toEqual([
+        ["post_submission_failed", { stage: "publish", reason: "verification" }],
+      ])
       expect(page.setSubmitError).toHaveBeenLastCalledWith(HUMAN_VERIFICATION_ERROR_MESSAGE)
       expect(createPostDraft).not.toHaveBeenCalled()
       expect(page.resetChallenge).toHaveBeenCalledTimes(1)
+    }),
+  )
+
+  effectTest("does not report a saved post as failed when navigation fails", () =>
+    Effect.gen(function* () {
+      const page = testPage(testMedia())
+      page.openPost.mockRejectedValue(new Error("Cannot open the page"))
+      publishPost.mockResolvedValue({ id: "post-1", version: 2 })
+      const registry = AtomRegistry.make()
+      registry.mount(publishPostAtom)
+      registry.set(publishPostAtom, {
+        page,
+        values: { ...defaultComposerValues, title: "Hello", textContent: "Text", tags: ["cats"] },
+        preparingImageCount: 0,
+        isInspectingVideo: false,
+      })
+      yield* settle
+
+      expect(page.openPost).toHaveBeenCalledWith("post-1")
+      expect(capture.mock.calls.map(([name]) => name)).toEqual(["post_created"])
+      expect(page.clearForm).toHaveBeenCalledTimes(1)
     }),
   )
 

@@ -36,6 +36,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { MAX_TAGS_PER_POST } from "@/domain/validation"
 import { lazyNamed } from "@/lib/lazy-named"
 import { cn } from "@/lib/utils"
 
@@ -249,14 +250,34 @@ function MarkdownField({
   maxLength,
 }: FieldChromeProps & { maxLength: number }) {
   const field = useFieldContext<string>()
+  const [editorMode, setEditorMode] = useState("write")
+  const [focusRequested, setFocusRequested] = useState(false)
   const invalid = field.state.meta.isTouched && !field.state.meta.isValid
   const ids = fieldDescriptionIds(field.name, Boolean(description), invalid)
 
   return (
-    <Field data-invalid={invalid}>
-      <FieldLabel htmlFor={field.name}>{label}</FieldLabel>
+    <Field
+      data-invalid={invalid}
+      tabIndex={-1}
+      aria-labelledby={`${field.name}-label`}
+      aria-describedby={ids.describedBy}
+      onFocus={(event) => {
+        if (event.target !== event.currentTarget) return
+        setEditorMode("write")
+        setFocusRequested(true)
+      }}
+      onBlur={(event) => {
+        if (event.target === event.currentTarget) setFocusRequested(false)
+      }}
+    >
+      <FieldLabel id={`${field.name}-label`} htmlFor={field.name}>
+        {label}
+      </FieldLabel>
       <Suspense fallback={<Skeleton className="min-h-64 w-full" />}>
         <MarkdownEditor
+          focusRequested={focusRequested}
+          mode={editorMode}
+          onModeChange={setEditorMode}
           id={field.name}
           name={field.name}
           value={field.state.value}
@@ -455,7 +476,7 @@ function TagsField({ label, description }: FieldChromeProps) {
             type="button"
             size="xs"
             variant="secondary"
-            disabled={!draft.trim() || field.state.value.length >= 5}
+            disabled={!draft.trim() || field.state.value.length >= MAX_TAGS_PER_POST}
             onClick={() => {
               commitTags(draft)
             }}

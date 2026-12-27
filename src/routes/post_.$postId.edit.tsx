@@ -26,7 +26,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard"
 import { MAX_POST_MARKDOWN_LENGTH } from "@/domain/validation"
 import { useAppForm } from "@/lib/forms/app-form"
-import { submitFormAtom } from "@/lib/forms/submit-form-atom"
+import { titleSchema, tagsSchema } from "@/lib/forms/composer-validation"
+import { focusFirstInvalidField, submitFormAtom } from "@/lib/forms/submit-form-atom"
 import { mediaImageUrl } from "@/lib/media-image"
 import { loadOwned } from "@/lib/owned-route-failure"
 import { readingPageClassName } from "@/lib/page-layout"
@@ -35,27 +36,11 @@ import { runRouteEffect } from "@/lib/route-effect"
 import type { EditablePostImage } from "@/lib/uploads/post-edit-images"
 import { getOwnedPostForEditing } from "@/server/composer"
 
-const titleSchema = Schema.Trim.check(Schema.isMinLength(1, { message: "Add a title." })).check(
-  Schema.isMaxLength(100, { message: "Use 100 characters or fewer." }),
-)
 const textSchema = Schema.Trim.check(
   Schema.isMinLength(1, { message: "Write something before saving." }),
 ).check(
   Schema.isMaxLength(MAX_POST_MARKDOWN_LENGTH, { message: "Use 10,000 characters or fewer." }),
 )
-const tagsSchema = Schema.String.pipe(Schema.Array, Schema.mutable)
-  .check(Schema.isMinLength(1, { message: "Add at least one tag." }))
-  .check(Schema.isMaxLength(5, { message: "Use at most five tags." }))
-
-function focusFirstInvalidField(formElement: HTMLFormElement) {
-  const invalid = formElement.querySelector<HTMLElement>('[aria-invalid="true"]')
-  if (!invalid) return
-  const target = invalid.matches("input, textarea, select, button")
-    ? invalid
-    : invalid.querySelector<HTMLElement>("input, textarea, select, button")
-  target?.focus()
-}
-
 const decodePostIdParam = Schema.decodeUnknownOption(
   Schema.String.check(Schema.isMinLength(1)).check(Schema.isMaxLength(64)),
 )

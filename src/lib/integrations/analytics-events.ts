@@ -5,6 +5,24 @@ import * as Schema from "effect/Schema"
 
 import { contentReportReasons } from "@/lib/content-report"
 
+const submissionFailureReason = Schema.Literals([
+  "title_missing",
+  "title_too_long",
+  "text_missing",
+  "text_too_long",
+  "tags_missing",
+  "tags_too_many",
+  "tag_invalid",
+  "media_missing",
+  "media_pending",
+  "verification",
+  "upload",
+  "draft",
+  "publish",
+  "other",
+])
+export type SubmissionFailureReason = typeof submissionFailureReason.Type
+
 /**
  * Every custom PostHog event and its properties. Names are snake_case `object_action` in the past
  * tense. Properties describe the action only: never post text, titles, tags, usernames, IDs, or
@@ -14,7 +32,10 @@ export const analyticsEvents = {
   composer_opened: Schema.Struct({}),
   composer_started: Schema.Struct({}),
   post_submission_attempted: Schema.Struct({}),
-  post_submission_failed: Schema.Struct({ stage: Schema.Literals(["validation", "publish"]) }),
+  post_submission_failed: Schema.Struct({
+    stage: Schema.Literals(["validation", "publish"]),
+    reason: submissionFailureReason,
+  }),
   auth_request_completed: Schema.Struct({
     action: Schema.Literals(["sign_in", "sign_up"]),
     success: Schema.Boolean,

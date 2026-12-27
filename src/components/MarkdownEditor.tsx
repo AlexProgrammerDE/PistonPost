@@ -20,8 +20,8 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import {
+  useLayoutEffect,
   useRef,
-  useState,
   type ClipboardEvent,
   type ComponentProps,
   type KeyboardEvent,
@@ -53,6 +53,9 @@ type MarkdownEditorProps = Omit<
   ComponentProps<typeof InputGroupTextarea>,
   "onChange" | "value" | "defaultValue"
 > & {
+  readonly focusRequested: boolean
+  readonly mode: string
+  readonly onModeChange: (mode: string) => void
   readonly value: string
   readonly onValueChange: (value: string) => void
 }
@@ -119,6 +122,9 @@ const toolbarGroups: readonly {
 ]
 
 export function MarkdownEditor({
+  focusRequested,
+  mode,
+  onModeChange,
   value,
   onValueChange,
   onBlur,
@@ -129,7 +135,11 @@ export function MarkdownEditor({
   ...props
 }: MarkdownEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const [mode, setMode] = useState("write")
+
+  // The field holds focus while the editor loads. A user who moved on keeps their focus.
+  useLayoutEffect(() => {
+    if (focusRequested) textareaRef.current?.focus()
+  }, [focusRequested])
 
   function applyEdit(edit: MarkdownEdit) {
     if (typeof maxLength === "number" && edit.value.length > maxLength) return false
@@ -186,7 +196,7 @@ export function MarkdownEditor({
   }
 
   return (
-    <Tabs value={mode} onValueChange={setMode} className="gap-3">
+    <Tabs value={mode} onValueChange={onModeChange} className="gap-3">
       <TabsList variant="line" aria-label="Markdown editor view">
         <TabsTrigger value="write">
           <SquarePen aria-hidden="true" data-icon="inline-start" />

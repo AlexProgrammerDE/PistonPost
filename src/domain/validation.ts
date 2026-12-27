@@ -2,6 +2,7 @@ import { Schema } from "effect"
 
 export const MAX_POST_MARKDOWN_LENGTH = 10_000
 export const MAX_IMAGES_PER_POST = 150
+export const MAX_TAGS_PER_POST = 5
 
 export const postMarkdownSchema = Schema.Trim.check(Schema.isMinLength(1)).check(
   Schema.isMaxLength(MAX_POST_MARKDOWN_LENGTH),
@@ -27,7 +28,7 @@ const basePostDraftSchema = Schema.Struct({
   tags: tagSchema
     .pipe(Schema.Array, Schema.mutable)
     .check(Schema.isMinLength(1))
-    .check(Schema.isMaxLength(5)),
+    .check(Schema.isMaxLength(MAX_TAGS_PER_POST)),
   visibility: Schema.Literals(["public", "unlisted"]),
 })
 

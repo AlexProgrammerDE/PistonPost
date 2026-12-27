@@ -492,6 +492,48 @@ test.describe.serial("authenticated authoring", () => {
       }),
     ))
 
+  test("focuses each invalid field and keeps the draft until one successful post", ({
+    context,
+    page,
+  }) =>
+    runNodeTestPromise(
+      Effect.gen(function* () {
+        yield* createVerifiedSession(context)
+        yield* Effect.promise(() => page.goto("/posts/new"))
+        yield* Effect.promise(() => page.locator('[data-hydrated="true"]').waitFor())
+        const submit = page.getByRole("button", { name: "Post it" })
+        const title = page.getByLabel("Title", { exact: true })
+        const text = page.getByRole("textbox", { name: "Text", exact: true })
+        yield* Effect.promise(() => submit.click())
+        yield* Effect.promise(() => expect(title).toBeFocused())
+        yield* Effect.promise(() =>
+          expect(page.getByText("Add a title.", { exact: true })).toBeVisible(),
+        )
+        yield* Effect.promise(() => title.fill("A short update"))
+        yield* Effect.promise(() => submit.click())
+        yield* Effect.promise(() => expect(text).toBeFocused())
+        yield* Effect.promise(() => page.getByRole("tab", { name: "Preview" }).click())
+        yield* Effect.promise(() => expect(text).toBeHidden())
+        yield* Effect.promise(() => submit.click())
+        yield* Effect.promise(() => expect(text).toBeFocused())
+        yield* Effect.promise(() => text.fill("Still here after the correction."))
+        yield* Effect.promise(() => submit.click())
+        yield* Effect.promise(() => expect(page.locator("#tags")).toBeFocused())
+        yield* Effect.promise(() => expect(title).toHaveValue("A short update"))
+        yield* Effect.promise(() => expect(text).toHaveValue("Still here after the correction."))
+        yield* Effect.promise(() => page.locator("#tags").fill("update"))
+        yield* Effect.promise(() => page.locator("#tags").press("Enter"))
+        yield* Effect.promise(() => submit.click())
+        yield* Effect.promise(() => expect(page).toHaveURL(/\/post\/[a-z0-9]+$/u))
+        yield* Effect.promise(() =>
+          expect(page.getByRole("heading", { name: "A short update" })).toBeVisible(),
+        )
+        yield* Effect.promise(() =>
+          expect(page.getByText("Still here after the correction.", { exact: true })).toBeVisible(),
+        )
+      }),
+    ))
+
   test("publishes without prompting to discard submitted changes", ({ context, page }) =>
     runNodeTestPromise(
       Effect.gen(function* () {

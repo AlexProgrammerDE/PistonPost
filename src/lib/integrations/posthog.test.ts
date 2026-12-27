@@ -126,6 +126,7 @@ describe("PostHog privacy boundary", () => {
     const failure = sanitizePostHogCapture(
       captureOf("post_submission_failed", {
         stage: "validation",
+        reason: "tags_missing",
         draft: "unpublished",
         token: "project",
         distinct_id: "visitor",
@@ -135,11 +136,20 @@ describe("PostHog privacy boundary", () => {
     )
     expect(failure?.properties).toMatchObject({
       stage: "validation",
+      reason: "tags_missing",
       token: "project",
       distinct_id: "visitor",
       $session_id: "session",
     })
     expect(failure?.properties).not.toHaveProperty("draft")
+    for (const reason of ["my unpublished draft", "someone@example.test", { code: "draft" }]) {
+      expect(
+        sanitizePostHogCapture(
+          captureOf("post_submission_failed", { stage: "validation", reason }),
+          location,
+        ),
+      ).toBeNull()
+    }
     const auth = sanitizePostHogCapture(
       captureOf("auth_request_completed", {
         action: "sign_in",

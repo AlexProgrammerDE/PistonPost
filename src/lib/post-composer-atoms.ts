@@ -5,6 +5,7 @@ import { toast } from "sonner"
 
 import { MAX_IMAGES_PER_POST, postDraftInputSchema } from "@/domain/validation"
 import { appRuntime } from "@/lib/atom-runtime"
+import type { SubmissionFailureReason } from "@/lib/integrations/analytics-events"
 import { captureAnalyticsEventEffect } from "@/lib/integrations/posthog-client"
 import { sharedText, type SharedContent } from "@/lib/pwa/share-intake"
 import { ownedMediaStatusQueryOptions } from "@/lib/queries/media"
@@ -268,6 +269,20 @@ const uploadPostVideo = Effect.fn("PostComposer.uploadVideo")(function* (
   )
 })
 
+/** Report only the step that failed. Opening an already saved post is a separate action. */
+function reportFailure(reason: SubmissionFailureReason) {
+  return <A, E, R>(step: Effect.Effect<A, E, R>) =>
+    Effect.tapError(step, () =>
+      captureAnalyticsEventEffect("post_submission_failed", {
+        stage:
+          reason === "media_pending" || reason === "media_missing" || reason === "other"
+            ? "validation"
+            : "publish",
+        reason,
+      }),
+    )
+}
+
 const publish = Effect.fn("PostComposer.publish")(function* ({
   page,
   values,
@@ -307,31 +322,40 @@ const publish = Effect.fn("PostComposer.publish")(function* ({
               visibility: values.visibility,
             },
       { errors: "all" },
-    ).pipe(Effect.mapError((cause) => ComposerError.make({ cause })))
-
+    ).pipe(
+      Effect.mapError((cause) => ComposerError.make({ cause })),
+      reportFailure("other"),
+    )
     if (values.type === "images" && preparingImageCount > 0) {
-      return yield* stop("Images are still being cleaned.")
+      return yield* stop("Images are still being cleaned.").pipe(reportFailure("media_pending"))
     }
     if (values.type === "video" && isInspectingVideo) {
-      return yield* stop("The video is still being checked.")
+      return yield* stop("The video is still being checked.").pipe(reportFailure("media_pending"))
     }
     if (values.type !== "text" && uploads.length === 0) {
       return yield* stop(
         values.type === "images" ? "Choose at least one image." : "Choose a video.",
-      )
+      ).pipe(reportFailure("media_missing"))
     }
-    const turnstileToken = yield* attempt(() => Promise.resolve(page.solveChallenge()))
-    if (!turnstileToken) return yield* stop(HUMAN_VERIFICATION_ERROR_MESSAGE)
+    const turnstileToken = yield* attempt(() => Promise.resolve(page.solveChallenge())).pipe(
+      Effect.filterOrElse(
+        (token): token is string => Boolean(token),
+        () => stop(HUMAN_VERIFICATION_ERROR_MESSAGE),
+      ),
+      reportFailure("verification"),
+    )
     const draft = yield* attempt(() =>
       createPostDraft({ data: { draft: draftInput, turnstileToken } }),
-    )
+    ).pipe(reportFailure("draft"))
 
-    if (values.type === "images") yield* uploadImages(page, draft.id, uploads)
-    if (values.type === "video") yield* uploadPostVideo(page, draft.id, uploads)
+    if (values.type === "images")
+      yield* uploadImages(page, draft.id, uploads).pipe(reportFailure("upload"))
+    if (values.type === "video")
+      yield* uploadPostVideo(page, draft.id, uploads).pipe(reportFailure("upload"))
 
     const published = yield* attempt(() =>
       publishPost({ data: { id: draft.id, version: draft.version } }),
-    )
+    ).pipe(reportFailure("publish"))
     yield* captureAnalyticsEventEffect("post_created", {
       post_type: draftInput.type,
       visibility: draftInput.visibility,

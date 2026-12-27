@@ -10,7 +10,7 @@ export const submitFormAtom = appRuntime.fn(
   Effect.fn("Form.submit")(function* ({
     submit,
     isValid,
-    focusFirstInvalidField,
+    focusFirstInvalidField: focusInvalid,
   }: {
     readonly submit: () => Promise<void>
     readonly isValid: () => boolean
@@ -18,6 +18,15 @@ export const submitFormAtom = appRuntime.fn(
   }) {
     yield* Effect.promise(submit)
     if (isValid()) return
-    requestAnimationFrame(focusFirstInvalidField)
+    requestAnimationFrame(focusInvalid)
   }),
 )
+
+/** A lazy editor may still be loading or showing Preview. Its group can accept focus first. */
+export function focusFirstInvalidField(form: HTMLFormElement) {
+  const field = form.querySelector<HTMLElement>('[data-slot="field"][data-invalid="true"]')
+  if (!field) return
+  const control = field.querySelector<HTMLLabelElement>("label[for]")?.control
+  if (control?.checkVisibility()) control.focus()
+  else field.focus()
+}

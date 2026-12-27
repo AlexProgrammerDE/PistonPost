@@ -80,7 +80,13 @@ import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard"
 import { MAX_IMAGES_PER_POST, MAX_POST_MARKDOWN_LENGTH } from "@/domain/validation"
 import { useComposerDraft } from "@/hooks/use-composer-draft"
 import { useAppForm } from "@/lib/forms/app-form"
-import { submitFormAtom } from "@/lib/forms/submit-form-atom"
+import {
+  firstComposerProblem,
+  titleSchema,
+  textSchema,
+  tagsSchema,
+} from "@/lib/forms/composer-validation"
+import { focusFirstInvalidField, submitFormAtom } from "@/lib/forms/submit-form-atom"
 import { captureAnalyticsEvent } from "@/lib/integrations/posthog-client"
 import { loadNamedComponent } from "@/lib/lazy-named"
 import {
@@ -99,18 +105,6 @@ import { releaseUploadPreviews, type UploadItem } from "@/lib/uploads/media-uplo
 import { createMediaUploadStore, type MediaUploadStore } from "@/lib/uploads/media-upload-store"
 import { MAX_VIDEO_UPLOAD_BYTES } from "@/lib/uploads/video-upload-policy"
 import { cn } from "@/lib/utils"
-
-const titleSchema = Schema.Trim.check(Schema.isMinLength(1, { message: "Add a title." })).check(
-  Schema.isMaxLength(100, { message: "Use 100 characters or fewer." }),
-)
-const textSchema = Schema.Trim.check(
-  Schema.isMinLength(1, { message: "Write something before posting." }),
-).check(
-  Schema.isMaxLength(MAX_POST_MARKDOWN_LENGTH, { message: "Use 10,000 characters or fewer." }),
-)
-const tagsSchema = Schema.String.pipe(Schema.Array, Schema.mutable)
-  .check(Schema.isMinLength(1, { message: "Add at least one tag." }))
-  .check(Schema.isMaxLength(5, { message: "Use at most five tags." }))
 
 const loadImageLightbox = loadNamedComponent(
   () => import("@/components/ImageLightbox"),
@@ -152,16 +146,6 @@ const uploadStatusLabels: Record<UploadItem["status"], string> = {
 function uploadStatusLabel(item: Pick<UploadItem, "kind" | "status">) {
   if (item.kind === "video" && item.status === "processing") return "Processing video"
   return uploadStatusLabels[item.status]
-}
-
-/** Moves focus to the first field that failed validation so its error is visible. */
-function focusFirstInvalidField(formElement: HTMLFormElement) {
-  const invalid = formElement.querySelector<HTMLElement>('[aria-invalid="true"]')
-  if (!invalid) return
-  const target = invalid.matches("input, textarea, select, button")
-    ? invalid
-    : invalid.querySelector<HTMLElement>("input, textarea, select, button")
-  target?.focus()
 }
 
 export function PostComposer({
@@ -211,10 +195,7 @@ export function PostComposer({
         page: {
           media,
           queryClient,
-          setSubmitError: (message) => {
-            if (message) captureAnalyticsEvent("post_submission_failed", { stage: "publish" })
-            setSubmitError(message)
-          },
+          setSubmitError,
           setMediaIds: (ids) => {
             form.setFieldValue("mediaIds", ids)
           },
@@ -348,7 +329,10 @@ export function PostComposer({
           submit: () => form.handleSubmit(),
           isValid: () => form.state.isValid,
           focusFirstInvalidField: () => {
-            captureAnalyticsEvent("post_submission_failed", { stage: "validation" })
+            captureAnalyticsEvent("post_submission_failed", {
+              stage: "validation",
+              reason: firstComposerProblem(form.state.values) ?? "other",
+            })
             focusFirstInvalidField(formElement)
           },
         })

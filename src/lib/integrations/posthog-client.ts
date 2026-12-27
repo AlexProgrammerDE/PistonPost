@@ -5,6 +5,7 @@ import type { CaptureResult, PostHog, PostHogConfig, Properties } from "posthog-
 import { runEffectBoundary } from "@/lib/effect-boundary"
 import {
   analyticsEventPropertyNames,
+  analyticsEvents,
   type AnalyticsEventName,
   type AnalyticsEventProperties,
 } from "@/lib/integrations/analytics-events"
@@ -187,11 +188,16 @@ const exceptionProperties = new Set([
   "$exception_message",
 ])
 
+const validSubmissionFailure = Schema.is(analyticsEvents.post_submission_failed)
+
 export function sanitizePostHogCapture(
   capture: CaptureResult | null,
   location: AnalyticsLocation,
 ): CaptureResult | null {
   if (!capture) return null
+  // The field names alone cannot prevent an accidental free-text error or draft value.
+  if (capture.event === "post_submission_failed" && !validSubmissionFailure(capture.properties))
+    return null
 
   const route = classifyAnalyticsPath(location.pathname)
   const routePath = `/__route/${route}`

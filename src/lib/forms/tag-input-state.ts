@@ -1,3 +1,5 @@
+import { MAX_TAGS_PER_POST } from "@/domain/validation"
+
 const MAX_TAG_LENGTH = 64
 
 function normalizeTagInputValue(value: string) {
@@ -9,7 +11,11 @@ function normalizeTagInputValue(value: string) {
     .slice(0, MAX_TAG_LENGTH)
 }
 
-export function addTagInputValues(current: readonly string[], rawInput: string, limit = 5) {
+export function addTagInputValues(
+  current: readonly string[],
+  rawInput: string,
+  limit = MAX_TAGS_PER_POST,
+) {
   const next = [...current]
   const normalized = new Set(next.map((tag) => tag.toLocaleLowerCase("en-US")))
 
