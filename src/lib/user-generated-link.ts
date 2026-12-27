@@ -22,10 +22,10 @@ export function safeUserGeneratedUrl(value: string) {
 }
 
 export function isExternalUserGeneratedUrl(value: string) {
-  return Option.match(parseUrl(value, siteUrl), {
-    onNone: () => false,
-    onSome: (url) => url.protocol === "mailto:" || url.origin !== siteUrl.origin,
-  })
+  return Option.exists(
+    parseUrl(value, siteUrl),
+    (url) => url.protocol === "mailto:" || url.origin !== siteUrl.origin,
+  )
 }
 
 export function safeExternalUserGeneratedUrl(value: string) {

@@ -30,13 +30,10 @@ describe("administration cursor", () => {
   // oxlint-disable-next-line effecttsgo/process-env -- Saves the process time zone, which only process.env.TZ holds, to restore it after the tests.
   const zone = process.env.TZ
   beforeAll(() => {
-    // oxlint-disable-next-line effecttsgo/process-env -- Bun changes the process time zone only when process.env.TZ is set.
     process.env.TZ = "America/New_York"
   })
   afterAll(() => {
-    // oxlint-disable-next-line effecttsgo/process-env -- Restores the unset process time zone that the tests changed.
     if (zone === undefined) delete process.env.TZ
-    // oxlint-disable-next-line effecttsgo/process-env -- Restores the process time zone that the tests changed.
     else process.env.TZ = zone
   })
 
