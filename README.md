@@ -102,14 +102,14 @@ subscription cleanup without another Worker.
 
 ## Updating the copied auth UI
 
-[The component list](./auth-registry.json) records the registry items, local adapters and
-optional copies. Dash imports the organization plugin even when organization activity is off.
+[The component list](./auth-registry.json) records the installed registry items and local
+adapters. Dash imports the organization plugin even when organization activity is off.
 Keep the plugin and its imports. The two-factor card belongs to this app. The auth plugin also
 registers TypeScript types without a runtime import.
 
-Run `bun run knip` after changing the list or importing a new feature. Keep the optional entry
-points in `knip.json` and `preserve` in sync. A file under `preserve` does not enable a product
-feature. The email templates intentionally expose named and default exports.
+Install additional registry items when a feature needs them. Update the list and run
+`bun run knip` to catch unused copies. The email templates intentionally expose named
+and default exports.
 
 Use the [registry comparison](https://github.com/better-auth-ui/better-auth-ui/blob/main/CONTRIBUTING.md#compare-a-copied-installation)
 from a Better Auth UI checkout before updating copies. Review the diff, run `bun run ci` and

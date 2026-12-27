@@ -28,19 +28,5 @@
     "src/components/auth/two-factor-card.tsx",
     "src/lib/auth/auth-action-atom.ts",
     "src/lib/auth/use-admin-role-permission.ts"
-  ],
-  "preserve": [
-    "src/components/auth/email/change-email-confirmation.tsx",
-    "src/components/auth/email/email-changed.tsx",
-    "src/components/auth/email/magic-link.tsx",
-    "src/components/auth/email/organization-invitation.tsx",
-    "src/components/auth/organization/organization-switcher.tsx",
-    "src/components/auth/organization/organization.tsx",
-    "src/components/auth/organization/team-switcher.tsx",
-    "src/lib/auth/anonymous-plugin.ts",
-    "src/lib/auth/billing-plugin.ts",
-    "src/lib/auth/device-authorization-plugin.ts",
-    "src/lib/auth/magic-link-plugin.ts",
-    "src/lib/auth/siwe-plugin.ts"
   ]
 }
