@@ -100,6 +100,21 @@ Push stays unavailable in the interface when the public key is blank. After chan
 run `bun run cf:typegen`. The existing `JOBS` Queue handles push delivery, retries, and expired
 subscription cleanup without another Worker.
 
+## Updating the copied auth UI
+
+[The component list](./auth-registry.json) records the registry items, local adapters and
+optional copies. Dash imports the organization plugin even when organization activity is off.
+Keep the plugin and its imports. The two-factor card belongs to this app. The auth plugin also
+registers TypeScript types without a runtime import.
+
+Run `bun run knip` after changing the list or importing a new feature. Keep the optional entry
+points in `knip.json` and `preserve` in sync. A file under `preserve` does not enable a product
+feature. The email templates intentionally expose named and default exports.
+
+Use the [registry comparison](https://github.com/better-auth-ui/better-auth-ui/blob/main/CONTRIBUTING.md#compare-a-copied-installation)
+from a Better Auth UI checkout before updating copies. Review the diff, run `bun run ci` and
+run the sign-in and authoring browser tests with a fresh local database.
+
 ## Browser analytics
 
 Post views and aggregate operational events use Cloudflare Analytics Engine. PistonPost also supports
@@ -113,6 +128,12 @@ PostHog project must keep cookieless server hash mode enabled. Events carry anon
 without dynamic post IDs, usernames, tag names, page titles, referrers, or query strings. Custom
 events go through the typed catalog in `src/lib/integrations/analytics-events.ts`. Update
 `.env.production` and redeploy when either public value changes.
+
+The browser disables page-leave and performance capture. Do not infer exit rates from
+missing leave events. For a blocked post, compare `post_submission_attempted` with
+`post_submission_failed` and `post_created`. The failure event records the stage and a
+fixed reason such as `tags_missing` or `upload`. It never includes the entered text or an
+error message. Count distinct visitors as well as attempts.
 
 Production builds upload source maps to PistonPost's EU PostHog project (`225703`).
 Set `POSTHOG_PERSONAL_API_KEY` as a secret in the GitHub `production` environment.

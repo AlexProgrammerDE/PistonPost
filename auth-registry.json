@@ -1,0 +1,46 @@
+{
+  "comparedWith": "https://github.com/better-auth-ui/better-auth-ui/commit/9f8c1a5d14337ed15250809c22968b6a42c76dcf",
+  "style": "base-maia",
+  "items": [
+    "admin",
+    "auth",
+    "dash",
+    "delete-account-verification-email",
+    "delete-user",
+    "email-otp",
+    "email-verification-email",
+    "last-login-method",
+    "multi-session",
+    "new-device-email",
+    "otp-email",
+    "passkey",
+    "password-changed-email",
+    "reset-password-email",
+    "settings",
+    "theme",
+    "two-factor",
+    "user-button",
+    "username"
+  ],
+  "entryPoints": ["src/lib/auth/auth-plugin.ts", "src/components/auth/two-factor-card.tsx"],
+  "sdkVersion": "1.7.33",
+  "local": [
+    "src/components/auth/two-factor-card.tsx",
+    "src/lib/auth/auth-action-atom.ts",
+    "src/lib/auth/use-admin-role-permission.ts"
+  ],
+  "preserve": [
+    "src/components/auth/email/change-email-confirmation.tsx",
+    "src/components/auth/email/email-changed.tsx",
+    "src/components/auth/email/magic-link.tsx",
+    "src/components/auth/email/organization-invitation.tsx",
+    "src/components/auth/organization/organization-switcher.tsx",
+    "src/components/auth/organization/organization.tsx",
+    "src/components/auth/organization/team-switcher.tsx",
+    "src/lib/auth/anonymous-plugin.ts",
+    "src/lib/auth/billing-plugin.ts",
+    "src/lib/auth/device-authorization-plugin.ts",
+    "src/lib/auth/magic-link-plugin.ts",
+    "src/lib/auth/siwe-plugin.ts"
+  ]
+}
