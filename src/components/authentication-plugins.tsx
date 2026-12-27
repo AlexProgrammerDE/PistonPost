@@ -40,7 +40,10 @@ export function createAuthenticationPlugins({
       passwordReset: true,
       changeEmail: true,
       verifyCurrentEmail: true,
-      localization: { emailOtp: "email code" },
+      localization: {
+        emailOtp: "email code",
+        codeSentTo: "Check {{email}} for a code. It may take a few minutes.",
+      },
     }),
     multiSessionPlugin({
       localization: { switchAccount: "Switch account", addAccount: "Add account" },

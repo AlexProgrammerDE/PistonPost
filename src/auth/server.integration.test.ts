@@ -376,6 +376,20 @@ describe("request-scoped Better Auth", () => {
       expect(sendResponse.status).toBe(200)
       expect(signInEmail.purpose).toBe("sign-in")
 
+      const unknownResponse = yield* Effect.promise(() =>
+        auth.handler(
+          authRequest("/email-otp/send-verification-otp", {
+            email: "new-visitor@example.com",
+            type: "sign-in",
+          }),
+        ),
+      )
+      expect(unknownResponse.status).toBe(sendResponse.status)
+      const unknownBody = yield* readTestBody(() => unknownResponse.json<unknown>())
+      const registeredBody = yield* readTestBody(() => sendResponse.json<unknown>())
+      expect(unknownBody).toEqual(registeredBody)
+      expect(emails).toHaveLength(1)
+
       const signInResponse = yield* Effect.promise(() =>
         auth.handler(
           authRequest("/sign-in/email-otp", {

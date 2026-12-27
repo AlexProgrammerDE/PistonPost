@@ -5,6 +5,7 @@ import { emailOtpPlugin } from "@/lib/auth/email-otp-plugin"
 import { twoFactorPlugin } from "@/lib/auth/two-factor-plugin"
 
 const emailOtpViewPaths = emailOtpPlugin().viewPaths.auth
+export const emailCodeSignInPath = emailOtpViewPaths.emailOtp
 const twoFactorViewPaths = twoFactorPlugin().viewPaths.auth
 
 // Spreading the interface gives Record.values an index signature. Plugins add optional paths.

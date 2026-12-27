@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Deferred, Effect } from "effect"
 
 import { runNodeTestPromise } from "../../src/tests/run-test-effect"
 import { expect, test } from "./fixtures/production-hosts"
@@ -84,6 +84,71 @@ test.describe("authentication", () => {
         yield* Effect.promise(() =>
           expect(accountAccess.getByRole("button", { name: /send code/iu })).toBeVisible(),
         )
+      }),
+    ))
+
+  test("explains who can request a sign-in code and preserves the edit, resend and sign-up choices", ({
+    page,
+  }) =>
+    runNodeTestPromise(
+      Effect.gen(function* () {
+        // Hold the local answer until the form enters its pending state.
+        const sent = yield* Deferred.make<undefined>()
+        const release = yield* Deferred.make<undefined>()
+        let requests = 0
+        yield* Effect.promise(() =>
+          page.route("**/api/auth/email-otp/send-verification-otp*", (route) =>
+            runNodeTestPromise(
+              Effect.gen(function* () {
+                requests += 1
+                yield* Deferred.succeed(sent, undefined)
+                yield* Deferred.await(release)
+                yield* Effect.promise(() => route.fulfill({ json: { success: true } }))
+              }),
+            ),
+          ),
+        )
+        yield* Effect.promise(() => page.goto("/auth/email-otp"))
+        yield* Effect.promise(() => page.locator('[data-hydrated="true"]').waitFor())
+        const account = page.getByRole("region", { name: "Account access" })
+        const help = account.getByText("Only existing accounts receive sign-in codes.", {
+          exact: false,
+        })
+        const signup = account.getByRole("link", { name: "Sign up", exact: true })
+        yield* Effect.promise(() => expect(help).toBeVisible())
+        yield* Effect.promise(() => expect(signup).toHaveAttribute("href", "/auth/sign-up"))
+        const email = account.getByLabel("Email", { exact: true })
+        yield* Effect.promise(() => email.fill("typo@example.test"))
+        const send = account.getByRole("button", { name: "Send code", exact: true })
+        yield* Effect.promise(() => send.click())
+        yield* Deferred.await(sent).pipe(Effect.timeout("8 seconds"))
+        yield* Effect.promise(() => expect(account.locator('button[type="submit"]')).toBeDisabled())
+        yield* Deferred.succeed(release, undefined)
+        yield* Effect.promise(() =>
+          expect(
+            account.getByText("Check typo@example.test for a code.", { exact: false }),
+          ).toBeVisible(),
+        )
+        yield* Effect.promise(() =>
+          expect(account.getByRole("button", { name: /resend/iu })).toBeVisible(),
+        )
+        yield* Effect.promise(() => expect(signup).toBeVisible())
+        yield* Effect.promise(() => expect(help).toBeVisible())
+        yield* Effect.promise(() =>
+          account.getByRole("button", { name: "Use a different email" }).click(),
+        )
+        yield* Effect.promise(() => expect(email).toHaveValue("typo@example.test"))
+        yield* Effect.promise(() => email.fill("corrected@example.test"))
+        yield* Effect.promise(() => send.click())
+        yield* Effect.promise(() =>
+          expect(
+            account.getByText("Check corrected@example.test for a code.", { exact: false }),
+          ).toBeVisible(),
+        )
+        expect(requests).toBe(2)
+        yield* Effect.promise(() => signup.click())
+        yield* Effect.promise(() => expect(page).toHaveURL(/\/auth\/sign-up$/u))
+        yield* Effect.promise(() => expect(help).toHaveCount(0))
       }),
     ))
 
