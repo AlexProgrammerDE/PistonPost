@@ -469,7 +469,7 @@ export function PostComposer({
             >
               {(field) => (
                 <field.TagsField
-                  label="Tags"
+                  label="Tags (required)"
                   description="Add 1 to 5 tags. Press Enter, type a comma, or choose Add."
                 />
               )}

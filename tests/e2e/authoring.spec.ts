@@ -518,11 +518,14 @@ test.describe.serial("authenticated authoring", () => {
         yield* Effect.promise(() => expect(text).toBeFocused())
         yield* Effect.promise(() => text.fill("Still here after the correction."))
         yield* Effect.promise(() => submit.click())
-        yield* Effect.promise(() => expect(page.locator("#tags")).toBeFocused())
+        const tags = page.getByLabel("Tags (required)", { exact: true })
+        yield* Effect.promise(() => expect(tags).toBeFocused())
+        yield* Effect.promise(() => expect(tags).toHaveAttribute("aria-required", "true"))
         yield* Effect.promise(() => expect(title).toHaveValue("A short update"))
         yield* Effect.promise(() => expect(text).toHaveValue("Still here after the correction."))
-        yield* Effect.promise(() => page.locator("#tags").fill("update"))
-        yield* Effect.promise(() => page.locator("#tags").press("Enter"))
+        yield* Effect.promise(() => tags.fill("update"))
+        yield* Effect.promise(() => tags.press("Enter"))
+        yield* Effect.promise(() => expect(tags).toHaveAttribute("aria-required", "false"))
         yield* Effect.promise(() => submit.click())
         yield* Effect.promise(() => expect(page).toHaveURL(/\/post\/[a-z0-9]+$/u))
         yield* Effect.promise(() =>
@@ -533,6 +536,35 @@ test.describe.serial("authenticated authoring", () => {
         )
       }),
     ))
+
+  test.describe("touch authoring", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+    test("adds the required tag without a keyboard and publishes", ({ context, page }) =>
+      runNodeTestPromise(
+        Effect.gen(function* () {
+          yield* createVerifiedSession(context)
+          yield* Effect.promise(() => page.goto("/posts/new"))
+          yield* Effect.promise(() => page.locator('[data-hydrated="true"]').waitFor())
+          const tags = page.getByLabel("Tags (required)", { exact: true })
+          yield* Effect.promise(() => expect(tags).toBeVisible())
+          yield* Effect.promise(() =>
+            page.getByLabel("Title", { exact: true }).fill("Touch update"),
+          )
+          yield* Effect.promise(() =>
+            page.getByRole("textbox", { name: "Text", exact: true }).fill("Posted from a phone."),
+          )
+          const submit = page.getByRole("button", { name: "Post it" })
+          yield* Effect.promise(() => submit.tap())
+          yield* Effect.promise(() => expect(tags).toBeFocused())
+          yield* Effect.promise(() => tags.fill("update"))
+          yield* Effect.promise(() => page.getByRole("button", { name: "Add", exact: true }).tap())
+          yield* Effect.promise(() => expect(tags).toHaveAttribute("aria-required", "false"))
+          yield* Effect.promise(() => submit.tap())
+          yield* Effect.promise(() => expect(page).toHaveURL(/\/post\/[a-z0-9]+$/u))
+        }),
+      ))
+  })
 
   test("publishes without prompting to discard submitted changes", ({ context, page }) =>
     runNodeTestPromise(

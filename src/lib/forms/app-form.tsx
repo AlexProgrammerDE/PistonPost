@@ -456,6 +456,7 @@ function TagsField({ label, description }: FieldChromeProps) {
             <ComboboxChip key={tag}>{tag}</ComboboxChip>
           ))}
           <ComboboxChipsInput
+            aria-required={field.state.value.length === 0}
             id={field.name}
             name={field.name}
             autoComplete="off"
